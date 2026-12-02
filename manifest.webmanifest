@@ -1,0 +1,17 @@
+{
+  "name": "Flylily 寫實戰鬥機",
+  "short_name": "Flylily",
+  "description": "F-16C 寫實空戰模擬：線傳飛控、真實飛彈導引、新手教學",
+  "lang": "zh-Hant",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#12161a",
+  "theme_color": "#1c2126",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

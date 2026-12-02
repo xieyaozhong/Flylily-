@@ -117,6 +117,30 @@
     vapor(pos, vel) {
       this.spawn({ p: pos.clone(), v: vel.clone().scale(0.85), life: rand(0.25, 0.5), s0: 0.6, s1: 1.8, c0: [1, 1, 1, 0.35], c1: [1, 1, 1, 0], drag: 2 });
     }
+    // 彩蛋特效
+    sparkle(pos, vel) {
+      const c = Math.random() < 0.75 ? [1, 0.8, 0.3, 1] : [1, 0.97, 0.85, 1];
+      this.spawn({ p: pos.clone().add(new Vec3(rand(-0.6, 0.6), rand(-0.4, 0.4), rand(-0.6, 0.6))), v: vel.clone().scale(0.2).add(new Vec3(0, -1.5, 0)),
+        life: rand(0.8, 1.8), s0: rand(0.1, 0.22), s1: 0.03, c0: c, c1: [1, 0.7, 0.2, 0], add: true, flicker: true, drag: 1.5 });
+    }
+    confetti(pos, vel) {
+      const cols = [[0.85, 0.1, 0.1, 1], [0.1, 0.65, 0.2, 1], [1, 0.8, 0.15, 1], [0.95, 0.95, 0.95, 1], [0.2, 0.4, 0.95, 1]];
+      const v0 = vel ? vel.clone().scale(0.3) : new Vec3();
+      for (let i = 0; i < 120; i++) {
+        const c = cols[i % cols.length];
+        const d = new Vec3(rand(-1, 1), rand(-0.6, 1), rand(-1, 1)).normalize().scale(rand(10, 45));
+        this.spawn({ p: pos.clone(), v: d.add(v0), life: rand(2.5, 6), s0: rand(0.18, 0.4), s1: 0.15, c0: c, c1: [c[0], c[1], c[2], 0.6],
+          drag: 1.3, g: 3, important: true });
+      }
+      for (let i = 0; i < 40; i++) {
+        const d = new Vec3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().scale(rand(5, 30));
+        this.spawn({ p: pos.clone(), v: d.add(v0), life: rand(0.6, 1.6), s0: rand(0.5, 1.2), s1: 0.1, c0: [1, 0.9, 0.5, 1], c1: [1, 0.6, 0.2, 0], add: true, flicker: true, drag: 1.5, important: true });
+      }
+      this.spawn({ p: pos.clone(), v: v0.clone(), life: 0.35, s0: 4, s1: 26, c0: [1, 0.95, 0.85, 1], c1: [1, 0.8, 0.5, 0], add: true, important: true });
+    }
+    snowPuff(pos, vel) {
+      for (let i = 0; i < 6; i++) this.spawn({ p: pos.clone(), v: vel.clone().scale(0.8).add(new Vec3(rand(-5, 5), rand(-5, 5), rand(-5, 5))), life: rand(0.4, 0.9), s0: 0.6, s1: 2.2, c0: [1, 1, 1, 0.85], c1: [1, 1, 1, 0], drag: 2 });
+    }
     tireSmoke(pos) {
       for (let i = 0; i < 4; i++) this.spawn({ p: pos.clone(), v: new Vec3(rand(-2, 2), rand(0.5, 3), rand(-2, 2)), life: rand(1.5, 3), s0: 1, s1: 6, c0: [0.75, 0.75, 0.75, 0.65], c1: [0.8, 0.8, 0.8, 0], drag: 1.2 });
     }

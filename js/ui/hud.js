@@ -38,8 +38,10 @@
       const world = game.world, P = world && world.player;
       if (!P) return;
       this.blink = (game.time * 2.5) % 1 < 0.6;
-      this.s = clamp(Math.min(W, H) / 760, 0.62, 1.5);
+      this.short = H < 420;
+      this.s = clamp(Math.min(W, H) / 760, H < 330 ? 0.55 : 0.62, 1.5);
       this.compact = W < 760 || H < 480;
+      this.safe = game.safe || { t: 0, r: 0, b: 0, l: 0 };
       this.game = game; this.P = P; this.world = world; this.av = world.avionics; this.R = game.renderer;
       this.f = (H / 2) / Math.tan(game.cam.fov / 2);
       g.lineCap = 'round'; g.lineJoin = 'round';
@@ -129,7 +131,9 @@
     conformal() {
       const g = this.g, s = this.s, P = this.P, d = P.data, W = this.W, H = this.H;
       const bs = this.pd(P.q.forward()) || { x: W / 2, y: H / 2 };
-      const hudR = Math.min(W * (this.game.touchUI ? 0.27 : 0.36), H * 0.42);
+      let hudR = Math.min(W * (this.game.touchUI ? 0.27 : 0.36), H * 0.42);
+      if (this.game.touchUI) hudR = Math.min(hudR, (bs.y - 58 * this.s - this.safe.t) / 0.93);
+      hudR = Math.max(hudR, 60);
       this.pen();
       // 機砲十字 / 水平基準
       this.line(bs.x - 14 * s, bs.y, bs.x - 5 * s, bs.y); this.line(bs.x + 5 * s, bs.y, bs.x + 14 * s, bs.y);
@@ -247,9 +251,11 @@
       const lx = bs.x - hudR * 0.95, rx = bs.x + hudR * 0.95, cy = bs.y;
       const spd = this.metric ? d.cas * 3.6 : d.cas * KT;
       const alt = this.metric ? d.alt : d.alt * FT;
+      const short = this.short;
+      const th = (short ? 70 : 110) * s; // 刻度帶半高
       // 空速帶
       g.save();
-      g.beginPath(); g.rect(lx - 60 * s, cy - 110 * s, 70 * s, 220 * s); g.clip();
+      g.beginPath(); g.rect(lx - 60 * s, cy - th, 70 * s, th * 2); g.clip();
       this.pen(1, 1.3);
       const pps = 2.2 * s;
       for (let k = Math.floor((spd - 60) / 10) * 10; k <= spd + 60; k += 10) {
@@ -259,14 +265,14 @@
         if (k % 50 === 0) this.text(String(k), lx - 14 * s, y, 12, 'right');
       }
       g.restore();
-      this.box(lx - 46 * s, cy, 56 * s, 22 * s, fmt(Math.round(spd)), 'left');
-      this.text(this.metric ? 'KM/H' : 'CAS', lx - 18 * s, cy - 120 * s, 11);
+      this.box(lx - 46 * s, cy, 56 * s, 22 * s, fmt(Math.round(spd)));
+      this.text(this.metric ? 'KM/H' : 'CAS', lx - 18 * s, cy - th - 10 * s, 11);
       // 高度帶
       g.save();
-      g.beginPath(); g.rect(rx - 10 * s, cy - 110 * s, 80 * s, 220 * s); g.clip();
+      g.beginPath(); g.rect(rx - 10 * s, cy - th, 80 * s, th * 2); g.clip();
       this.pen(1, 1.3);
       const unit = this.metric ? 20 : 100, ppa = (this.metric ? 0.9 : 0.18) * s;
-      const span = 115 * s / ppa;
+      const span = (th + 5 * s) / ppa;
       for (let k = Math.floor((alt - span) / unit) * unit; k <= alt + span; k += unit) {
         const y = cy - (k - alt) * ppa;
         const big = k % (unit * 5) === 0;
@@ -274,30 +280,35 @@
         if (big) this.text(fmt(k), rx + 14 * s, y, 12, 'left');
       }
       g.restore();
-      this.box(rx + 40 * s, cy, 70 * s, 22 * s, fmt(Math.round(alt / (this.metric ? 1 : 10)) * (this.metric ? 1 : 10)), 'right');
-      this.text(this.metric ? 'M' : 'ALT', rx + 30 * s, cy - 120 * s, 11);
-      // 垂直速度
+      this.box(rx + 40 * s, cy, 70 * s, 22 * s, fmt(Math.round(alt / (this.metric ? 1 : 10)) * (this.metric ? 1 : 10)));
+      this.text(this.metric ? 'M' : 'ALT', rx + 30 * s, cy - th - 10 * s, 11);
       const vv = this.metric ? d.vs : d.vs * 196.85;
-      this.text((vv >= 0 ? '+' : '') + fmt(Math.round(vv / (this.metric ? 1 : 10)) * (this.metric ? 1 : 10)) + (this.metric ? ' m/s' : ''), rx + 40 * s, cy + 124 * s, 12);
-      // 左下資料
-      const ly = cy + Math.max(hudR * 0.42, 140 * s);
-      this.anchors.g = { x: lx - 14 * s, y: ly + 20 * s, r: 30 };
+      const vvTxt = (vv >= 0 ? '+' : '') + fmt(Math.round(vv / (this.metric ? 1 : 10)) * (this.metric ? 1 : 10)) + (this.metric ? ' m/s' : '');
+      // 左側資料（矮螢幕時放在空速帶正下方）
+      const ly = short ? cy + th + 16 * s : cy + Math.max(hudR * 0.42, 140 * s);
+      const lxT = short ? lx - 72 * s : lx - 40 * s;
+      const step = short ? 16 * s : 20 * s;
+      this.anchors.g = { x: lxT + 26 * s, y: ly + step, r: 30 };
       this.anchors.speed = { x: lx - 18 * s, y: cy, r: 34 };
-      this.text('M ' + d.mach.toFixed(2), lx - 40 * s, ly, 14, 'left');
-      this.text('G ' + P.nz.toFixed(1), lx - 40 * s, ly + 20 * s, 14, 'left');
-      this.text('  ' + P.maxG.toFixed(1), lx - 40 * s, ly + 38 * s, 12, 'left');
-      this.text('α ' + (d.V > 25 ? (d.alpha / DEG).toFixed(1) : '--'), lx - 40 * s, ly + 58 * s, 14, 'left');
-      // 右下資料
-      let ry = cy + Math.max(hudR * 0.42, 140 * s);
+      this.text('M ' + d.mach.toFixed(2), lxT, ly, 14, 'left');
+      this.text('G ' + P.nz.toFixed(1) + (short ? '  ' + P.maxG.toFixed(1) : ''), lxT, ly + step, 14, 'left');
+      if (!short) this.text('  ' + P.maxG.toFixed(1), lxT, ly + 38 * s, 12, 'left');
+      this.text('α ' + (d.V > 25 ? (d.alpha / DEG).toFixed(1) : '--'), lxT, ly + (short ? step * 2 : 58 * s), 14, 'left');
+      // 右側資料
+      const rxT = short ? rx + 6 * s : rx + 70 * s;
+      const al = short ? 'left' : 'right';
+      let ry = short ? cy + th + 16 * s : cy + Math.max(hudR * 0.42, 140 * s);
+      if (short) { this.text(vvTxt, rxT, ry, 13, al); ry += step; }
+      else this.text(vvTxt, rx + 40 * s, cy + 124 * s, 12);
       const ra = Math.max(0, d.agl - P.t.gearH + 0.3);
       const aglFt = this.metric ? ra : ra * FT;
-      if (aglFt < (this.metric ? 1500 : 5000)) { this.text('R ' + fmt(Math.round(aglFt / 10) * 10), rx + 70 * s, ry, 14, 'right'); ry += 20 * s; }
-      if (P.sbPos > 0.05) { this.text('SB', rx + 70 * s, ry, 14, 'right'); ry += 20 * s; }
+      if (aglFt < (this.metric ? 1500 : 5000)) { this.text('R ' + fmt(Math.round(aglFt / 10) * 10), rxT, ry, 14, al); ry += step; }
+      if (P.sbPos > 0.05) { this.text('SB', rxT, ry, 14, al); ry += step; }
       if (P.gearPos > 0.02) {
-        if (P.gearPos > 0.98 || this.blink) this.text(P.gearPos > 0.98 ? 'GEAR DN' : 'GEAR', rx + 70 * s, ry, 14, 'right');
-        ry += 20 * s;
+        if (P.gearPos > 0.98 || this.blink) this.text(P.gearPos > 0.98 ? 'GEAR DN' : 'GEAR', rxT, ry, 14, al);
+        ry += step;
       }
-      if (P.ctl.brake && P.onGround) { this.text('BRAKE', rx + 70 * s, ry, 14, 'right'); ry += 20 * s; }
+      if (P.ctl.brake && P.onGround) { this.text('BRAKE', rxT, ry, 14, al); ry += step; }
     }
 
     cue(t, x, y) {
@@ -559,13 +570,13 @@
         if (!p || p.x < 0 || p.y < 0 || p.x > this.W || p.y > this.H) continue;
         const hostile = a.side !== P.side;
         g.globalAlpha = a.alive ? 0.85 : 0.35; g.shadowBlur = 0;
-        g.strokeStyle = hostile ? '#ff6b5e' : '#7fc8ff'; g.fillStyle = g.strokeStyle;
+        g.strokeStyle = a.isSanta ? '#ffd35a' : hostile ? '#ff6b5e' : '#7fc8ff'; g.fillStyle = g.strokeStyle;
         g.lineWidth = 1.4 * s;
         const r = 9 * s;
         if (this.av.radar.target === a) continue;
         g.beginPath(); g.moveTo(p.x, p.y - r); g.lineTo(p.x + r, p.y); g.lineTo(p.x, p.y + r); g.lineTo(p.x - r, p.y); g.closePath(); g.stroke();
         g.font = `${Math.round(11 * s)}px "B612", monospace`; g.textAlign = 'center'; g.textBaseline = 'top';
-        g.fillText((this.metric ? (rng / 1000).toFixed(1) + 'km' : (rng / 1852).toFixed(1) + 'nm'), p.x, p.y + r + 3 * s);
+        g.fillText((a.isSanta ? 'SANTA ' : '') + (this.metric ? (rng / 1000).toFixed(1) + 'km' : (rng / 1852).toFixed(1) + 'nm'), p.x, p.y + r + 3 * s);
       }
       // 飛彈
       for (const m of this.world.missiles) {
@@ -639,11 +650,12 @@
     /* ================= RWR ================= */
     rwr() {
       const g = this.g, s = this.s, av = this.av;
-      const r = clamp(Math.min(this.W, this.H) * (this.compact ? 0.1 : 0.12), 46, 100);
-      const touchOffset = this.game.touchUI ? this.H * 0.0 : 0;
+      const touch = this.game.touchUI, sf = this.safe;
+      const r = touch ? clamp(Math.min(this.W, this.H) * 0.12, 28, 56) : clamp(Math.min(this.W, this.H) * (this.compact ? 0.1 : 0.12), 46, 100);
       const portrait = this.H > this.W;
-      const cx = this.W - r - 16 * s;
-      const cy = this.game.touchUI ? (portrait ? Math.max(r + 70 * s, (this.game.msgTop || 0) + r + 30 * s) : r + 70 * s) : this.H - r - 16 * s - touchOffset;
+      // 觸控：貼齊右上角（油門與按鈕都在下方），直向時避開教學卡片
+      const cx = touch ? this.W - sf.r - 10 - r : this.W - r - 16 * s;
+      const cy = touch ? (portrait ? Math.max(sf.t + 8 + r, (this.game.msgTop || 0) + r + 12) : sf.t + 6 + r) : this.H - r - 16 * s;
       g.globalAlpha = 1; g.shadowBlur = 0;
       g.fillStyle = 'rgba(6,12,10,0.72)';
       g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
@@ -671,7 +683,8 @@
         this.line(cx, cy, cx + Math.sin(b) * r * 0.95, cy - Math.cos(b) * r * 0.95);
       }
       g.fillStyle = '#9fffb8'; g.font = `${Math.round(10 * s + 1)}px "B612", monospace`;
-      g.fillText('FLR ' + this.P.flares + '  CHF ' + this.P.chaff, cx, cy - r - 10 * s);
+      if (touch) { g.textAlign = 'right'; g.fillText('FLR ' + this.P.flares + ' CHF ' + this.P.chaff, this.W - sf.r - 8, cy + r + 9 * s); }
+      else g.fillText('FLR ' + this.P.flares + '  CHF ' + this.P.chaff, cx, cy - r - 10 * s);
     }
 
     /* ================= 狀態列 ================= */
@@ -683,7 +696,7 @@
       const fuel = this.metric ? fmt(Math.round(P.fuel)) + ' kg' : fmt(Math.round(P.fuel * 2.20462 / 10) * 10) + ' lb';
       const ff = this.metric ? (e.flow * 60).toFixed(0) + ' kg/min' : fmt(Math.round(e.flow * 3600 * 2.20462 / 100) * 100) + ' pph';
       const line = this.compact ? ab + '  FF ' + ff + '  ' + fuel : 'RPM ' + Math.round(e.rpm * 100) + '%   ' + ab + '   FF ' + ff + '   FUEL ' + fuel;
-      const y = this.game.touchUI ? 14 * s : this.H - 14 * s;
+      const y = this.game.touchUI ? this.safe.t + 12 * s : this.H - 14 * s;
       this.anchors.status = { x: this.W / 2, y, r: 34 };
       g.globalAlpha = 0.95; g.shadowBlur = 0;
       g.font = `${Math.round(12 * s)}px "B612", monospace`; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -705,7 +718,7 @@
       const g = this.g, s = this.s, w = this.world;
       const now = w.time;
       const list = w.messages.filter(m => now - m.t < m.dur).slice(-4);
-      const x0 = this.game.touchUI ? 62 : 14 * s;
+      const x0 = this.game.touchUI ? Math.max(62, this.safe.l + 62) : 14 * s;
       let y = this.game.msgTop ? this.game.msgTop + 16 * s : (this.game.touchUI ? 24 : 22) * s;
       g.shadowBlur = 0; g.textAlign = 'left'; g.textBaseline = 'middle';
       for (const m of list) {

@@ -38,7 +38,20 @@
     return e;
   }
 
-  function enemiesLeft(world) { return world.aircraft.filter(a => a.side === 'red' && a.alive).length; }
+  function enemiesLeft(world) { return world.aircraft.filter(a => a.side === 'red' && a.alive && !a.easter).length; }
+
+  // 彩蛋：聖誕老人。自由飛行／生存模式在 12 月自動出現；開啟聖誕模式後所有空戰任務都會出現
+  function santaHook(world, M, dt, mode) {
+    if (!FL.santa || M.santaDone) return;
+    const fest = FL.santa.festive(), dec = FL.santa.isDecember();
+    const ok = mode === 'other' ? fest : (fest || dec);
+    if (!ok) { M.santaDone = true; return; }
+    M.santaT = (M.santaT || 0) + dt;
+    if (M.santaT > (mode === 'free' ? 25 : mode === 'survival' ? 50 : 20)) {
+      M.santaDone = true;
+      FL.santa.spawn(world, null, mode === 'free' ? 7000 : 9000);
+    }
+  }
 
   function checkPlayerDead(world, M) {
     const p = world.player;
@@ -56,7 +69,7 @@
         spawnPlayer(world, new Vec3(0, 3000, 14000), 0, 230, F16_MIX);
         world.msg('自由飛行：基地位於正北方 12 km', 'info', 6);
       },
-      update(world) { checkPlayerDead(world, this); }
+      update(world, dt) { checkPlayerDead(world, this); santaHook(world, this, dt, 'free'); }
     },
     {
       id: 'pattern', title: '起降訓練', tag: '起飛 → 航線 → 落地',
@@ -104,8 +117,9 @@
         world.ai.get(e).patrolAlt = 4500;
         world.msg('FIGHT\'S ON！對頭交會，距離 7 km', 'alert', 5);
       },
-      update(world) {
+      update(world, dt) {
         checkPlayerDead(world, this);
+        santaHook(world, this, dt, 'other');
         if (!world.over && enemiesLeft(world) === 0) world.over = { result: 'win', reason: '擊落敵機', t: world.time };
       }
     },
@@ -123,8 +137,9 @@
         }
         world.msg('4 個目標，方位 360，80 km，高度 28,000 ft', 'alert', 6);
       },
-      update(world) {
+      update(world, dt) {
         checkPlayerDead(world, this);
+        santaHook(world, this, dt, 'other');
         if (!world.over && enemiesLeft(world) === 0) world.over = { result: 'win', reason: '全數擊落', t: world.time };
       }
     },
@@ -151,6 +166,7 @@
       },
       update(world, dt) {
         checkPlayerDead(world, this);
+        santaHook(world, this, dt, 'survival');
         if (world.over) { world.over.reason = '撐過 ' + Math.max(0, this.wave - 1) + ' 波'; return; }
         if (enemiesLeft(world) === 0) {
           if (this.nextT === null) {

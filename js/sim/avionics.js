@@ -77,7 +77,7 @@
       // RWR
       this.rwr = [];
       for (const a of this.world.aircraft) {
-        if (a.side === ac.side || !a.alive) continue;
+        if (a.side === ac.side || !a.alive || !a.radar) continue;
         const los = Vec3.sub(ac.pos, a.pos);
         const d = los.len();
         if (d > 110000) continue;

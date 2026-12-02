@@ -150,19 +150,36 @@
         case 'gear': this._burst(1.2, 400, 0.25); break;
         case 'splash': this._beep(1000, 0.08, 0.05, 0, 'sine'); this._beep(1300, 0.12, 0.05, 0.1, 'sine'); break;
         case 'launchWarn': for (let i = 0; i < 6; i++) this._beep(i % 2 ? 900 : 1400, 0.08, 0.07, i * 0.09); break;
+        case 'bells': {
+          // 雪橇鈴鐺：數個高頻正弦泛音快速衰減
+          const c = this.ctx, n = 3 + Math.floor(Math.random() * 4);
+          for (let i = 0; i < n; i++) {
+            const t0 = c.currentTime + delay + i * (0.05 + Math.random() * 0.08);
+            const f0 = 2200 + Math.random() * 1600;
+            for (const [m, gm] of [[1, 1], [2.76, 0.4], [5.4, 0.2]]) {
+              const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = f0 * m;
+              const g = c.createGain(); g.gain.setValueAtTime(0.0001, t0);
+              g.gain.exponentialRampToValueAtTime(0.06 * gm * att + 0.0002, t0 + 0.005);
+              g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.35);
+              o.connect(g); g.connect(this.master); o.start(t0); o.stop(t0 + 0.4);
+            }
+          }
+          break;
+        }
+        case 'hoho': this.speak('Ho! Ho! Ho!', 10, 0.3, 0.75); break;
         case 'rwrNew': this._beep(1800, 0.05, 0.04); this._beep(1800, 0.05, 0.04, 0.08); this._beep(1800, 0.05, 0.04, 0.16); break;
       }
     }
 
     // 語音警告（若瀏覽器支援）
-    speak(text, minGap = 4) {
+    speak(text, minGap = 4, pitch = 0.9, rate = 1.15) {
       try {
         const now = performance.now() / 1000;
         if (this.muted || (this.lastSpeak[text] && now - this.lastSpeak[text] < minGap)) return;
         this.lastSpeak[text] = now;
         if (!window.speechSynthesis) return;
         const u = new SpeechSynthesisUtterance(text);
-        u.lang = 'en-US'; u.rate = 1.15; u.pitch = 0.9; u.volume = Math.min(1, this.vol);
+        u.lang = 'en-US'; u.rate = rate; u.pitch = pitch; u.volume = Math.min(1, this.vol);
         window.speechSynthesis.speak(u);
       } catch (e) { /* 忽略 */ }
     }

@@ -25,6 +25,21 @@
   };
   function vib(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* 忽略 */ } }
   function isPortrait() { return window.innerHeight > window.innerWidth * 1.05; }
+  // 瀏海、動態島、Home 指示條的安全區域
+  function readSafe() {
+    const el = document.getElementById('safe-probe');
+    if (!el) return;
+    const cs = getComputedStyle(el);
+    game.safe = { t: parseFloat(cs.paddingTop) || 0, r: parseFloat(cs.paddingRight) || 0, b: parseFloat(cs.paddingBottom) || 0, l: parseFloat(cs.paddingLeft) || 0 };
+  }
+  const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function isStandalone() {
+    try {
+      return !!(navigator.standalone || matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches);
+    } catch (e) { return false; }
+  }
+  function inFrame() { try { return window.self !== window.top; } catch (e) { return true; } }
+  const IOS_BROWSER = IOS && !isStandalone() && !inFrame();
   FL.game = game;
 
   function loadSettings() {
@@ -83,6 +98,7 @@
     R.addMesh('mig29', FL.models.mig29());
     R.addMesh('flame', FL.models.flame());
     R.addMesh('buildings', FL.models.airportBuildings());
+    R.addMesh('sleigh', FL.santa.mesh());
     const md = { 'AIM-9X': [0.88, 0.88, 0.86], 'AIM-120C': [0.9, 0.9, 0.88], 'R-73': [0.78, 0.8, 0.74], 'R-77': [0.76, 0.78, 0.74] };
     for (const k in FL.MISSILES) {
       const d = FL.MISSILES[k];
@@ -91,9 +107,12 @@
     game.input.attachLook($('#gl'));
     applySettings();
     buildMenu();
+    setupEasterEgg();
     setupTouch();
     setupButtons();
-    window.addEventListener('resize', () => R.resize());
+    readSafe();
+    window.addEventListener('resize', () => { R.resize(); readSafe(); });
+    if (IOS_BROWSER) $('#ios-tip').hidden = false;
     document.addEventListener('gesturestart', e => e.preventDefault());
     document.addEventListener('visibilitychange', () => { if (document.hidden && game.state === 'playing' && !game.paused) setPause(true); });
     // 選單背景：示範飛行
@@ -135,6 +154,7 @@
     w.avionics = { radar: { target: null, contacts: [], mode: 'RWS' }, weapon: 'AIM-9X', count: () => 2, seeker: { state: 'off' }, rwr: [], missileWarn: null, update() {} };
     game.demo = { world: w, ac: a, t: 0, wpI: 0 };
     game.world = null;
+    if (FL.santa.festive()) { const S = FL.santa.spawn(w, a.pos.clone().add(new Vec3(-600, 150, -900))); S.side = 'blue'; }
   }
   function stepDemo(dt) {
     const D = game.demo, w = D.world, a = D.ac;
@@ -188,6 +208,9 @@
     setPause(false);
     hideAll();
     document.body.classList.add('playing');
+    if (IOS_BROWSER && window.innerHeight < 340) {
+      w.msg('畫面被 Safari 網址列擠小了：分享 →「加入主畫面」後從主畫面開啟可全螢幕', 'warn', 9);
+    }
     if (game.touchUI && !def.tutorial && !store.get('flylily-touchhelp')) {
       $('#touchhelp').classList.add('show');
       game.paused = true;
@@ -226,6 +249,7 @@
       ['剩餘燃油', Math.round(w.player.fuel * 2.20462).toLocaleString() + ' lb']
     ];
     if (S.landing) rows.push(['落地', S.landing.fpm + ' fpm（' + S.landing.grade + '）']);
+    if (S.santa) rows.push(['彩蛋', '擊落聖誕老人 ✓']);
     $('#d-stats').innerHTML = rows.map(r => '<tr><td>' + r[0] + '</td><td>' + String(r[1]).replace(/[<>&]/g, '') + '</td></tr>').join('');
     $('#d-cont').style.display = win && w.player.alive && !game.mission.tutorial ? '' : 'none';
     const nx = nextMissionOf(game.mission);
@@ -423,7 +447,7 @@
         if (a.crashed) continue;
         if (a === P && game.view === 'cockpit' && (game.state === 'playing' || game.state === 'debrief')) continue;
         const tint = a.alive ? (a.hp < 40 ? [0.7, 0.68, 0.66] : [1, 1, 1]) : [0.3, 0.28, 0.27];
-        R.drawObject(a.t.mesh, a.q, a.pos, 1, tint);
+        R.drawObject(a.t.mesh, a.q, a.pos, a.t.meshScale || 1, a.isSanta && a.alive ? [1, 1, 1] : tint);
         for (const s of a.loadout) if (!s.fired) R.drawObject(s.type, a.q, a.toWorld(s.pos), 1);
       }
       for (const m of w.missiles) R.drawObject(m.type, m.q, m.pos, 1);
@@ -456,10 +480,31 @@
         const vl = b.vel.len();
         parts.push({ p: b.pos, size: 0.45, col: [1.0, 0.75, 0.4, 1], add: true, dir: b.vel.clone().scale(1 / vl), len: Math.min(vl * 0.03, 30) });
       }
-      for (const f of w.flares) parts.push({ p: f.pos, size: 5 + Math.random() * 2, col: [1, 0.92, 0.75, 0.9], add: true });
+      for (const f of w.flares) {
+        if (f.isGift) { parts.push({ p: f.pos, size: 0.9, col: f.col, add: false }); parts.push({ p: f.pos, size: 1.6, col: [1, 0.9, 0.5, 0.35], add: true }); }
+        else parts.push({ p: f.pos, size: 5 + Math.random() * 2, col: [1, 0.92, 0.75, 0.9], add: true });
+      }
+      for (const b of w.bullets) if (b.snow) parts.push({ p: b.pos, size: 0.45, col: [1, 1, 1, 0.95], add: false });
     }
     runwayLights(parts);
+    snowfall(parts);
     R.drawParticles(parts);
+  }
+
+  // 聖誕模式／12 月：低空飄雪
+  function snowfall(parts) {
+    if (!(FL.santa.festive() || FL.santa.isDecember())) return;
+    const cam = game.cam.pos, W = FL.weather.WEATHER;
+    if (cam.y > W.cloudBase || cam.y - FL.terrain.surface(cam.x, cam.z) > 2500) return;
+    const n = game.renderer.qName === 'low' ? 140 : 280, B = 40;
+    if (!game.snow) game.snow = [];
+    while (game.snow.length < n) game.snow.push(cam.clone().add(new Vec3((Math.random() * 2 - 1) * B, (Math.random() * 2 - 1) * B, (Math.random() * 2 - 1) * B)));
+    const dt = 1 / 60, t = game.time;
+    for (const f of game.snow) {
+      f.y -= 1.4 * dt; f.x += (W.wind.x + Math.sin(t + f.z) * 0.6) * dt; f.z += W.wind.z * dt;
+      for (const k of ['x', 'y', 'z']) { const d = f[k] - cam[k]; if (d > B) f[k] -= 2 * B; else if (d < -B) f[k] += 2 * B; }
+      parts.push({ p: f, size: 0.09, col: [1, 1, 1, 0.85], add: false });
+    }
   }
 
   function runwayLights(parts) {
@@ -553,7 +598,7 @@
     render();
     if ((game.state === 'playing' || game.state === 'debrief') && w) {
       game.hud.draw({ world: w, renderer: game.renderer, cam: game.cam, view: game.view, time: game.time, hudOn: game.hudOn, lookingAway: game.lookingAway, touchUI: game.touchUI,
-        tutPoint: w.tutorial && game.state === 'playing' ? w.tutorial.point : null, msgTop: game.msgTop });
+        tutPoint: w.tutorial && game.state === 'playing' ? w.tutorial.point : null, msgTop: game.msgTop, safe: game.safe });
       audioFrame(w);
       // 雲中白化
       const cd = FL.weather.inCloud(game.cam.pos, w.time);
@@ -571,6 +616,12 @@
   function audioFrame(w) {
     const P = w.player, A = game.audio, av = w.avionics;
     for (const s of w.soundQ.splice(0)) A.play(s.name, s.opts, game.cam.pos);
+    // 靠近雪橇時聽得到鈴鐺聲
+    for (const a of w.aircraft) {
+      if (!a.isSanta || !a.alive) continue;
+      const d = a.pos.dist(game.cam.pos);
+      if (d < 1800 && Math.random() < 0.12) A.play('bells', { pos: a.pos.clone() }, game.cam.pos);
+    }
     if (game.paused || game.state !== 'playing') { A.update(null); return; }
     A.update({
       active: P.alive || !P.crashed, cockpit: game.view === 'cockpit',
@@ -580,6 +631,42 @@
     if (P.alive && game.hud.pullUp) A.speak('Pull up', 3);
     if (P.alive && P.fuel < 700 && P.fuel > 0) A.speak('Bingo', 30);
     if (P.alive && av.missileWarn && av.missileWarnDist < 6000) A.speak('Missile', 4);
+  }
+
+  /* ---------- 彩蛋：聖誕模式開關 ---------- */
+  function setFestive(on) {
+    store.set('flylily-santa', on ? 'on' : 'off');
+    $('#xmas').hidden = !on;
+    game.audio.init();
+    game.audio.play('bells', {});
+    if (on && game.demo) {
+      const D = game.demo;
+      if (!D.world.aircraft.some(a => a.isSanta)) {
+        const S = FL.santa.spawn(D.world, D.ac.pos.clone().add(new Vec3(-600, 150, -900)));
+        S.side = 'blue';
+      }
+    } else if (game.demo) {
+      D_removeSanta();
+    }
+  }
+  function D_removeSanta() {
+    const w = game.demo.world;
+    for (const a of w.aircraft.filter(x => x.isSanta)) { w.aircraft.splice(w.aircraft.indexOf(a), 1); w.ai.delete(a); }
+  }
+  function setupEasterEgg() {
+    let taps = [];
+    $('.title .brand').addEventListener('click', () => {
+      const now = performance.now();
+      taps = taps.filter(t => now - t < 4000); taps.push(now);
+      if (taps.length >= 5) { taps = []; setFestive(!FL.santa.festive()); }
+    });
+    let typed = '';
+    window.addEventListener('keydown', e => {
+      if (e.key.length !== 1) return;
+      typed = (typed + e.key.toLowerCase()).slice(-6);
+      if (typed.endsWith('hohoho') || typed.endsWith('santa')) { typed = ''; setFestive(!FL.santa.festive()); }
+    });
+    $('#xmas').hidden = !FL.santa.festive();
   }
 
   /* ---------- 教學卡片 ---------- */

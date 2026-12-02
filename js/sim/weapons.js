@@ -199,7 +199,7 @@
   function stepBullet(b, dt) {
     const rho = FL.atmosphere(b.pos.y).rho;
     const V = b.vel.len();
-    const k = 4.6e-4 * rho / 1.225 * (b.cal30 ? 0.8 : 1);
+    const k = (b.k || 4.6e-4 * (b.cal30 ? 0.8 : 1)) * rho / 1.225;
     b.prev.copy(b.pos);
     b.vel.scale(1 / (1 + k * V * dt));
     b.vel.y -= G * dt;

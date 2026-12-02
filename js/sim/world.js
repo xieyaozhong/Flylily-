@@ -122,6 +122,20 @@
       if (ac === this.player) this.sound('cm');
     }
 
+    // 聖誕老人的禮物：同時是熱焰彈與干擾絲（魔法）
+    dispenseGift(ac) {
+      const cols = [[0.85, 0.12, 0.1, 1], [0.12, 0.6, 0.22, 1], [0.95, 0.75, 0.15, 1], [0.25, 0.45, 0.95, 1]];
+      const pos = ac.toWorld([0, 1.4, 3.4]);
+      const v = ac.vel.clone().scale(0.5).add(new Vec3(rand(-6, 6), rand(2, 6), rand(-6, 6)));
+      const f = { pos, vel: v, t: 0, life: 6, alive: true, isFlare: true, isChaff: false, isGift: true, col: cols[Math.floor(Math.random() * cols.length)] };
+      this.flares.push(f);
+      for (const m of this.missiles) {
+        if (!m.alive || m.target !== ac) continue;
+        if (Math.random() < (m.d.seeker === 'IR' ? 0.26 : 0.2)) { m.origTarget = ac; m.target = f; }
+      }
+      this.sound('bells', { pos: pos.clone() });
+    }
+
     irAcqRange(shooter, tgt, maxR) {
       const toS = Vec3.sub(shooter.pos, tgt.pos).normalize();
       const tail = tgt.q.forward().scale(-1);
@@ -175,12 +189,25 @@
       if (m.owner === this.player) {
         if (hitAny) this.stats.missileHits++;
         else if (m.target && !m.target.isFlare && !m.target.isChaff) this.msg(m.type + ' 未命中', 'dim', 2);
+        else if (m.target && m.target.isGift) this.msg(m.type + ' 被禮物騙走了！聖誕老人的魔法……試試機砲', 'warn', 4);
         else if (m.target) this.msg(m.type + ' 被誘餌欺騙', 'dim', 2);
       }
     }
 
     onKill(victim, killer, weapon) {
       victim.killer = killer;
+      if (victim.isSanta) {
+        this.fx.confetti(victim.pos, victim.vel);
+        for (let i = 0; i < 6; i++) this.dispenseGift(victim);
+        this.sound('bells', { pos: victim.pos.clone() });
+        this.sound('boom', { pos: victim.pos.clone(), size: 0.5 });
+        if (killer === this.player) {
+          this.stats.kills++; this.stats.santa = true;
+          this.msg('你擊落了聖誕老人！今年的禮物要延期了……（' + weapon + '）', 'ok', 7);
+          this.sound('splash');
+        }
+        return;
+      }
       this.fx.explosion(victim.pos, victim.vel.clone().scale(0.5), 1.0);
       this.sound('boom', { pos: victim.pos.clone(), size: 1.2 });
       if (killer === this.player) {
@@ -228,11 +255,11 @@
             if (dx * dx + dy * dy + dz * dz > 2500) continue;
             const hit = FL.weapons.segSphere(b.prev, b.pos, a.pos, a.t.radius * 0.6);
             if (hit) {
-              this.fx.hitSparks(hit, a.vel);
+              if (b.snow) this.fx.snowPuff(hit, a.vel); else this.fx.hitSparks(hit, a.vel);
               const wasAlive = a.alive;
               if (a.alive) a.damage(b.dmg, b.owner.t.gun.name);
               if (b.owner === this.player) { this.stats.gunHits++; this.sound('hit'); }
-              if (a === this.player) this.sound('hitme');
+              if (a === this.player) this.sound(b.snow ? 'cm' : 'hitme');
               if (wasAlive && !a.alive) this.onKill(a, b.owner, b.owner.t.gun.name);
               dead = true;
               break;
@@ -257,10 +284,11 @@
         for (let i = list.length - 1; i >= 0; i--) {
           const f = list[i];
           f.t += dt;
-          f.vel.scale(Math.exp(-(f.isFlare ? 1.4 : 3.0) * dt));
-          f.vel.y -= G * (f.isFlare ? 0.35 : 0.05) * dt;
+          f.vel.scale(Math.exp(-(f.isGift ? 0.4 : f.isFlare ? 1.4 : 3.0) * dt));
+          f.vel.y -= G * (f.isGift ? 0.8 : f.isFlare ? 0.35 : 0.05) * dt;
           f.pos.addScaled(f.vel, dt);
-          if (f.isFlare) { f.fxAcc = (f.fxAcc || 0) + dt; if (f.fxAcc > 0.03) { f.fxAcc = 0; this.fx.flare(f.pos); } }
+          if (f.isGift) { f.fxAcc = (f.fxAcc || 0) + dt; if (f.fxAcc > 0.08) { f.fxAcc = 0; this.fx.sparkle(f.pos, f.vel); } }
+          else if (f.isFlare) { f.fxAcc = (f.fxAcc || 0) + dt; if (f.fxAcc > 0.03) { f.fxAcc = 0; this.fx.flare(f.pos); } }
           if (f.t > f.life) { f.alive = false; list[i] = list[list.length - 1]; list.pop(); }
         }
       }
@@ -272,6 +300,12 @@
       ac.fxAcc = 0;
       if (ac.crashed) return;
       const engines = ac.t.engines;
+      if (ac.isSanta) {
+        // 魔法金粉尾跡
+        this.fx.sparkle(ac.toWorld([0, 0.6, 3.2]), ac.vel);
+        if (Math.random() < 0.5) this.fx.sparkle(ac.toWorld([0, 1.2, -4.6]), ac.vel);
+        return;
+      }
       if (!ac.alive || ac.hp < 30) for (const e of engines) this.fx.burning(ac.toWorld(e), ac.vel, !ac.alive);
       else if (ac.hp < 70 && Math.random() < 0.5) for (const e of engines) this.fx.burning(ac.toWorld([e[0], e[1] + 0.5, e[2] - 2]), ac.vel, false);
       if (ac.alive && ac.pos.y > 8300 && ac.eng.core > 0.3) {
@@ -300,6 +334,7 @@
             break;
           case 'liftoff': if (isP) this.msg('離地', 'dim', 2); break;
           case 'crash':
+            if (ac.isSanta) { this.fx.confetti(ac.pos, null); this.msg('聖誕老人平安迫降，禮物散落一地', 'dim', 5); break; }
             if (FL.terrain.height(ac.pos.x, ac.pos.z) < 0) { this.fx.waterSplash(ac.pos); this.fx.explosion(ac.pos, null, 0.8); }
             else this.fx.groundImpact(ac.pos, 1.3);
             this.sound('boom', { pos: ac.pos.clone(), size: 1.5 });

@@ -26,6 +26,16 @@ html, body {
   -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; overscroll-behavior: none;
 }
 body:not(.touch) .touch-only { display: none; }
+#safe-probe { position: fixed; left: 0; top: 0; visibility: hidden; pointer-events: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.ios-tip { margin: -10px 0 18px; padding: 10px 12px; border-radius: 10px; background: rgba(245, 197, 24, 0.12);
+  border: 1px solid rgba(245, 197, 24, 0.45); font-size: 14px; color: var(--ink); }
+.ios-tip b { display: block; color: var(--yellow); }
+.ios-tip[hidden] { display: none; }
+.brand { cursor: pointer; }
+.xmas { margin: 10px 0 0; font-weight: 700; font-size: 14px; color: #fff;
+  background: repeating-linear-gradient(-45deg, #b3121a 0 12px, #c8202a 12px 24px); display: inline-block; padding: 3px 10px; border-radius: 6px; }
+.xmas[hidden] { display: none; }
 body:not(.tilt) .tilt-only { display: none; }
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 #hud { pointer-events: none; }
@@ -135,7 +145,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; border-radius: 
 #tut-skip { color: var(--dim); border: 1px solid var(--line); }
 .tut-btns button[hidden] { display: none; }
 .tut-btns button:focus-visible { outline: 2px solid #fff; }
-body.touch #tut { left: 62px; width: min(300px, 32vw); font-size: 13px; padding: 8px 10px; }
+body.touch #tut { left: calc(max(10px, env(safe-area-inset-left)) + 52px); top: max(10px, env(safe-area-inset-top)); width: min(300px, 32vw); font-size: 13px; padding: 8px 10px; }
 body.touch #tut-title { font-size: 16px; }
 body.touch .tut-btns button { height: 34px; line-height: 34px; }
 
@@ -186,6 +196,24 @@ body.touch.playing #touch { display: block; }
 @keyframes hint { 0%, 100% { box-shadow: 0 0 0 0 rgba(245, 197, 24, 0.9); } 50% { box-shadow: 0 0 0 8px rgba(245, 197, 24, 0); } }
 #t-thr b { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font: 700 12px "B612", monospace; color: #fff; z-index: 1; }
 #t-pause { position: fixed; left: max(10px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); width: 44px; z-index: 6; }
+/* 很矮的橫向畫面（例如 iPhone Safari 顯示網址列時，只剩約 270 點高） */
+@media (max-height: 330px) {
+  .t-btns { grid-template-columns: repeat(3, 52px); gap: 5px; bottom: max(8px, env(safe-area-inset-bottom)); }
+  .t-btns button { height: 32px; line-height: 32px; font-size: 12px; border-radius: 8px; }
+  .t-btns button[data-key="KeyZ"] { display: none; }
+  .t-btns button.fire { grid-column: span 2; height: 40px; line-height: 40px; font-size: 16px; }
+  #t-thr { height: 50vh; bottom: max(8px, env(safe-area-inset-bottom)); width: 50px; }
+  #t-thr span { font-size: 11px; top: 3px; }
+  #t-pause { height: 36px; line-height: 36px; width: 40px; }
+  body.touch #tut { width: min(222px, 26vw); font-size: 12px; line-height: 1.38; padding: 6px 9px; left: calc(max(10px, env(safe-area-inset-left)) + 48px); }
+  body.touch #tut-title { font-size: 14px; }
+  body.touch .tut-btns { margin-top: 5px; }
+  body.touch .tut-btns button { height: 28px; line-height: 28px; font-size: 12px; }
+  #t-stick::before { width: 84px; height: 84px; bottom: 16px; }
+  .th-zone { font-size: 12px; padding: 6px 9px; }
+  .th-zone b { font-size: 14px; }
+  .th-thr { top: 30vh; }
+}
 
 @media (max-width: 980px) {
   .menu-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
