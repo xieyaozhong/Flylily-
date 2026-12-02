@@ -399,6 +399,7 @@
 
     damage(amount, cause) {
       if (!this.alive) return;
+      if (this.invulnerable) { this.lastHitT = this.time; return; }
       this.hp -= amount;
       this.lastHitT = this.time;
       this.events.push({ type: 'hit', amount, cause });

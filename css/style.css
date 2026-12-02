@@ -23,8 +23,10 @@
 html, body {
   margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink);
   font: 16px/1.55 var(--zh); touch-action: none; -webkit-user-select: none; user-select: none;
-  -webkit-tap-highlight-color: transparent;
+  -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; overscroll-behavior: none;
 }
+body:not(.touch) .touch-only { display: none; }
+body:not(.tilt) .tilt-only { display: none; }
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 #hud { pointer-events: none; }
 #cloudfx { position: fixed; inset: 0; pointer-events: none; opacity: 0;
@@ -61,6 +63,8 @@ h3.sec { font: 700 15px var(--zh); color: var(--dim); margin: 0 0 10px; }
 .mission b { font: 700 24px/1.1 var(--cond); color: var(--ink); }
 .mission small { grid-column: 1; color: var(--dim); font-size: 13px; }
 .mission .n { grid-row: 1 / span 2; grid-column: 2; font: 700 30px var(--cond); color: rgba(255, 255, 255, 0.18); }
+.mission .badge { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--yellow); color: #111;
+  font: 700 12px/1.6 var(--zh); vertical-align: 3px; }
 
 .col-right { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 22px 22px; align-self: start; margin-top: 8px; }
 .tabs { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
@@ -80,6 +84,7 @@ button { font: inherit; }
 .primary, .panel button { display: block; width: 100%; min-height: 48px; border-radius: 10px; border: 1px solid var(--line);
   background: var(--panel2); color: var(--ink); font: 700 18px var(--zh); cursor: pointer; margin-top: 8px; }
 .primary { background: var(--yellow); color: #121212; border: none; font: 800 26px var(--cond); }
+#fly { position: sticky; bottom: 0; box-shadow: 0 -10px 18px 6px rgba(30, 35, 41, 0.95); }
 .panel .primary { font: 800 22px var(--cond); }
 .primary:hover { filter: brightness(1.08); }
 button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
@@ -87,6 +92,7 @@ button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
 .set-row.tog { cursor: pointer; }
 .set-row input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--yellow); flex: none; }
+.set-row small { display: block; color: var(--dim); font-size: 12px; }
 .set-row input[type=range] { width: 46%; accent-color: var(--yellow); }
 .seg { display: flex; background: rgba(0, 0, 0, 0.3); border-radius: 8px; padding: 3px; flex: none; }
 .seg button { all: unset; cursor: pointer; padding: 6px 12px; border-radius: 6px; color: var(--dim); font-weight: 600; font-size: 14px; }
@@ -110,10 +116,56 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; border-radius: 
 #debrief.win h2 { color: var(--green); }
 #debrief.lose h2 { color: var(--red); }
 
+/* 教學卡片 */
+#tut { position: fixed; z-index: 7; left: 14px; top: 12px; width: min(330px, 34vw); display: none;
+  background: rgba(18, 22, 26, 0.86); border: 1px solid rgba(245, 197, 24, 0.55); border-radius: 12px; padding: 10px 12px 10px;
+  font-size: 14px; line-height: 1.5; pointer-events: auto; }
+#tut.show { display: block; }
+#tut.done { border-color: var(--green); }
+.tut-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+#tut-step { font: 700 13px var(--cond); color: var(--yellow); white-space: nowrap; }
+#tut.done #tut-step { color: var(--green); }
+#tut-title { font: 800 19px/1.15 var(--zh); }
+#tut-text b { color: #fff3c4; }
+#tut-prog { color: var(--green); font: 600 13px "B612", monospace; min-height: 0; margin-top: 4px; }
+#tut-prog:empty { display: none; }
+.tut-btns { display: flex; gap: 8px; margin-top: 8px; }
+.tut-btns button { all: unset; cursor: pointer; text-align: center; border-radius: 8px; padding: 0 12px; height: 36px; line-height: 36px; font-weight: 700; font-size: 14px; }
+#tut-next { background: var(--yellow); color: #111; flex: 1; }
+#tut-skip { color: var(--dim); border: 1px solid var(--line); }
+.tut-btns button[hidden] { display: none; }
+.tut-btns button:focus-visible { outline: 2px solid #fff; }
+body.touch #tut { left: 62px; width: min(300px, 32vw); font-size: 13px; padding: 8px 10px; }
+body.touch #tut-title { font-size: 16px; }
+body.touch .tut-btns button { height: 34px; line-height: 34px; }
+
+/* 轉橫向提示 */
+#rotate { align-items: center; justify-content: center; background: rgba(8, 10, 12, 0.88); z-index: 20; }
+.panel.center { text-align: center; }
+.dim { color: var(--dim); }
+.phone-icon { width: 46px; height: 78px; margin: 4px auto 14px; border: 3px solid var(--ink); border-radius: 9px; position: relative; animation: turn 2.2s ease-in-out infinite; }
+.phone-icon i { position: absolute; left: 50%; bottom: 5px; width: 10px; height: 3px; margin-left: -5px; background: var(--ink); border-radius: 2px; }
+@keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+
+/* 第一次觸控說明 */
+#touchhelp { z-index: 15; background: rgba(8, 10, 12, 0.62); }
+.th-zone { position: fixed; color: #fff; font-size: 14px; line-height: 1.45; padding: 10px 12px; border-radius: 12px;
+  border: 2px dashed rgba(245, 197, 24, 0.85); background: rgba(10, 12, 14, 0.55); }
+.th-zone b { display: block; color: var(--yellow); font-size: 17px; }
+.th-stick { left: 14px; bottom: 14px; width: 42vw; height: 58vh; display: flex; flex-direction: column; justify-content: flex-end; }
+.th-look { left: 34vw; top: 14px; width: 25vw; }
+.th-thr { right: 72px; top: 36vh; text-align: right; max-width: 30vw; }
+.th-btn { right: 72px; top: 14px; max-width: 26vw; text-align: right; }
+.th-ok { position: fixed; left: 50%; bottom: 18px; width: min(280px, 40vw); transform: translateX(-50%); }
+
 /* 觸控 */
 #touch { display: none; }
 body.touch.playing #touch { display: block; }
 #t-stick { position: fixed; left: 0; bottom: 0; width: 46vw; height: 72vh; z-index: 5; }
+#t-stick::before { content: "搖桿"; position: absolute; left: max(28px, env(safe-area-inset-left)); bottom: 28px; width: 104px; height: 104px;
+  border-radius: 50%; border: 2px dashed rgba(255, 255, 255, 0.28); color: rgba(255, 255, 255, 0.45); font-size: 13px;
+  display: grid; place-items: center; pointer-events: none; }
+#t-stick.active::before { display: none; }
 #t-stick .knob { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; display: none;
   border: 2px solid rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.06); }
 #t-stick .knob::after { content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border-radius: 50%;
@@ -130,6 +182,9 @@ body.touch.playing #touch { display: block; }
   color: #fff; background: rgba(10, 14, 16, 0.45); border: 1px solid rgba(255, 255, 255, 0.22); }
 .t-btns button.fire { grid-column: span 2; order: 9; height: 52px; line-height: 52px; background: rgba(200, 40, 30, 0.5); font-size: 17px; }
 .t-btns button.down, #t-pause.down { background: rgba(245, 197, 24, 0.6); color: #111; }
+.t-btns button.hint, #t-thr.hint { animation: hint 1s ease-in-out infinite; border-color: var(--yellow); }
+@keyframes hint { 0%, 100% { box-shadow: 0 0 0 0 rgba(245, 197, 24, 0.9); } 50% { box-shadow: 0 0 0 8px rgba(245, 197, 24, 0); } }
+#t-thr b { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font: 700 12px "B612", monospace; color: #fff; z-index: 1; }
 #t-pause { position: fixed; left: max(10px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); width: 44px; z-index: 6; }
 
 @media (max-width: 980px) {
@@ -157,4 +212,14 @@ body.touch.playing #touch { display: block; }
   .t-btns button.fire { height: 46px; line-height: 46px; }
   #t-thr { height: 52vh; }
 }
-@media (prefers-reduced-motion: reduce) { .load-bar i { transition: none; } }
+/* 直向（使用者選擇直向遊玩時） */
+@media (orientation: portrait) {
+  #t-stick { width: 50vw; height: 48vh; }
+  #t-thr { height: 34vh; }
+  body.touch #tut { width: calc(100vw - 76px); }
+  .th-stick { height: 40vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .load-bar i { transition: none; }
+  .phone-icon, .t-btns button.hint, #t-thr.hint { animation: none; }
+}

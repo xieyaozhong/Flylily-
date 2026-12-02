@@ -6,7 +6,7 @@
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => [...document.querySelectorAll(s)];
 
-  const DEFAULTS = { difficulty: 'veteran', quality: null, weather: 'scattered', gEffects: true, maws: true, labels: true, invert: false, metric: false, volume: 0.8 };
+  const DEFAULTS = { difficulty: 'veteran', quality: null, weather: 'scattered', gEffects: true, maws: true, labels: true, invert: false, metric: false, volume: 0.8, assist: null, tilt: false };
   const WEATHER = { clear: { cover: 2.0, fog: 0.00005 }, scattered: { cover: 0.56, fog: 0.00007 }, broken: { cover: 0.47, fog: 0.00009 } };
   const VIEWS = ['cockpit', 'chase', 'target', 'flyby', 'orbit'];
   const VIEW_NAMES = { cockpit: '座艙', chase: '追蹤', target: '目標', flyby: '低空通過', orbit: '環繞' };
@@ -17,8 +17,14 @@
     cam: { pos: new Vec3(0, 500, 3000), q: new Quat(), fov: 60 * DEG, near: 1.5 },
     camRel: null, flybyPos: null, orbitDist: 40,
     touchUI: false, settings: {}, mission: null, world: null, demo: null,
-    overT: null, lastCM: 0
+    overT: null, lastCM: 0, allowPortrait: false, touchLook: null, frameEma: 1 / 60, dynT: 0, tutI: -1, msgTop: 0
   };
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* 忽略 */ } }
+  };
+  function vib(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* 忽略 */ } }
+  function isPortrait() { return window.innerHeight > window.innerWidth * 1.05; }
   FL.game = game;
 
   function loadSettings() {
@@ -26,6 +32,7 @@
     try { s = JSON.parse(localStorage.getItem('flylily-settings') || '{}'); } catch (e) { s = {}; }
     game.settings = Object.assign({}, DEFAULTS, s);
     if (!game.settings.quality) game.settings.quality = game.touchUI ? 'low' : 'med';
+    if (game.settings.assist === null) game.settings.assist = game.touchUI;
   }
   function saveSettings() { try { localStorage.setItem('flylily-settings', JSON.stringify(game.settings)); } catch (e) { /* 忽略 */ } }
 
@@ -38,6 +45,9 @@
     if (game.renderer) game.world && game.world.fx.setMax(game.renderer.q.particles);
     game.hud.metric = S.metric; game.hud.labels = S.labels;
     game.input.invert = S.invert;
+    game.input.assist = !!S.assist;
+    game.input.setTilt(!!(S.tilt && game.touchUI));
+    document.body.classList.toggle('tilt', !!(S.tilt && game.touchUI));
     game.audio.setVolume(S.volume);
     if (game.world) { game.world.settings.maws = S.maws; game.world.gEffects = S.gEffects; }
   }
@@ -62,6 +72,12 @@
       return;
     }
     const R = game.renderer;
+    R.onLost = () => {
+      game.settings.quality = 'low'; saveSettings();
+      hideAll();
+      $('#errtxt').innerHTML = '顯示晶片的繪圖資源用完了（常見於手機）。畫質已自動改為「低」，請重新整理頁面。<br><br><button class="primary" onclick="location.reload()">重新整理</button>';
+      $('#err').classList.add('show');
+    };
     R.addMesh('f16', FL.models.f16());
     R.addMesh('su27', FL.models.su27());
     R.addMesh('mig29', FL.models.mig29());
@@ -78,6 +94,7 @@
     setupTouch();
     setupButtons();
     window.addEventListener('resize', () => R.resize());
+    document.addEventListener('gesturestart', e => e.preventDefault());
     document.addEventListener('visibilitychange', () => { if (document.hidden && game.state === 'playing' && !game.paused) setPause(true); });
     // 選單背景：示範飛行
     startDemo();
@@ -132,11 +149,29 @@
   }
 
   /* ---------- 任務 ---------- */
+  function tryFullscreen() {
+    try {
+      const el = document.documentElement;
+      if (!document.fullscreenElement && document.fullscreenEnabled && el.requestFullscreen) {
+        el.requestFullscreen({ navigationUI: 'hide' }).then(() => {
+          if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
+        }).catch(() => {});
+      }
+    } catch (e) { /* 不支援全螢幕（例如 iPhone Safari） */ }
+  }
+
   function startMission(def) {
     game.audio.init();
     applySettings();
+    if (game.touchUI) {
+      tryFullscreen();
+      if (game.settings.tilt) {
+        game.input.requestTilt().then(ok => { if (ok) setTimeout(() => game.input.calibrateTilt(), 400); });
+      }
+    }
     const w = new FL.World({ difficulty: game.settings.difficulty, gEffects: game.settings.gEffects, maws: game.settings.maws });
     w.fx.setMax(game.renderer.q.particles);
+    w.ui = { touch: game.touchUI, pad: game.input.lastDevice === 'gp' };
     const M = Object.create(def);
     w.mission = M;
     M.setup(w);
@@ -149,9 +184,14 @@
     game.overT = null;
     game.state = 'playing';
     game.acc = 0;
+    game.tutI = -1;
     setPause(false);
     hideAll();
     document.body.classList.add('playing');
+    if (game.touchUI && !def.tutorial && !store.get('flylily-touchhelp')) {
+      $('#touchhelp').classList.add('show');
+      game.paused = true;
+    }
   }
 
   function endMission() {
@@ -187,10 +227,21 @@
     ];
     if (S.landing) rows.push(['落地', S.landing.fpm + ' fpm（' + S.landing.grade + '）']);
     $('#d-stats').innerHTML = rows.map(r => '<tr><td>' + r[0] + '</td><td>' + String(r[1]).replace(/[<>&]/g, '') + '</td></tr>').join('');
-    $('#d-cont').style.display = win && w.player.alive ? '' : 'none';
+    $('#d-cont').style.display = win && w.player.alive && !game.mission.tutorial ? '' : 'none';
+    const nx = nextMissionOf(game.mission);
+    $('#d-next').style.display = win && nx ? '' : 'none';
+    if (nx) $('#d-next').textContent = '下一個任務：' + nx.title;
+    if (win && game.mission.tutorial) { store.set('flylily-tut-done', '1'); buildMissionList(); }
     D.classList.add('show');
     game.state = 'debrief';
     game.audio.update(null);
+  }
+
+  function nextMissionOf(m) {
+    if (!m) return null;
+    if (m.tutorial) return FL.MISSIONS.find(x => x.id === 'bfm');
+    const i = FL.MISSIONS.indexOf(m);
+    return FL.MISSIONS[i + 1] || null;
   }
 
   /* ---------- 輸入處理 ---------- */
@@ -205,6 +256,7 @@
     if (c.view) cycleView();
     if (c.padlock) { game.padlock = !game.padlock; if (game.padlock) game.view = 'cockpit'; w.msg(game.padlock ? '鎖定視角：追蹤目標' : '鎖定視角：關閉', 'dim', 1.5); }
     if (c.zoom) game.zoom = !game.zoom;
+    if (c.next && w.tutorial) w.tutorialNext = true;
     if (I.wheel) {
       if (game.view === 'orbit' || game.view === 'chase') game.orbitDist = clamp(game.orbitDist * (1 + I.wheel * 0.1), 12, 400);
       else game.zoom = I.wheel < 0;
@@ -212,6 +264,10 @@
     }
     if (!P.alive) { P.trigger = false; return; }
     P.ctl.pitch = inp.pitch; P.ctl.roll = inp.roll; P.ctl.yaw = inp.yaw;
+    // 輔助操控：放開滾轉輸入時，從任何坡度（含倒飛）以最短方向自動改平
+    if (game.settings.assist && !P.onGround && Math.abs(inp.roll) < 0.06) {
+      P.ctl.roll = clamp(-P.data.roll * 1.4, -0.7, 0.7);
+    }
     P.ctl.throttle = inp.throttle;
     if (c.gear) {
       if (P.onGround) w.msg('地面上無法收起落架', 'warn', 2);
@@ -225,7 +281,7 @@
     if (c.lock) av.lock();
     if (c.unlock) av.unlock();
     if (av.weapon === 'GUN') { P.trigger = !!inp.trigger; }
-    else { P.trigger = false; if (c.fire) av.fire(); }
+    else { P.trigger = false; if (c.fire) { const n = w.missiles.length; av.fire(); if (w.missiles.length > n) vib(30); } }
     if (c.cm || (inp.cmHeld && w.time - game.lastCM > 0.33)) {
       w.dispense(P, 'flare'); w.dispense(P, 'chaff');
       game.lastCM = w.time;
@@ -254,6 +310,10 @@
     const P = w.player;
     const look = game.input.look;
     const view = game.state === 'playing' || game.state === 'debrief' ? game.view : 'menu';
+    if (game.touchUI && !game.touchLook) {
+      look.yaw = approach(look.yaw, 0, 3, dt);
+      look.pitch = approach(look.pitch, 0, 3, dt);
+    }
     const baseFov = (game.touchUI ? 62 : 58) * DEG;
     cam.fov = approach(cam.fov, game.zoom ? 26 * DEG : baseFov, 8, dt);
     cam.near = 1.5;
@@ -458,8 +518,20 @@
     game.time += dt;
     game.frame++;
     const w = game.world;
+    // 手機直向：提示轉橫向並暫停
+    const rotBlock = game.touchUI && game.state === 'playing' && isPortrait() && !game.allowPortrait;
+    $('#rotate').classList.toggle('show', rotBlock);
+    // 動態解析度：依實際幀時間調整渲染倍率
+    game.frameEma = game.frameEma * 0.95 + dt * 0.05;
+    game.dynT += dt;
+    if (game.dynT > 1.2) {
+      game.dynT = 0;
+      const R = game.renderer, minDyn = game.touchUI ? 0.5 : 0.6;
+      if (game.frameEma > 1 / 36 && R.dyn > minDyn) R.dyn = Math.max(minDyn, R.dyn - 0.1);
+      else if (game.frameEma < 1 / 55 && R.dyn < 1) R.dyn = Math.min(1, R.dyn + 0.05);
+    }
     if (game.state === 'playing' && w) {
-      if (!game.paused) {
+      if (!game.paused && !rotBlock) {
         handleInput(dt);
         game.acc += dt;
         let n = 0;
@@ -480,13 +552,16 @@
     updateCamera(dt);
     render();
     if ((game.state === 'playing' || game.state === 'debrief') && w) {
-      game.hud.draw({ world: w, renderer: game.renderer, cam: game.cam, view: game.view, time: game.time, hudOn: game.hudOn, lookingAway: game.lookingAway, touchUI: game.touchUI });
+      game.hud.draw({ world: w, renderer: game.renderer, cam: game.cam, view: game.view, time: game.time, hudOn: game.hudOn, lookingAway: game.lookingAway, touchUI: game.touchUI,
+        tutPoint: w.tutorial && game.state === 'playing' ? w.tutorial.point : null, msgTop: game.msgTop });
       audioFrame(w);
       // 雲中白化
       const cd = FL.weather.inCloud(game.cam.pos, w.time);
       $('#cloudfx').style.opacity = (cd * 0.85).toFixed(3);
       updateTouchThrottle(w.player);
+      updateTutorial(w);
     } else {
+      updateTutorial(null);
       game.hud.clear();
       $('#cloudfx').style.opacity = '0';
     }
@@ -507,19 +582,59 @@
     if (P.alive && av.missileWarn && av.missileWarnDist < 6000) A.speak('Missile', 4);
   }
 
+  /* ---------- 教學卡片 ---------- */
+  function updateTutorial(w) {
+    const el = $('#tut');
+    const T = w && w.tutorial;
+    if (!T || game.state !== 'playing') {
+      if (el.classList.contains('show')) { el.classList.remove('show'); setHint(null); }
+      game.msgTop = 0;
+      return;
+    }
+    el.classList.add('show');
+    if (game.tutI !== T.i || el.dataset.done !== String(T.done)) {
+      game.tutI = T.i;
+      el.dataset.done = String(T.done);
+      $('#tut-step').textContent = (T.i + 1) + ' / ' + T.n;
+      $('#tut-title').textContent = (T.done ? '✓ ' : '') + T.title;
+      $('#tut-text').innerHTML = T.html;
+      $('#tut-next').hidden = !T.manual;
+      $('#tut-next').textContent = T.last ? '完成教學' : '繼續';
+      $('#tut-skip').hidden = !!T.last;
+      el.classList.toggle('done', !!T.done);
+      setHint(T.done ? null : T.key);
+    }
+    const pg = $('#tut-prog');
+    if (pg.textContent !== (T.progress || '')) pg.textContent = T.progress || '';
+    game.msgTop = el.getBoundingClientRect().bottom;
+  }
+  function setHint(key) {
+    $$('#touch .hint').forEach(b => b.classList.remove('hint'));
+    if (!key || !game.touchUI) return;
+    if (key === 'thr') $('#t-thr').classList.add('hint');
+    else { const b = document.querySelector('#touch button[data-key="' + key + '"]'); if (b) b.classList.add('hint'); }
+  }
+
   /* ---------- 選單 ---------- */
   let selMission = FL.MISSIONS[0];
+  function buildMissionList() {
+    const tutDone = !!store.get('flylily-tut-done');
+    $('#missions').innerHTML = FL.MISSIONS.map((m, i) =>
+      '<button class="mission' + (m === selMission ? ' on' : '') + '" data-i="' + i + '"><b>' + m.title +
+      (m.tutorial && !tutDone ? '<span class="badge">新手先玩</span>' : '') + '</b><small>' + m.tag + '</small><span class="n">' +
+      String(i + 1).padStart(2, '0') + '</span></button>').join('');
+  }
   function buildMenu() {
     const box = $('#missions');
-    box.innerHTML = FL.MISSIONS.map((m, i) =>
-      '<button class="mission" data-i="' + i + '"><b>' + m.title + '</b><small>' + m.tag + '</small><span class="n">0' + (i + 1) + '</span></button>').join('');
+    selMission = store.get('flylily-tut-done') ? FL.MISSIONS.find(m => m.id === 'bfm') : FL.MISSIONS[0];
+    buildMissionList();
     box.addEventListener('click', e => {
       const b = e.target.closest('.mission'); if (!b) return;
       selectMission(FL.MISSIONS[+b.dataset.i]);
       game.audio.init();
     });
     box.addEventListener('dblclick', e => { const b = e.target.closest('.mission'); if (b) startMission(FL.MISSIONS[+b.dataset.i]); });
-    selectMission(FL.MISSIONS[2]);
+    selectMission(selMission);
     $$('.tab').forEach(t => t.addEventListener('click', () => {
       $$('.tab').forEach(x => x.classList.toggle('on', x === t));
       $$('.tabpane').forEach(p => p.classList.toggle('on', p.id === 'tab-' + t.dataset.tab));
@@ -541,6 +656,21 @@
       if (inp.type === 'checkbox') inp.checked = !!game.settings[key]; else inp.value = game.settings[key];
       inp.addEventListener('input', () => {
         game.settings[key] = inp.type === 'checkbox' ? inp.checked : parseFloat(inp.value);
+        if (key === 'tilt' && inp.checked) {
+          const note = $('#tilt-note');
+          note.textContent = '正在要求感測器權限…';
+          game.input.requestTilt().then(ok => {
+            if (!ok) {
+              inp.checked = false; game.settings.tilt = false; saveSettings(); applySettings();
+              note.textContent = '無法使用（瀏覽器未允許動作感測器）';
+              return;
+            }
+            game.input.setTilt(true);
+            setTimeout(() => {
+              note.textContent = game.input.tiltRaw ? '已啟用：起飛時的握姿就是中立位置' : '沒有收到感測器資料，此環境可能不支援';
+            }, 900);
+          });
+        }
         saveSettings(); applySettings();
       });
     });
@@ -577,6 +707,10 @@
       else if (act === 'menu') { hideAll(); endMission(); }
       else if (act === 'help') { $('#pause').classList.remove('show'); toggleHelp(true); }
       else if (act === 'closehelp') { toggleHelp(false); if (game.state === 'playing') setPause(false); }
+      else if (act === 'portrait') { game.allowPortrait = true; }
+      else if (act === 'closetouchhelp') { $('#touchhelp').classList.remove('show'); store.set('flylily-touchhelp', '1'); game.paused = false; }
+      else if (act === 'calibrate') { game.input.calibrateTilt(); setPause(false); if (game.world) game.world.msg('已校正傾斜中立位置', 'ok', 2); }
+      else if (act === 'nextmission') { const nx = nextMissionOf(game.mission); hideAll(); if (nx) { selectMission(nx); startMission(nx); } }
       else if (act === 'continue') {
         $('#debrief').classList.remove('show');
         game.state = 'playing'; game.world.over = null; game.world.mission = null; game.overT = null;
@@ -587,15 +721,43 @@
   /* ---------- 觸控 ---------- */
   function setupTouch() {
     const I = game.input, T = I.touch;
+    // 教學卡片按鈕
+    const tapBtn = (el, fn) => {
+      el.addEventListener('click', fn);
+      el.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); fn(); });
+    };
+    tapBtn($('#tut-next'), () => { if (game.world) game.world.tutorialNext = true; });
+    tapBtn($('#tut-skip'), () => { if (game.world) game.world.tutorialSkip = true; });
+    // 在畫面空白處拖曳：環視（放開自動回正）
+    const gl = $('#gl');
+    gl.addEventListener('touchstart', e => {
+      if (game.state !== 'playing') return;
+      const t = e.changedTouches[0];
+      game.touchLook = { id: t.identifier, x: t.clientX, y: t.clientY };
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+    gl.addEventListener('touchmove', e => {
+      const L = game.touchLook; if (!L) return;
+      for (const t of e.changedTouches) {
+        if (t.identifier !== L.id) continue;
+        I.look.yaw -= (t.clientX - L.x) * 0.008;
+        I.look.pitch = clamp(I.look.pitch - (t.clientY - L.y) * 0.008, -1.2, 1.4);
+        L.x = t.clientX; L.y = t.clientY;
+      }
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+    const endLook = e => { const L = game.touchLook; if (!L) return; for (const t of e.changedTouches) if (t.identifier === L.id) game.touchLook = null; };
+    gl.addEventListener('touchend', endLook); gl.addEventListener('touchcancel', endLook);
     const stick = $('#t-stick'), knob = stick.querySelector('.knob');
     let sid = null, ox = 0, oy = 0;
-    const R = 60;
+    const R = 70;
     stick.addEventListener('touchstart', e => {
       const t = e.changedTouches[0];
       sid = t.identifier; ox = t.clientX; oy = t.clientY;
       knob.style.display = 'block'; knob.style.left = ox + 'px'; knob.style.top = (oy - (window.innerHeight - stick.clientHeight)) + 'px';
+      stick.classList.add('active');
       T.active = true; game.audio.init();
-      e.preventDefault();
+      if (e.cancelable) e.preventDefault();
     }, { passive: false });
     stick.addEventListener('touchmove', e => {
       for (const t of e.changedTouches) {
@@ -605,11 +767,11 @@
         T.stickX = dx; T.stickY = dy;
         knob.style.setProperty('--kx', dx * 38 + 'px'); knob.style.setProperty('--ky', dy * 38 + 'px');
       }
-      e.preventDefault();
+      if (e.cancelable) e.preventDefault();
     }, { passive: false });
     const endStick = e => {
       for (const t of e.changedTouches) if (t.identifier === sid) {
-        sid = null; T.stickX = 0; T.stickY = 0; knob.style.display = 'none';
+        sid = null; T.stickX = 0; T.stickY = 0; knob.style.display = 'none'; stick.classList.remove('active');
         knob.style.setProperty('--kx', '0px'); knob.style.setProperty('--ky', '0px');
       }
     };
@@ -622,16 +784,17 @@
       if (Math.abs(v - FL.MIL_DETENT) < 0.035) v = FL.MIL_DETENT;
       T.throttle = v; T.active = true;
     };
-    thr.addEventListener('touchstart', e => { setThr(e.changedTouches[0]); e.preventDefault(); }, { passive: false });
-    thr.addEventListener('touchmove', e => { setThr(e.changedTouches[0]); e.preventDefault(); }, { passive: false });
+    thr.addEventListener('touchstart', e => { setThr(e.changedTouches[0]); if (e.cancelable) e.preventDefault(); }, { passive: false });
+    thr.addEventListener('touchmove', e => { setThr(e.changedTouches[0]); if (e.cancelable) e.preventDefault(); }, { passive: false });
 
     $$('#touch button[data-key]').forEach(b => {
       const key = b.dataset.key, hold = b.dataset.hold;
       b.addEventListener('touchstart', e => {
         I.pressed.add(key); T.active = true; b.classList.add('down');
         if (hold) T[hold] = true;
+        if (key === 'Space' || key === 'KeyC') vib(12);
         game.audio.init();
-        e.preventDefault();
+        if (e.cancelable) e.preventDefault();
       }, { passive: false });
       const up = () => { b.classList.remove('down'); if (hold) T[hold] = false; };
       b.addEventListener('touchend', up); b.addEventListener('touchcancel', up);
@@ -641,6 +804,8 @@
     if (!game.touchUI) return;
     const thr = $('#t-thr');
     thr.querySelector('.fill').style.height = (P.ctl.throttle * 100).toFixed(1) + '%';
+    const v = P.eng.ab > 0.02 ? 'AB' : P.ctl.throttle >= FL.MIL_DETENT - 0.005 ? 'MIL' : Math.round(P.ctl.throttle / FL.MIL_DETENT * 100) + '%';
+    const vb = $('#t-thr-val'); if (vb.textContent !== v) vb.textContent = v;
     thr.classList.toggle('ab', P.ctl.throttle > FL.MIL_DETENT + 0.01);
   }
 

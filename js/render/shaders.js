@@ -91,8 +91,8 @@ void main() {
   gl_Position = uViewProj * vec4(rel, 1.0);
 }`;
 
-  function terrainFS(deriv) {
-    return (deriv ? '#extension GL_OES_standard_derivatives : enable\n' : '#define fwidth(x) (vec2(0.05))\n') + PREC + COMMON + `
+  function terrainFS(deriv, low) {
+    return (deriv ? '#extension GL_OES_standard_derivatives : enable\n' : '#define fwidth(x) (vec2(0.05))\n') + (low ? '#define LOWQ 1\n' : '') + PREC + COMMON + `
 uniform sampler2D uNoise;
 uniform float uTime;
 uniform float uCloudCover;
@@ -165,15 +165,18 @@ void main() {
   float n1 = texture2D(uNoise, w / 3100.0).r;
   float n2 = texture2D(uNoise, w / 420.0).g;
   float n3 = texture2D(uNoise, w / 37.0).b;
-  float n4 = texture2D(uNoise, w / 11000.0).g;
-
   vec3 grassA = vec3(0.27, 0.36, 0.17), grassB = vec3(0.47, 0.47, 0.27);
+#ifdef LOWQ
+  vec3 col = mix(grassA, grassB, smoothstep(0.3, 0.7, n1));
+#else
+  float n4 = texture2D(uNoise, w / 11000.0).g;
   vec3 col = mix(grassA, grassB, smoothstep(0.3, 0.7, n1 * 0.7 + n4 * 0.3));
   // 農田（低地）
   float farm = (1.0 - smoothstep(150.0, 400.0, vH)) * smoothstep(0.45, 0.55, n4);
   vec2 cell = floor(w / vec2(380.0, 260.0));
   float fh = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
   col = mix(col, mix(vec3(0.42, 0.45, 0.22), vec3(0.55, 0.50, 0.32), fh), farm * 0.6);
+#endif
   float forest = smoothstep(0.50, 0.60, n1 * 0.55 + n2 * 0.45) * (1.0 - smoothstep(1350.0, 1800.0, vH)) * (1.0 - smoothstep(0.30, 0.45, slope));
   col = mix(col, vec3(0.13, 0.21, 0.11) * (0.85 + 0.3 * n3), forest);
   vec3 rock = mix(vec3(0.40, 0.37, 0.33), vec3(0.56, 0.53, 0.49), n2);
@@ -188,8 +191,12 @@ void main() {
   if (abs(w.x) < 700.0 && abs(w.y) < 1700.0) col = airport(col, w, pw, n3);
 
   float diff = max(dot(n, uSunDir), 0.0);
+#ifdef LOWQ
+  float cs = 1.0;
+#else
   vec2 sh = w + uSunDir.xz / max(uSunDir.y, 0.2) * (uCloudMid - vH);
   float cs = 1.0 - 0.5 * cloudDens(sh);
+#endif
   vec3 amb = vec3(0.42, 0.50, 0.62) * (0.55 + 0.45 * n.y);
   vec3 lit = col * (amb * 0.62 + vec3(1.0, 0.95, 0.86) * diff * 1.05 * cs);
 
@@ -208,8 +215,10 @@ void main() {
     vec3 wc = mix(vec3(0.06, 0.26, 0.28), vec3(0.015, 0.08, 0.15), smoothstep(0.0, 50.0, depth));
     vec3 water = mix(wc * (0.6 + 0.4 * cs), skyCol(rf), fres);
     water += vec3(1.0, 0.95, 0.85) * pow(max(dot(rf, uSunDir), 0.0), 220.0) * 2.5 * cs;
+#ifndef LOWQ
     float foam = (1.0 - smoothstep(0.0, 2.5, depth)) * smoothstep(0.45, 0.75, texture2D(uNoise, w * 0.05 + uTime * 0.02).r);
     water = mix(water, vec3(0.8, 0.83, 0.85), foam * 0.6);
+#endif
     lit = mix(lit, water, 1.0 - smoothstep(-0.6, 0.6, vH));
   }
 
