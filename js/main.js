@@ -1,0 +1,648 @@
+'use strict';
+/* 主程式：遊戲迴圈、相機、渲染順序、選單與觸控 */
+(function (FL) {
+  const { Vec3, Quat, DEG, clamp, approach } = FL;
+  const STEP = 1 / 120;
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => [...document.querySelectorAll(s)];
+
+  const DEFAULTS = { difficulty: 'veteran', quality: null, weather: 'scattered', gEffects: true, maws: true, labels: true, invert: false, metric: false, volume: 0.8 };
+  const WEATHER = { clear: { cover: 2.0, fog: 0.00005 }, scattered: { cover: 0.56, fog: 0.00007 }, broken: { cover: 0.47, fog: 0.00009 } };
+  const VIEWS = ['cockpit', 'chase', 'target', 'flyby', 'orbit'];
+  const VIEW_NAMES = { cockpit: '座艙', chase: '追蹤', target: '目標', flyby: '低空通過', orbit: '環繞' };
+
+  const game = {
+    state: 'loading', paused: false, time: 0, frame: 0,
+    view: 'cockpit', hudOn: true, zoom: false, padlock: false, lookingAway: false,
+    cam: { pos: new Vec3(0, 500, 3000), q: new Quat(), fov: 60 * DEG, near: 1.5 },
+    camRel: null, flybyPos: null, orbitDist: 40,
+    touchUI: false, settings: {}, mission: null, world: null, demo: null,
+    overT: null, lastCM: 0
+  };
+  FL.game = game;
+
+  function loadSettings() {
+    let s = {};
+    try { s = JSON.parse(localStorage.getItem('flylily-settings') || '{}'); } catch (e) { s = {}; }
+    game.settings = Object.assign({}, DEFAULTS, s);
+    if (!game.settings.quality) game.settings.quality = game.touchUI ? 'low' : 'med';
+  }
+  function saveSettings() { try { localStorage.setItem('flylily-settings', JSON.stringify(game.settings)); } catch (e) { /* 忽略 */ } }
+
+  function applySettings() {
+    const S = game.settings;
+    const wx = WEATHER[S.weather] || WEATHER.scattered;
+    FL.weather.WEATHER.cover = wx.cover;
+    FL.weather.WEATHER.fogDensity = wx.fog;
+    if (game.renderer) game.renderer.setQuality(S.quality);
+    if (game.renderer) game.world && game.world.fx.setMax(game.renderer.q.particles);
+    game.hud.metric = S.metric; game.hud.labels = S.labels;
+    game.input.invert = S.invert;
+    game.audio.setVolume(S.volume);
+    if (game.world) { game.world.settings.maws = S.maws; game.world.gEffects = S.gEffects; }
+  }
+
+  /* ---------- 初始化 ---------- */
+  function setLoad(p, t) { $('#loadbar').style.width = (p * 100).toFixed(0) + '%'; if (t) $('#loadtxt').textContent = t; }
+
+  function init() {
+    game.touchUI = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
+    if (game.touchUI) document.body.classList.add('touch');
+    game.input = new FL.Input();
+    game.audio = new FL.Audio();
+    game.hud = new FL.HUD($('#hud'));
+    loadSettings();
+    try {
+      game.renderer = new FL.Renderer($('#gl'));
+    } catch (e) {
+      console.error(e);
+      $('#loading').classList.remove('show');
+      $('#errtxt').textContent = '這個遊戲需要支援 WebGL 的瀏覽器（' + e.message.split('\n')[0] + '）。';
+      $('#err').classList.add('show');
+      return;
+    }
+    const R = game.renderer;
+    R.addMesh('f16', FL.models.f16());
+    R.addMesh('su27', FL.models.su27());
+    R.addMesh('mig29', FL.models.mig29());
+    R.addMesh('flame', FL.models.flame());
+    R.addMesh('buildings', FL.models.airportBuildings());
+    const md = { 'AIM-9X': [0.88, 0.88, 0.86], 'AIM-120C': [0.9, 0.9, 0.88], 'R-73': [0.78, 0.8, 0.74], 'R-77': [0.76, 0.78, 0.74] };
+    for (const k in FL.MISSILES) {
+      const d = FL.MISSILES[k];
+      R.addMesh(k, FL.models.missile(d.len, d.dia, d.fin, [...md[k], 0.4]));
+    }
+    game.input.attachLook($('#gl'));
+    applySettings();
+    buildMenu();
+    setupTouch();
+    setupButtons();
+    window.addEventListener('resize', () => R.resize());
+    document.addEventListener('visibilitychange', () => { if (document.hidden && game.state === 'playing' && !game.paused) setPause(true); });
+    // 選單背景：示範飛行
+    startDemo();
+    setLoad(0.3, '正在產生地形…');
+    let n = 0;
+    const warm = () => {
+      updateCamera(0.016);
+      R.begin(game.cam, 0, weatherState());
+      R.drawTerrain(++game.frame, 40, n > 2);
+      n++;
+      setLoad(0.3 + n * 0.12);
+      if (n < 6) requestAnimationFrame(warm);
+      else {
+        $('#loading').classList.remove('show');
+        showMenu();
+        game.last = performance.now();
+        requestAnimationFrame(loop);
+      }
+    };
+    requestAnimationFrame(warm);
+  }
+
+  function weatherState() {
+    const W = FL.weather.WEATHER;
+    return { sunDir: W.sunDir, cover: W.cover, cloudBase: W.cloudBase, cloudTop: W.cloudTop, wind: W.wind, fogDensity: W.fogDensity || 0.00007 };
+  }
+
+  /* ---------- 示範（選單背景） ---------- */
+  function startDemo() {
+    const w = new FL.World({ difficulty: 'ace' });
+    const a = new FL.Aircraft('F16', { side: 'blue', callsign: 'VIPER 2' });
+    FL.missionUtil.loadout(a, [['AIM-9X', 'tip'], ['AIM-9X', 'tip'], ['AIM-120C', 'wing'], ['AIM-120C', 'wing']]);
+    a.place(new Vec3(-2500, 900, 5000), 20 * DEG, 0, 0, 200);
+    w.addAircraft(a, 'ace');
+    const ai = w.ai.get(a);
+    ai.patrolAlt = 900;
+    w.player = a;
+    w.avionics = { radar: { target: null, contacts: [], mode: 'RWS' }, weapon: 'AIM-9X', count: () => 2, seeker: { state: 'off' }, rwr: [], missileWarn: null, update() {} };
+    game.demo = { world: w, ac: a, t: 0, wpI: 0 };
+    game.world = null;
+  }
+  function stepDemo(dt) {
+    const D = game.demo, w = D.world, a = D.ac;
+    const ai = w.ai.get(a);
+    const wps = [new Vec3(3000, 900, -6000), new Vec3(9000, 1400, -2000), new Vec3(4000, 1000, 9000), new Vec3(-5000, 800, 6000)];
+    if (!ai.wp) { ai.wp = wps[D.wpI % wps.length].clone(); D.wpI++; }
+    let acc = Math.min(dt, 0.05);
+    while (acc > 0) { w.step(STEP); acc -= STEP; }
+    w.fx.update(dt);
+    w.messages.length = 0; w.soundQ.length = 0;
+    D.t += dt;
+  }
+
+  /* ---------- 任務 ---------- */
+  function startMission(def) {
+    game.audio.init();
+    applySettings();
+    const w = new FL.World({ difficulty: game.settings.difficulty, gEffects: game.settings.gEffects, maws: game.settings.maws });
+    w.fx.setMax(game.renderer.q.particles);
+    const M = Object.create(def);
+    w.mission = M;
+    M.setup(w);
+    game.world = w;
+    game.mission = def;
+    game.input.syncThrottle(w.player.ctl.throttle);
+    game.view = 'cockpit'; game.padlock = false; game.zoom = false;
+    game.input.look.yaw = 0; game.input.look.pitch = 0;
+    game.camRel = null; game.flybyPos = null;
+    game.overT = null;
+    game.state = 'playing';
+    game.acc = 0;
+    setPause(false);
+    hideAll();
+    document.body.classList.add('playing');
+  }
+
+  function endMission() {
+    game.state = 'menu';
+    game.world = null;
+    document.body.classList.remove('playing');
+    game.audio.update(null);
+    showMenu();
+  }
+
+  function setPause(p) {
+    game.paused = p;
+    $('#pause').classList.toggle('show', p && game.state === 'playing');
+    if (p) game.audio.update(null);
+  }
+
+  function showDebrief() {
+    const w = game.world, o = w.over, S = w.stats;
+    const win = o.result === 'win';
+    const D = $('#debrief');
+    D.classList.remove('win', 'lose'); D.classList.add(win ? 'win' : 'lose');
+    $('#d-title').textContent = win ? '任務完成' : '任務失敗';
+    $('#d-reason').textContent = o.reason;
+    const mm = Math.floor(S.flight / 60), ss = Math.floor(S.flight % 60);
+    const rows = [
+      ['任務', game.mission.title],
+      ['飛行時間', mm + ':' + String(ss).padStart(2, '0')],
+      ['擊落', String(S.kills)],
+      ['飛彈 發射 / 命中', S.missiles + ' / ' + S.missileHits],
+      ['機砲 發射 / 命中', S.rounds + ' / ' + S.gunHits],
+      ['最大 G', S.maxG.toFixed(1) + ' G'],
+      ['剩餘燃油', Math.round(w.player.fuel * 2.20462).toLocaleString() + ' lb']
+    ];
+    if (S.landing) rows.push(['落地', S.landing.fpm + ' fpm（' + S.landing.grade + '）']);
+    $('#d-stats').innerHTML = rows.map(r => '<tr><td>' + r[0] + '</td><td>' + String(r[1]).replace(/[<>&]/g, '') + '</td></tr>').join('');
+    $('#d-cont').style.display = win && w.player.alive ? '' : 'none';
+    D.classList.add('show');
+    game.state = 'debrief';
+    game.audio.update(null);
+  }
+
+  /* ---------- 輸入處理 ---------- */
+  function handleInput(dt) {
+    const w = game.world, P = w.player, av = w.avionics, I = game.input;
+    const inp = I.update(dt, P);
+    const c = inp.cmds;
+    if (c.pause) { setPause(!game.paused); return; }
+    if (c.help) toggleHelp(true);
+    if (c.mute) w.msg(game.audio.toggleMute() ? '靜音' : '取消靜音', 'dim', 1.5);
+    if (c.hud) game.hudOn = !game.hudOn;
+    if (c.view) cycleView();
+    if (c.padlock) { game.padlock = !game.padlock; if (game.padlock) game.view = 'cockpit'; w.msg(game.padlock ? '鎖定視角：追蹤目標' : '鎖定視角：關閉', 'dim', 1.5); }
+    if (c.zoom) game.zoom = !game.zoom;
+    if (I.wheel) {
+      if (game.view === 'orbit' || game.view === 'chase') game.orbitDist = clamp(game.orbitDist * (1 + I.wheel * 0.1), 12, 400);
+      else game.zoom = I.wheel < 0;
+      I.wheel = 0;
+    }
+    if (!P.alive) { P.trigger = false; return; }
+    P.ctl.pitch = inp.pitch; P.ctl.roll = inp.roll; P.ctl.yaw = inp.yaw;
+    P.ctl.throttle = inp.throttle;
+    if (c.gear) {
+      if (P.onGround) w.msg('地面上無法收起落架', 'warn', 2);
+      else { P.ctl.gear = !P.ctl.gear; w.sound('gear'); w.msg(P.ctl.gear ? '起落架放下' : '起落架收起', 'dim', 1.5); }
+    }
+    if (c.brake) {
+      if (P.onGround) { P.ctl.brake = !P.ctl.brake; w.msg(P.ctl.brake ? '煞車' : '放開煞車', 'dim', 1.5); }
+      else { P.ctl.speedbrake = !P.ctl.speedbrake; w.msg(P.ctl.speedbrake ? '減速板展開' : '減速板收回', 'dim', 1.5); }
+    }
+    if (c.weapon) av.cycle();
+    if (c.lock) av.lock();
+    if (c.unlock) av.unlock();
+    if (av.weapon === 'GUN') { P.trigger = !!inp.trigger; }
+    else { P.trigger = false; if (c.fire) av.fire(); }
+    if (c.cm || (inp.cmHeld && w.time - game.lastCM > 0.33)) {
+      w.dispense(P, 'flare'); w.dispense(P, 'chaff');
+      game.lastCM = w.time;
+    }
+  }
+
+  function cycleView() {
+    let i = VIEWS.indexOf(game.view);
+    for (let k = 0; k < VIEWS.length; k++) {
+      i = (i + 1) % VIEWS.length;
+      if (VIEWS[i] === 'target' && !(game.world && game.world.avionics.radar.target)) continue;
+      break;
+    }
+    game.view = VIEWS[i];
+    game.padlock = false;
+    game.camRel = null; game.flybyPos = null;
+    game.input.look.yaw = 0; game.input.look.pitch = 0;
+    if (game.world) game.world.msg('視角：' + VIEW_NAMES[game.view], 'dim', 1.2);
+  }
+
+  /* ---------- 相機 ---------- */
+  function updateCamera(dt) {
+    const cam = game.cam;
+    const w = game.world || (game.demo && game.demo.world);
+    if (!w) return;
+    const P = w.player;
+    const look = game.input.look;
+    const view = game.state === 'playing' || game.state === 'debrief' ? game.view : 'menu';
+    const baseFov = (game.touchUI ? 62 : 58) * DEG;
+    cam.fov = approach(cam.fov, game.zoom ? 26 * DEG : baseFov, 8, dt);
+    cam.near = 1.5;
+    game.lookingAway = false;
+    if (view === 'cockpit' && !P.crashed) {
+      const eye = P.toWorld(P.t.eye);
+      // 機身震動（高動壓 / 開砲）
+      const shake = (Math.min(P.data.qbar / 60000, 1) * 0.004 + (P.firing ? 0.006 : 0) + (P.onGround ? Math.min(P.data.gs / 80, 1) * 0.003 : 0));
+      let q;
+      const tgt = game.padlock && (w.avionics.radar.target || nearestHostile(w));
+      if (tgt) {
+        const dir = Vec3.sub(tgt.pos, eye).normalize();
+        q = Quat.lookRotation(dir, P.q.up());
+        game.lookingAway = FL.angleBetween(dir, P.q.forward()) > 18 * DEG;
+      } else {
+        q = P.q.mul(Quat.axisAngle(new Vec3(0, 1, 0), look.yaw)).mul(Quat.axisAngle(new Vec3(1, 0, 0), look.pitch));
+        game.lookingAway = Math.abs(look.yaw) > 0.3 || Math.abs(look.pitch) > 0.25;
+      }
+      if (shake > 0) q = q.mul(Quat.axisAngle(new Vec3(1, 0, 0), (Math.random() - 0.5) * shake)).mul(Quat.axisAngle(new Vec3(0, 1, 0), (Math.random() - 0.5) * shake));
+      cam.pos = eye; cam.q = q;
+      cam.near = 0.5;
+      return;
+    }
+    let target = P.pos;
+    if (view === 'menu') {
+      const D = game.demo, a = D.ac;
+      const t = D.t * 0.12;
+      const off = new Vec3(Math.sin(t) * 28, 6 + Math.sin(t * 0.7) * 4, Math.cos(t) * 28);
+      const rel = a.q.rotate(off);
+      game.camRel = game.camRel ? Vec3.lerp(game.camRel, rel, 1 - Math.exp(-2 * dt)) : rel;
+      cam.pos = a.pos.clone().add(game.camRel);
+      cam.q = Quat.lookRotation(Vec3.sub(a.pos.clone().addScaled(a.q.forward(), 8), cam.pos).normalize(), new Vec3(0, 1, 0));
+      // 寬螢幕時把飛機放在選單面板右側的空白處
+      const wide = window.innerWidth > 860;
+      if (wide) cam.q = cam.q.mul(Quat.axisAngle(new Vec3(0, 1, 0), 0.3)).mul(Quat.axisAngle(new Vec3(1, 0, 0), 0.04));
+      cam.fov = 50 * DEG;
+    } else if (view === 'chase' || P.crashed || view === 'target' && !w.avionics.radar.target) {
+      const fwd = P.crashed ? new Vec3(0, 0, -1) : P.q.forward(), up = P.crashed ? new Vec3(0, 1, 0) : P.q.up();
+      const d = game.orbitDist * (P.t.mesh === 'f16' ? 0.75 : 1);
+      let rel = fwd.clone().scale(-d).addScaled(up, d * 0.18);
+      if (Math.abs(look.yaw) > 0.01 || Math.abs(look.pitch) > 0.01) {
+        const rq = Quat.axisAngle(up, look.yaw).mul(Quat.axisAngle(P.q.right(), -look.pitch));
+        rel = rq.rotate(rel);
+      }
+      game.camRel = game.camRel ? Vec3.lerp(game.camRel, rel, 1 - Math.exp(-5 * dt)) : rel;
+      cam.pos = P.pos.clone().add(game.camRel);
+      const lookAt = P.pos.clone().addScaled(fwd, 12);
+      const upB = Vec3.lerp(new Vec3(0, 1, 0), up, 0.7).normalize();
+      cam.q = Quat.lookRotation(Vec3.sub(lookAt, cam.pos).normalize(), upB);
+    } else if (view === 'target') {
+      const T = w.avionics.radar.target;
+      const dir = Vec3.sub(T.pos, P.pos).normalize();
+      const rel = dir.clone().scale(-game.orbitDist * 0.9).add(new Vec3(0, 6, 0));
+      game.camRel = game.camRel ? Vec3.lerp(game.camRel, rel, 1 - Math.exp(-4 * dt)) : rel;
+      cam.pos = P.pos.clone().add(game.camRel);
+      cam.q = Quat.lookRotation(Vec3.sub(T.pos, cam.pos).normalize(), new Vec3(0, 1, 0));
+    } else if (view === 'flyby') {
+      if (!game.flybyPos || game.flybyPos.dist(P.pos) > 900) {
+        const f = P.vel.clone().normalize();
+        game.flybyPos = P.pos.clone().addScaled(f, 500).add(new Vec3((Math.random() - 0.5) * 60, (Math.random() - 0.3) * 30, (Math.random() - 0.5) * 60));
+        const g = FL.terrain.surface(game.flybyPos.x, game.flybyPos.z) + 3;
+        if (game.flybyPos.y < g) game.flybyPos.y = g;
+      }
+      cam.pos = game.flybyPos.clone();
+      cam.q = Quat.lookRotation(Vec3.sub(P.pos, cam.pos).normalize(), new Vec3(0, 1, 0));
+      const dist = cam.pos.dist(P.pos);
+      cam.fov = clamp(Math.atan(30 / dist) * 2.2, 8 * DEG, 60 * DEG);
+    } else if (view === 'orbit') {
+      const rq = Quat.axisAngle(new Vec3(0, 1, 0), look.yaw + game.time * 0.05).mul(Quat.axisAngle(new Vec3(1, 0, 0), -0.25 + look.pitch));
+      const rel = rq.rotate(new Vec3(0, 0, game.orbitDist));
+      cam.pos = P.pos.clone().add(rel);
+      cam.q = Quat.lookRotation(Vec3.sub(P.pos, cam.pos).normalize(), new Vec3(0, 1, 0));
+    }
+    void target;
+    const gy = FL.terrain.surface(cam.pos.x, cam.pos.z) + 2;
+    if (cam.pos.y < gy) cam.pos.y = gy;
+  }
+
+  function nearestHostile(w) {
+    let best = null, bd = 30000;
+    for (const a of w.aircraft) {
+      if (a.side === w.player.side || !a.alive) continue;
+      const d = a.pos.dist(w.player.pos);
+      if (d < bd) { bd = d; best = a; }
+    }
+    return best;
+  }
+
+  /* ---------- 渲染 ---------- */
+  const IDQ = new Quat();
+  function render() {
+    const R = game.renderer;
+    const w = game.world || (game.demo && game.demo.world);
+    const time = w ? w.time : game.time;
+    R.begin(game.cam, time, weatherState());
+    R.drawSky();
+    R.drawTerrain(game.frame, game.renderer.qName === 'low' ? 3 : 5);
+    R.beginObjects();
+    R.drawObject('buildings', IDQ, new Vec3(0, FL.terrain.AIRPORT.elev, 0));
+    // 停機坪上的 F-16
+    for (let i = 0; i < 3; i++) {
+      R.drawObject('f16', Quat.fromEuler(270 * DEG, 0, 0), new Vec3(400, FL.terrain.AIRPORT.elev + 2.0, -150 + i * 35));
+    }
+    if (w) {
+      const P = w.player;
+      for (const a of w.aircraft) {
+        if (a.crashed) continue;
+        if (a === P && game.view === 'cockpit' && (game.state === 'playing' || game.state === 'debrief')) continue;
+        const tint = a.alive ? (a.hp < 40 ? [0.7, 0.68, 0.66] : [1, 1, 1]) : [0.3, 0.28, 0.27];
+        R.drawObject(a.t.mesh, a.q, a.pos, 1, tint);
+        for (const s of a.loadout) if (!s.fired) R.drawObject(s.type, a.q, a.toWorld(s.pos), 1);
+      }
+      for (const m of w.missiles) R.drawObject(m.type, m.q, m.pos, 1);
+      R.endObjects();
+      // 後燃器火焰
+      for (const a of w.aircraft) {
+        if (a.crashed || !a.alive) continue;
+        if (a === P && game.view === 'cockpit') continue;
+        const e = a.eng;
+        const flick = 0.9 + Math.random() * 0.2;
+        if (e.ab > 0.02) {
+          for (const en of a.t.engines) {
+            const L = a.t.flameL * (0.45 + 0.55 * e.ab) * flick;
+            R.drawGlow('flame', a.q, a.toWorld(en), a.t.flameR, a.t.flameR, L, [1, 1, 1], 0.9 + e.ab * 0.6);
+          }
+        } else if (e.core > 0.85) {
+          for (const en of a.t.engines) R.drawGlow('flame', a.q, a.toWorld(en), a.t.flameR * 0.8, a.t.flameR * 0.8, 0.9, [1, 0.55, 0.3], 0.25);
+        }
+      }
+      for (const m of w.missiles) {
+        if (m.motorOn) R.drawGlow('flame', m.q, m.pos.clone().addScaled(m.q.forward(), -m.d.len * 0.5), m.d.dia * 1.6, m.d.dia * 1.6, 3.5, [1, 1, 1], 1.6);
+      }
+    } else R.endObjects();
+    R.drawClouds();
+    const parts = [];
+    if (w) {
+      w.fx.collect(parts);
+      for (const b of w.bullets) {
+        if (!b.tracer) continue;
+        const vl = b.vel.len();
+        parts.push({ p: b.pos, size: 0.45, col: [1.0, 0.75, 0.4, 1], add: true, dir: b.vel.clone().scale(1 / vl), len: Math.min(vl * 0.03, 30) });
+      }
+      for (const f of w.flares) parts.push({ p: f.pos, size: 5 + Math.random() * 2, col: [1, 0.92, 0.75, 0.9], add: true });
+    }
+    runwayLights(parts);
+    R.drawParticles(parts);
+  }
+
+  function runwayLights(parts) {
+    const A = FL.terrain.AIRPORT, cam = game.cam.pos;
+    const y = A.elev + 0.6;
+    const L = (x, z, col, k = 1) => {
+      const d = Math.hypot(x - cam.x, y - cam.y, z - cam.z);
+      if (d > 14000) return;
+      parts.push({ p: new Vec3(x, y, z), size: Math.max(0.35, d * 0.0011) * k, col, add: true });
+    };
+    const dz = Math.abs(cam.z) > 1500 && Math.abs(cam.x) < 6000;
+    for (let z = -1440; z <= 1440; z += 60) {
+      const amber = Math.abs(z) > 900;
+      const c = [1, amber ? 0.8 : 0.95, amber ? 0.45 : 0.85, 0.55];
+      L(-23.5, z, c); L(23.5, z, c);
+    }
+    for (let x = -21; x <= 21; x += 3.5) {
+      const appr36 = cam.z > 1500, appr18 = cam.z < -1500;
+      L(x, 1503, appr36 ? [0.3, 1, 0.45, 0.9] : [1, 0.2, 0.15, 0.7]);
+      L(x, -1503, appr18 ? [0.3, 1, 0.45, 0.9] : [1, 0.2, 0.15, 0.7]);
+    }
+    // 進場燈光系統（ALSF：中線燈條 + 300 m 橫排），僅從進場方向可見
+    const als = (zThr, sgn, appr) => {
+      if (!appr) return;
+      const strobe = Math.floor(game.time * 2 % 1 * 30);
+      for (let k = 1; k <= 30; k++) {
+        const z = zThr + sgn * k * 30;
+        const on = k === 30 - strobe;
+        for (let j = -2; j <= 2; j++) L(j * 1.2, z, on ? [1, 1, 1, 1] : [1, 0.96, 0.85, 0.75], on ? 2.2 : 1.1);
+        if (k === 10) for (let j = -7; j <= 7; j++) L(j * 2.2, z, [1, 0.96, 0.85, 0.75], 1.1);
+      }
+    };
+    als(1503, 1, cam.z > 1500);
+    als(-1503, -1, cam.z < -1500);
+    // PAPI（標準 3° 下滑道）
+    const papi = (zLight, xs, appr) => {
+      if (!appr) return;
+      const hd = Math.hypot(cam.x - xs[0], cam.z - zLight);
+      const ang = Math.atan2(cam.y - y, hd) / DEG;
+      const set = [2.5, 2.83, 3.17, 3.5];
+      xs.forEach((x, i) => {
+        const white = ang > set[i];
+        L(x, zLight, white ? [1, 1, 1, 1] : [1, 0.15, 0.1, 1], 1.6);
+      });
+    };
+    papi(1200, [-62, -53, -44, -35], cam.z > 1200);
+    papi(-1200, [62, 53, 44, 35], cam.z < -1200);
+    void dz;
+  }
+
+  /* ---------- 主迴圈 ---------- */
+  function loop(now) {
+    requestAnimationFrame(loop);
+    const dt = Math.min((now - game.last) / 1000, 0.1);
+    game.last = now;
+    game.time += dt;
+    game.frame++;
+    const w = game.world;
+    if (game.state === 'playing' && w) {
+      if (!game.paused) {
+        handleInput(dt);
+        game.acc += dt;
+        let n = 0;
+        while (game.acc >= STEP && n < 24) { w.step(STEP); game.acc -= STEP; n++; }
+        if (n >= 24) game.acc = 0;
+        w.fx.update(dt);
+        if (w.over && game.overT === null) game.overT = w.over.result === 'win' ? 2.5 : 4;
+        if (game.overT !== null) { game.overT -= dt; if (game.overT <= 0) { game.overT = Infinity; showDebrief(); } }
+      } else {
+        const inp = game.input.update(dt);
+        if (inp.cmds.pause) setPause(false);
+      }
+    } else if (game.state === 'debrief' && w) {
+      w.fx.update(dt);
+    } else if (game.state === 'menu' && game.demo) {
+      stepDemo(dt);
+    }
+    updateCamera(dt);
+    render();
+    if ((game.state === 'playing' || game.state === 'debrief') && w) {
+      game.hud.draw({ world: w, renderer: game.renderer, cam: game.cam, view: game.view, time: game.time, hudOn: game.hudOn, lookingAway: game.lookingAway, touchUI: game.touchUI });
+      audioFrame(w);
+      // 雲中白化
+      const cd = FL.weather.inCloud(game.cam.pos, w.time);
+      $('#cloudfx').style.opacity = (cd * 0.85).toFixed(3);
+      updateTouchThrottle(w.player);
+    } else {
+      game.hud.clear();
+      $('#cloudfx').style.opacity = '0';
+    }
+    game.input.endFrame();
+  }
+
+  function audioFrame(w) {
+    const P = w.player, A = game.audio, av = w.avionics;
+    for (const s of w.soundQ.splice(0)) A.play(s.name, s.opts, game.cam.pos);
+    if (game.paused || game.state !== 'playing') { A.update(null); return; }
+    A.update({
+      active: P.alive || !P.crashed, cockpit: game.view === 'cockpit',
+      rpm: P.alive ? P.eng.rpm : 0, ab: P.alive ? P.eng.ab : 0, qbar: P.data.qbar || 0,
+      gun: P.firing, seeker: av.seeker.state, missileWarn: !!av.missileWarn && P.alive, pullUp: game.hud.pullUp
+    });
+    if (P.alive && game.hud.pullUp) A.speak('Pull up', 3);
+    if (P.alive && P.fuel < 700 && P.fuel > 0) A.speak('Bingo', 30);
+    if (P.alive && av.missileWarn && av.missileWarnDist < 6000) A.speak('Missile', 4);
+  }
+
+  /* ---------- 選單 ---------- */
+  let selMission = FL.MISSIONS[0];
+  function buildMenu() {
+    const box = $('#missions');
+    box.innerHTML = FL.MISSIONS.map((m, i) =>
+      '<button class="mission" data-i="' + i + '"><b>' + m.title + '</b><small>' + m.tag + '</small><span class="n">0' + (i + 1) + '</span></button>').join('');
+    box.addEventListener('click', e => {
+      const b = e.target.closest('.mission'); if (!b) return;
+      selectMission(FL.MISSIONS[+b.dataset.i]);
+      game.audio.init();
+    });
+    box.addEventListener('dblclick', e => { const b = e.target.closest('.mission'); if (b) startMission(FL.MISSIONS[+b.dataset.i]); });
+    selectMission(FL.MISSIONS[2]);
+    $$('.tab').forEach(t => t.addEventListener('click', () => {
+      $$('.tab').forEach(x => x.classList.toggle('on', x === t));
+      $$('.tabpane').forEach(p => p.classList.toggle('on', p.id === 'tab-' + t.dataset.tab));
+    }));
+    $('#fly').addEventListener('click', () => startMission(selMission));
+    // 設定
+    $$('.seg').forEach(seg => {
+      const key = seg.dataset.set;
+      const sync = () => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === game.settings[key]));
+      sync();
+      seg.addEventListener('click', e => {
+        const b = e.target.closest('button'); if (!b) return;
+        game.settings[key] = b.dataset.v; sync(); saveSettings(); applySettings();
+        if (key === 'difficulty') $('#b-diff').textContent = FL.AI_SKILLS[b.dataset.v].label;
+      });
+    });
+    $$('input[data-set]').forEach(inp => {
+      const key = inp.dataset.set;
+      if (inp.type === 'checkbox') inp.checked = !!game.settings[key]; else inp.value = game.settings[key];
+      inp.addEventListener('input', () => {
+        game.settings[key] = inp.type === 'checkbox' ? inp.checked : parseFloat(inp.value);
+        saveSettings(); applySettings();
+      });
+    });
+    $('#b-diff').textContent = FL.AI_SKILLS[game.settings.difficulty].label;
+    $('#helpbody').innerHTML = $('#tab-controls').innerHTML;
+  }
+  function selectMission(m) {
+    selMission = m;
+    $$('.mission').forEach((b, i) => b.classList.toggle('on', FL.MISSIONS[i] === m));
+    $('#b-title').textContent = m.title;
+    $('#b-tag').textContent = m.tag;
+    $('#b-desc').textContent = m.desc;
+  }
+  function hideAll() { $$('.screen').forEach(s => s.classList.remove('show')); }
+  function showMenu() {
+    hideAll();
+    $('#menu').classList.add('show');
+    game.state = 'menu';
+    if (!game.demo) startDemo();
+    game.camRel = null;
+  }
+  function toggleHelp(on) {
+    $('#help').classList.toggle('show', on);
+    if (on && game.state === 'playing') { game.paused = true; game.audio.update(null); }
+  }
+
+  function setupButtons() {
+    document.addEventListener('click', e => {
+      const b = e.target.closest('[data-act]');
+      if (!b) return;
+      const act = b.dataset.act;
+      if (act === 'resume') setPause(false);
+      else if (act === 'restart') { hideAll(); startMission(game.mission); }
+      else if (act === 'menu') { hideAll(); endMission(); }
+      else if (act === 'help') { $('#pause').classList.remove('show'); toggleHelp(true); }
+      else if (act === 'closehelp') { toggleHelp(false); if (game.state === 'playing') setPause(false); }
+      else if (act === 'continue') {
+        $('#debrief').classList.remove('show');
+        game.state = 'playing'; game.world.over = null; game.world.mission = null; game.overT = null;
+      }
+    });
+  }
+
+  /* ---------- 觸控 ---------- */
+  function setupTouch() {
+    const I = game.input, T = I.touch;
+    const stick = $('#t-stick'), knob = stick.querySelector('.knob');
+    let sid = null, ox = 0, oy = 0;
+    const R = 60;
+    stick.addEventListener('touchstart', e => {
+      const t = e.changedTouches[0];
+      sid = t.identifier; ox = t.clientX; oy = t.clientY;
+      knob.style.display = 'block'; knob.style.left = ox + 'px'; knob.style.top = (oy - (window.innerHeight - stick.clientHeight)) + 'px';
+      T.active = true; game.audio.init();
+      e.preventDefault();
+    }, { passive: false });
+    stick.addEventListener('touchmove', e => {
+      for (const t of e.changedTouches) {
+        if (t.identifier !== sid) continue;
+        let dx = (t.clientX - ox) / R, dy = (t.clientY - oy) / R;
+        const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
+        T.stickX = dx; T.stickY = dy;
+        knob.style.setProperty('--kx', dx * 38 + 'px'); knob.style.setProperty('--ky', dy * 38 + 'px');
+      }
+      e.preventDefault();
+    }, { passive: false });
+    const endStick = e => {
+      for (const t of e.changedTouches) if (t.identifier === sid) {
+        sid = null; T.stickX = 0; T.stickY = 0; knob.style.display = 'none';
+        knob.style.setProperty('--kx', '0px'); knob.style.setProperty('--ky', '0px');
+      }
+    };
+    stick.addEventListener('touchend', endStick); stick.addEventListener('touchcancel', endStick);
+
+    const thr = $('#t-thr');
+    const setThr = (t) => {
+      const r = thr.getBoundingClientRect();
+      let v = clamp(1 - (t.clientY - r.top) / r.height, 0, 1);
+      if (Math.abs(v - FL.MIL_DETENT) < 0.035) v = FL.MIL_DETENT;
+      T.throttle = v; T.active = true;
+    };
+    thr.addEventListener('touchstart', e => { setThr(e.changedTouches[0]); e.preventDefault(); }, { passive: false });
+    thr.addEventListener('touchmove', e => { setThr(e.changedTouches[0]); e.preventDefault(); }, { passive: false });
+
+    $$('#touch button[data-key]').forEach(b => {
+      const key = b.dataset.key, hold = b.dataset.hold;
+      b.addEventListener('touchstart', e => {
+        I.pressed.add(key); T.active = true; b.classList.add('down');
+        if (hold) T[hold] = true;
+        game.audio.init();
+        e.preventDefault();
+      }, { passive: false });
+      const up = () => { b.classList.remove('down'); if (hold) T[hold] = false; };
+      b.addEventListener('touchend', up); b.addEventListener('touchcancel', up);
+    });
+  }
+  function updateTouchThrottle(P) {
+    if (!game.touchUI) return;
+    const thr = $('#t-thr');
+    thr.querySelector('.fill').style.height = (P.ctl.throttle * 100).toFixed(1) + '%';
+    thr.classList.toggle('ab', P.ctl.throttle > FL.MIL_DETENT + 0.01);
+  }
+
+  window.addEventListener('load', init);
+})(window.FL);

@@ -1,0 +1,723 @@
+'use strict';
+/* 抬頭顯示器（F-16 風格）、雷達 MFD、RWR、警告與 G 視覺效應 */
+(function (FL) {
+  const { Vec3, DEG, clamp, smoothstep } = FL;
+  const KT = 1.943844, FT = 3.28084;
+
+  function dirAt(p, h) { return new Vec3(Math.cos(p) * Math.sin(h), Math.sin(p), -Math.cos(p) * Math.cos(h)); }
+  function fmt(n, d = 0) { return n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); }
+
+  class HUD {
+    constructor(canvas) {
+      this.c = canvas;
+      this.g = canvas.getContext('2d');
+      this.metric = false;
+      this.labels = true;
+      this.color = '#74ff98';
+      this.blink = 0;
+      this.rangeScale = 40;
+      this.compact = false;
+    }
+
+    resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = this.c.clientWidth, h = this.c.clientHeight;
+      if (this.c.width !== Math.floor(w * dpr) || this.c.height !== Math.floor(h * dpr)) {
+        this.c.width = Math.floor(w * dpr); this.c.height = Math.floor(h * dpr);
+      }
+      this.dpr = dpr; this.W = w; this.H = h;
+    }
+
+    clear() { this.resize(); this.g.setTransform(1, 0, 0, 1, 0, 0); this.g.clearRect(0, 0, this.c.width, this.c.height); }
+
+    draw(game) {
+      this.resize();
+      const g = this.g, W = this.W, H = this.H;
+      g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      g.clearRect(0, 0, W, H);
+      const world = game.world, P = world && world.player;
+      if (!P) return;
+      this.blink = (game.time * 2.5) % 1 < 0.6;
+      this.s = clamp(Math.min(W, H) / 760, 0.62, 1.5);
+      this.compact = W < 760 || H < 480;
+      this.game = game; this.P = P; this.world = world; this.av = world.avionics; this.R = game.renderer;
+      this.f = (H / 2) / Math.tan(game.cam.fov / 2);
+      g.lineCap = 'round'; g.lineJoin = 'round';
+
+      if (game.hudOn) {
+        if (game.view === 'cockpit' && !game.lookingAway) this.conformal();
+        else this.external();
+        if (this.labels) this.targetLabels();
+        this.mfd();
+        this.rwr();
+        this.status();
+      }
+      this.messages();
+      this.warnings();
+      this.vision();
+    }
+
+    pen(alpha = 1, w = 1.6) {
+      const g = this.g;
+      g.strokeStyle = this.color; g.fillStyle = this.color;
+      g.globalAlpha = alpha;
+      g.lineWidth = w * this.s;
+      g.shadowColor = 'rgba(40,255,90,0.6)'; g.shadowBlur = 4 * this.s;
+    }
+    text(t, x, y, size = 15, align = 'center', base = 'middle') {
+      const g = this.g;
+      g.font = `${Math.round(size * this.s)}px "B612", "B612 Mono", "Consolas", monospace`;
+      g.textAlign = align; g.textBaseline = base;
+      g.fillText(t, x, y);
+    }
+    line(x1, y1, x2, y2) { const g = this.g; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); }
+    pd(d) { return this.R.projectDir(d); }
+
+    /* ================= 座艙 HUD ================= */
+    conformal() {
+      const g = this.g, s = this.s, P = this.P, d = P.data, W = this.W, H = this.H;
+      const bs = this.pd(P.q.forward()) || { x: W / 2, y: H / 2 };
+      const hudR = Math.min(W * (this.game.touchUI ? 0.27 : 0.36), H * 0.42);
+      this.pen();
+      // 機砲十字 / 水平基準
+      this.line(bs.x - 14 * s, bs.y, bs.x - 5 * s, bs.y); this.line(bs.x + 5 * s, bs.y, bs.x + 14 * s, bs.y);
+      this.line(bs.x, bs.y - 14 * s, bs.x, bs.y - 5 * s);
+
+      // 飛行路徑標記
+      const vel = P.vel.clone();
+      const vlen = vel.len();
+      let fpm = vlen > 25 ? this.pd(vel.clone().scale(1 / vlen)) : { x: bs.x, y: bs.y };
+      let caged = false;
+      if (!fpm || Math.hypot(fpm.x - bs.x, fpm.y - bs.y) > hudR) {
+        caged = true;
+        if (fpm) {
+          const a = Math.atan2(fpm.y - bs.y, fpm.x - bs.x);
+          fpm = { x: bs.x + Math.cos(a) * hudR, y: bs.y + Math.sin(a) * hudR };
+        } else fpm = { x: bs.x, y: bs.y + hudR * 0.5 };
+      }
+      this.fpm = fpm;
+      this.ladder(P, fpm, vel, hudR, bs);
+      this.drawFPM(fpm, caged);
+      if (P.gearPos > 0.5 && d.V > 30) this.aoaBracket(fpm, d.alpha);
+      this.headingTape(bs, d, hudR);
+      this.speedAlt(bs, d, hudR, P);
+      this.bankScale(bs, d, hudR);
+      this.weaponSymbology(bs, hudR, P);
+      if (P.gearPos > 0.5) this.ils(bs, P, hudR);
+    }
+
+    drawFPM(p, caged) {
+      const s = this.s, r = 7 * s;
+      this.pen(1, 1.8);
+      const g = this.g;
+      g.beginPath(); g.arc(p.x, p.y, r, 0, Math.PI * 2); g.stroke();
+      this.line(p.x - r, p.y, p.x - r * 2.6, p.y); this.line(p.x + r, p.y, p.x + r * 2.6, p.y);
+      this.line(p.x, p.y - r, p.x, p.y - r * 2.0);
+      if (caged && this.blink) { this.line(p.x - r, p.y - r, p.x + r, p.y + r); this.line(p.x + r, p.y - r, p.x - r, p.y + r); }
+    }
+
+    ladder(P, fpm, vel, hudR, bs) {
+      const g = this.g, s = this.s;
+      const hv = Math.atan2(vel.x, -vel.z);
+      const fp = Math.asin(clamp(vel.y / Math.max(vel.len(), 1), -1, 1));
+      g.save();
+      g.beginPath(); g.arc(bs.x, bs.y, hudR * 0.78, 0, Math.PI * 2); g.clip();
+      for (let deg = -90; deg <= 90; deg += 5) {
+        const p = deg * DEG;
+        if (Math.abs(p - fp) > 32 * DEG) continue;
+        const c = this.pd(dirAt(p, hv)), a = this.pd(dirAt(p, hv + 0.02)), up = this.pd(dirAt(p + 0.02, hv));
+        if (!c || !a || !up) continue;
+        let ux = a.x - c.x, uy = a.y - c.y; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+        let nx = up.x - c.x, ny = up.y - c.y; const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+        // 以 FPM 為橫向中心
+        const t = (fpm.x - c.x) * ux + (fpm.y - c.y) * uy;
+        const cx = c.x + ux * t, cy = c.y + uy * t;
+        const L = (deg === 0 ? 250 : 68) * s, gap = (deg === 0 ? 30 : 22) * s;
+        this.pen(1, deg === 0 ? 1.8 : 1.5);
+        for (const sd of [-1, 1]) {
+          const x1 = cx + ux * gap * sd, y1 = cy + uy * gap * sd, x2 = cx + ux * L * sd, y2 = cy + uy * L * sd;
+          if (deg < 0) g.setLineDash([7 * s, 5 * s]); else g.setLineDash([]);
+          this.line(x1, y1, x2, y2);
+          g.setLineDash([]);
+          if (deg !== 0) {
+            const tk = 9 * s * (deg > 0 ? -1 : 1);
+            this.line(x2, y2, x2 + nx * tk, y2 + ny * tk);
+            this.text(String(Math.abs(deg)), x2 + ux * 16 * s * sd, y2 + uy * 16 * s * sd, 13);
+          }
+        }
+      }
+      // 降落模式：-2.5° 下滑線
+      if (P.gearPos > 0.5) {
+        const c = this.pd(dirAt(-2.5 * DEG, hv)), a = this.pd(dirAt(-2.5 * DEG, hv + 0.02));
+        if (c && a) {
+          let ux = a.x - c.x, uy = a.y - c.y; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+          this.pen(0.8, 1.2); g.setLineDash([10 * s, 8 * s]);
+          this.line(c.x - ux * 120 * s, c.y - uy * 120 * s, c.x + ux * 120 * s, c.y + uy * 120 * s);
+          g.setLineDash([]);
+        }
+      }
+      g.restore();
+    }
+
+    aoaBracket(fpm, alpha) {
+      const s = this.s, k = this.f * DEG;
+      const y = fpm.y - (alpha / DEG - 13) * k;
+      const x = fpm.x - 30 * s;
+      this.pen(1, 1.6);
+      const h = 2 * k;
+      this.line(x, y - h, x, y + h);
+      this.line(x, y - h, x + 6 * s, y - h); this.line(x, y + h, x + 6 * s, y + h);
+    }
+
+    headingTape(bs, d, hudR) {
+      const s = this.s, cx = bs.x, y = bs.y - hudR * 0.93;
+      const hdg = d.hdg / DEG, ppd = 6.5 * s;
+      this.pen(1, 1.4);
+      for (let k = Math.floor((hdg - 25) / 5) * 5; k <= hdg + 25; k += 5) {
+        const x = cx + (k - hdg) * ppd;
+        const big = k % 10 === 0;
+        this.line(x, y, x, y - (big ? 10 : 5) * s);
+        if (big) {
+          const v = ((k % 360) + 360) % 360 / 10;
+          this.text(String(Math.round(v)).padStart(2, '0'), x, y - 20 * s, 13);
+        }
+      }
+      this.line(cx, y + 3 * s, cx - 5 * s, y + 10 * s); this.line(cx, y + 3 * s, cx + 5 * s, y + 10 * s);
+      this.box(cx, y + 22 * s, 46 * s, 20 * s, String(Math.round(hdg) % 360 || 360).padStart(3, '0'));
+    }
+
+    speedAlt(bs, d, hudR, P) {
+      const g = this.g, s = this.s;
+      const lx = bs.x - hudR * 0.95, rx = bs.x + hudR * 0.95, cy = bs.y;
+      const spd = this.metric ? d.cas * 3.6 : d.cas * KT;
+      const alt = this.metric ? d.alt : d.alt * FT;
+      // 空速帶
+      g.save();
+      g.beginPath(); g.rect(lx - 60 * s, cy - 110 * s, 70 * s, 220 * s); g.clip();
+      this.pen(1, 1.3);
+      const pps = 2.2 * s;
+      for (let k = Math.floor((spd - 60) / 10) * 10; k <= spd + 60; k += 10) {
+        if (k < 0) continue;
+        const y = cy - (k - spd) * pps;
+        this.line(lx, y, lx - (k % 50 === 0 ? 10 : 5) * s, y);
+        if (k % 50 === 0) this.text(String(k), lx - 14 * s, y, 12, 'right');
+      }
+      g.restore();
+      this.box(lx - 46 * s, cy, 56 * s, 22 * s, fmt(Math.round(spd)), 'left');
+      this.text(this.metric ? 'KM/H' : 'CAS', lx - 18 * s, cy - 120 * s, 11);
+      // 高度帶
+      g.save();
+      g.beginPath(); g.rect(rx - 10 * s, cy - 110 * s, 80 * s, 220 * s); g.clip();
+      this.pen(1, 1.3);
+      const unit = this.metric ? 20 : 100, ppa = (this.metric ? 0.9 : 0.18) * s;
+      const span = 115 * s / ppa;
+      for (let k = Math.floor((alt - span) / unit) * unit; k <= alt + span; k += unit) {
+        const y = cy - (k - alt) * ppa;
+        const big = k % (unit * 5) === 0;
+        this.line(rx, y, rx + (big ? 10 : 5) * s, y);
+        if (big) this.text(fmt(k), rx + 14 * s, y, 12, 'left');
+      }
+      g.restore();
+      this.box(rx + 40 * s, cy, 70 * s, 22 * s, fmt(Math.round(alt / (this.metric ? 1 : 10)) * (this.metric ? 1 : 10)), 'right');
+      this.text(this.metric ? 'M' : 'ALT', rx + 30 * s, cy - 120 * s, 11);
+      // 垂直速度
+      const vv = this.metric ? d.vs : d.vs * 196.85;
+      this.text((vv >= 0 ? '+' : '') + fmt(Math.round(vv / (this.metric ? 1 : 10)) * (this.metric ? 1 : 10)) + (this.metric ? ' m/s' : ''), rx + 40 * s, cy + 124 * s, 12);
+      // 左下資料
+      const ly = cy + Math.max(hudR * 0.42, 140 * s);
+      this.text('M ' + d.mach.toFixed(2), lx - 40 * s, ly, 14, 'left');
+      this.text('G ' + P.nz.toFixed(1), lx - 40 * s, ly + 20 * s, 14, 'left');
+      this.text('  ' + P.maxG.toFixed(1), lx - 40 * s, ly + 38 * s, 12, 'left');
+      this.text('α ' + (d.V > 25 ? (d.alpha / DEG).toFixed(1) : '--'), lx - 40 * s, ly + 58 * s, 14, 'left');
+      // 右下資料
+      let ry = cy + Math.max(hudR * 0.42, 140 * s);
+      const ra = Math.max(0, d.agl - P.t.gearH + 0.3);
+      const aglFt = this.metric ? ra : ra * FT;
+      if (aglFt < (this.metric ? 1500 : 5000)) { this.text('R ' + fmt(Math.round(aglFt / 10) * 10), rx + 70 * s, ry, 14, 'right'); ry += 20 * s; }
+      if (P.sbPos > 0.05) { this.text('SB', rx + 70 * s, ry, 14, 'right'); ry += 20 * s; }
+      if (P.gearPos > 0.02) {
+        if (P.gearPos > 0.98 || this.blink) this.text(P.gearPos > 0.98 ? 'GEAR DN' : 'GEAR', rx + 70 * s, ry, 14, 'right');
+        ry += 20 * s;
+      }
+      if (P.ctl.brake && P.onGround) { this.text('BRAKE', rx + 70 * s, ry, 14, 'right'); ry += 20 * s; }
+    }
+
+    cue(t, x, y) {
+      const g = this.g, s = this.s;
+      g.save(); g.shadowBlur = 0; g.globalAlpha = 0.6; g.fillStyle = '#061008';
+      g.fillRect(x - 40 * s, y - 13 * s, 80 * s, 26 * s); g.restore();
+      this.pen(1); this.text(t, x, y + 1 * s, 18);
+    }
+    box(x, y, w, h, t) {
+      const g = this.g, s = this.s;
+      g.save(); g.shadowBlur = 0; g.globalAlpha = 0.55; g.fillStyle = '#061008';
+      g.fillRect(x - w / 2, y - h / 2, w, h); g.restore();
+      this.pen(1, 1.5);
+      g.strokeRect(x - w / 2, y - h / 2, w, h);
+      this.text(t, x, y + 1 * s, 15);
+    }
+
+    bankScale(bs, d, hudR) {
+      const g = this.g, s = this.s, cx = bs.x, cy = bs.y + hudR * 0.15, r = hudR * 0.78;
+      this.pen(0.9, 1.3);
+      for (const a of [0, 10, 20, 30, 45, 60]) {
+        for (const sd of a ? [-1, 1] : [1]) {
+          const ang = Math.PI / 2 + sd * a * DEG;
+          const L = (a % 30 === 0 ? 12 : 7) * s;
+          this.line(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r, cx + Math.cos(ang) * (r + L), cy + Math.sin(ang) * (r + L));
+        }
+      }
+      const ang = Math.PI / 2 - clamp(d.roll, -70 * DEG, 70 * DEG);
+      const px = cx + Math.cos(ang) * (r - 2 * s), py = cy + Math.sin(ang) * (r - 2 * s);
+      g.beginPath();
+      g.moveTo(px, py);
+      g.lineTo(px + Math.cos(ang + 2.6) * 10 * s, py + Math.sin(ang + 2.6) * 10 * s);
+      g.lineTo(px + Math.cos(ang - 2.6) * 10 * s, py + Math.sin(ang - 2.6) * 10 * s);
+      g.closePath(); g.stroke();
+    }
+
+    ils(bs, P, hudR) {
+      const s = this.s;
+      let best = null;
+      for (const rw of FL.terrain.AIRPORT.runways) {
+        const dx = P.pos.x - rw.thr.x, dz = P.pos.z - rw.thr.z;
+        const along = -(dx * rw.dir.x + dz * rw.dir.z);
+        const lat = -dx * rw.dir.z + dz * rw.dir.x; // 正值 = 位於跑道中線右側
+        if (along < 300 || along > 28000) continue;
+        const hdgErr = Math.abs(FL.wrapPi(P.data.hdg - rw.hdg));
+        if (hdgErr > 60 * DEG) continue;
+        best = { rw, along, lat };
+      }
+      if (!best) return;
+      const td = best.along + FL.terrain.AIRPORT.tdz;
+      const h = P.pos.y - FL.terrain.AIRPORT.elev - P.t.gearH;
+      const gsDev = Math.atan2(h, td) / DEG - 3;
+      const locDev = Math.atan2(best.lat, td + 3000) / DEG;
+      const k = 70 * s;
+      this.pen(0.95, 2);
+      const lx = bs.x - clamp(locDev / 2.5, -1, 1) * k * 1.4;
+      const gy = bs.y + clamp(gsDev / 0.7, -1, 1) * k;
+      this.line(lx, bs.y - k, lx, bs.y + k);
+      this.line(bs.x - k, gy, bs.x + k, gy);
+      this.text('ILS ' + best.rw.name + '   ' + (this.metric ? (best.along / 1000).toFixed(1) + ' KM' : (best.along / 1852).toFixed(1) + ' NM'),
+        bs.x, bs.y - hudR * 0.93 + 46 * s, 13);
+    }
+
+    weaponSymbology(bs, hudR, P) {
+      const g = this.g, s = this.s, av = this.av, W = this.W;
+      const w = av.weapon, R = av.radar;
+      const tg = R.target;
+      // 武器狀態
+      const wy = bs.y + hudR * 0.82;
+      const name = w === 'GUN' ? 'GUN' : w.replace('AIM-', '');
+      this.pen(1);
+      this.text(name + '  ' + av.count(w), bs.x, wy, 16);
+      this.text(R.mode, bs.x - hudR * 0.95, wy, 13, 'left');
+      // 鎖定目標
+      if (tg) {
+        const p = this.R.project(tg.pos);
+        const box = 13 * s;
+        if (p && Math.abs(p.x - bs.x) < W && p.z > 0) {
+          this.pen(1, 1.8);
+          g.strokeRect(p.x - box, p.y - box, box * 2, box * 2);
+        }
+        if (!p || Math.hypot(p.x - bs.x, p.y - bs.y) > hudR) {
+          // 目標指示線
+          const rel = P.q.invRotate(Vec3.sub(tg.pos, P.pos));
+          const a = Math.atan2(-rel.y, rel.x);
+          const ang = Math.acos(clamp(-rel.z / rel.len(), -1, 1)) / DEG;
+          this.pen(1, 1.8);
+          const L = 60 * s;
+          this.line(bs.x, bs.y, bs.x + Math.cos(a) * L, bs.y + Math.sin(a) * L);
+          this.text(Math.round(ang) + '°', bs.x + Math.cos(a) * (L + 18 * s), bs.y + Math.sin(a) * (L + 18 * s), 13);
+        }
+        const rng = tg.pos.dist(P.pos);
+        const los = Vec3.sub(tg.pos, P.pos).normalize();
+        const vc = -Vec3.sub(tg.vel, P.vel).dot(los);
+        const tx = bs.x + hudR * 0.95, ty = bs.y + hudR * 0.82;
+        this.text((this.metric ? (rng / 1000).toFixed(1) + ' KM' : (rng / 1852).toFixed(1) + ' NM'), tx + 70 * s, ty - 40 * s, 14, 'right');
+        this.text((vc >= 0 ? '+' : '') + Math.round(this.metric ? vc * 3.6 : vc * KT) + (this.metric ? ' KMH' : ' KT'), tx + 70 * s, ty - 20 * s, 13, 'right');
+        this.text(tg.callsign, tx + 70 * s, ty, 12, 'right');
+      }
+
+      if (w === 'GUN') this.gunSight(bs, P, tg);
+      else {
+        const d = FL.MISSILES[w];
+        if (d.seeker === 'IR') this.irSeeker(bs, hudR);
+        if (tg) this.dlzScale(bs, hudR, w, P, tg);
+      }
+      // 飛行中飛彈
+      const mine = this.world.missiles.filter(m => m.owner === P && m.alive && m.target);
+      if (mine.length) {
+        const m = mine[mine.length - 1];
+        let label;
+        if (m.d.seeker === 'ARH' && m.mode === 'datalink') {
+          const dist = m.known ? m.known.pos.dist(m.pos) : 0;
+          label = 'A ' + Math.max(0, Math.round((dist - m.d.active) / Math.max(m.vel.len(), 100)));
+        } else label = 'T ' + Math.round(m.timeToGo);
+        this.text(label, bs.x, wy + 20 * s, 14);
+      }
+    }
+
+    gunSight(bs, P, tg) {
+      const g = this.g, s = this.s;
+      const mv = P.t.gun.mv, fwd = P.q.forward();
+      const k = 4.6e-4 * FL.atmosphere(P.pos.y).rho / 1.225;
+      const V0 = mv;
+      const tAt = (r) => (Math.exp(k * r) - 1) / (k * V0);
+      // EEGS 漏斗：翼展 10 m 在各距離的寬度
+      this.pen(0.9, 1.4);
+      const pts = [];
+      for (const r of [200, 350, 500, 700, 900, 1200]) {
+        const t = tAt(r);
+        const p = fwd.clone().scale(r);
+        p.y -= 0.5 * 9.81 * t * t;
+        const sp = this.pd(p.clone().normalize());
+        if (!sp) continue;
+        const half = 5 / r * this.f;
+        pts.push({ x: sp.x, y: sp.y, h: half });
+      }
+      if (pts.length > 1) {
+        for (const sd of [-1, 1]) {
+          g.beginPath();
+          pts.forEach((p, i) => { const x = p.x + sd * p.h; if (i) g.lineTo(x, p.y); else g.moveTo(x, p.y); });
+          g.stroke();
+        }
+      }
+      // 前置瞄準點（有鎖定時考慮目標運動）
+      let rng = 600, pipDir;
+      if (tg) {
+        rng = tg.pos.dist(P.pos);
+        const t = tAt(Math.min(rng, 2500));
+        const pb = fwd.clone().scale(Math.min(rng, 2500));
+        pb.y -= 0.5 * 9.81 * t * t;
+        pb.addScaled(Vec3.sub(P.vel, tg.vel), t);
+        pipDir = pb.normalize();
+      } else {
+        const t = tAt(rng);
+        const pb = fwd.clone().scale(rng); pb.y -= 0.5 * 9.81 * t * t;
+        pipDir = pb.normalize();
+      }
+      const pp = this.pd(pipDir);
+      if (pp) {
+        this.pen(1, 1.8);
+        const r = 18 * s;
+        g.beginPath(); g.arc(pp.x, pp.y, r, 0, Math.PI * 2); g.stroke();
+        g.beginPath(); g.arc(pp.x, pp.y, 1.8 * s, 0, Math.PI * 2); g.fill();
+        if (tg) {
+          const frac = clamp(rng / 3600, 0, 1);
+          g.lineWidth = 3.2 * s;
+          g.beginPath(); g.arc(pp.x, pp.y, r - 4 * s, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2); g.stroke();
+          if (rng < 1100 && this.blink) this.text('IN RNG', pp.x, pp.y + r + 14 * s, 12);
+        }
+      }
+    }
+
+    irSeeker(bs, hudR) {
+      const g = this.g, s = this.s, S = this.av.seeker;
+      let p = { x: bs.x, y: bs.y };
+      if (S.target) { const q = this.R.project(S.target.pos); if (q) p = q; }
+      const r = 15 * s;
+      this.pen(1, 1.8);
+      if (S.state === 'search') {
+        g.setLineDash([4 * s, 4 * s]);
+        g.beginPath(); g.arc(bs.x, bs.y, hudR * 0.18, 0, Math.PI * 2); g.stroke();
+        g.setLineDash([]);
+      }
+      if (S.state === 'track' || (S.state === 'lock' && this.blink)) {
+        g.beginPath(); g.moveTo(p.x, p.y - r); g.lineTo(p.x + r, p.y); g.lineTo(p.x, p.y + r); g.lineTo(p.x - r, p.y); g.closePath(); g.stroke();
+      }
+      if (S.state === 'lock') this.cue('SHOOT', bs.x, bs.y + hudR * 0.66);
+    }
+
+    dlzScale(bs, hudR, w, P, tg) {
+      const g = this.g, s = this.s;
+      const z = FL.weapons.dlz(w, P, tg);
+      const rng = tg.pos.dist(P.pos);
+      const top = z.rmax * 1.25;
+      const x = bs.x + hudR * 0.66, y0 = bs.y + hudR * 0.45, h = hudR * 0.75;
+      const Y = (r) => y0 - clamp(r / top, 0, 1) * h;
+      this.pen(1, 1.6);
+      this.line(x, Y(z.rmin), x, Y(z.rmax));
+      this.line(x, Y(z.rmax), x + 8 * s, Y(z.rmax));
+      this.line(x, Y(z.rmin), x + 8 * s, Y(z.rmin));
+      g.fillRect(x - 3 * s, Y(z.rne) - 2 * s, 11 * s, 4 * s);
+      const ry = Y(rng);
+      g.beginPath(); g.moveTo(x - 4 * s, ry); g.lineTo(x - 14 * s, ry - 6 * s); g.lineTo(x - 14 * s, ry + 6 * s); g.closePath(); g.stroke();
+      const inRange = rng < z.rmax && rng > z.rmin;
+      // ASE 圈（AIM-120）
+      if (FL.MISSILES[w].seeker === 'ARH') {
+        const r = hudR * (inRange ? 0.32 : 0.16);
+        g.beginPath(); g.arc(bs.x, bs.y, r, 0, Math.PI * 2); g.stroke();
+        const lead = Vec3.sub(tg.pos.clone().addScaled(tg.vel, Math.min(rng / 900, 30)), P.pos).normalize();
+        const sp = this.pd(lead);
+        if (sp) {
+          const dx = clamp(sp.x - bs.x, -hudR * 0.6, hudR * 0.6), dy = clamp(sp.y - bs.y, -hudR * 0.6, hudR * 0.6);
+          g.beginPath(); g.arc(bs.x + dx, bs.y + dy, 4 * s, 0, Math.PI * 2); g.fill();
+        }
+      }
+      if (inRange && (rng > z.rne || this.blink)) this.cue('SHOOT', bs.x, bs.y + hudR * 0.66);
+    }
+
+    /* ================= 外部視角 ================= */
+    external() {
+      const s = this.s, P = this.P, d = P.data, W = this.W;
+      const x = 22 * s, y = Math.max(this.H * 0.3, 150 * s);
+      const g = this.g;
+      g.globalAlpha = 1; g.shadowBlur = 0;
+      g.fillStyle = 'rgba(10,16,14,0.45)';
+      g.fillRect(x - 8 * s, y - 20 * s, 168 * s, 128 * s);
+      this.pen(1);
+      const spd = this.metric ? Math.round(d.cas * 3.6) + ' km/h' : Math.round(d.cas * KT) + ' kt';
+      const alt = this.metric ? fmt(Math.round(d.alt)) + ' m' : fmt(Math.round(d.alt * FT / 10) * 10) + ' ft';
+      this.text('SPD ' + spd, x, y, 14, 'left');
+      this.text('ALT ' + alt, x, y + 20 * s, 14, 'left');
+      this.text('M ' + d.mach.toFixed(2) + '   G ' + P.nz.toFixed(1), x, y + 40 * s, 14, 'left');
+      this.text('HDG ' + String(Math.round(d.hdg / DEG) % 360).padStart(3, '0'), x, y + 60 * s, 14, 'left');
+      const w = this.av.weapon;
+      this.text((w === 'GUN' ? 'GUN' : w) + ' ×' + this.av.count(w), x, y + 80 * s, 14, 'left');
+      const tg = this.av.radar.target;
+      if (tg) {
+        const p = this.R.project(tg.pos);
+        if (p && p.x > 0 && p.x < W && p.y > 0 && p.y < this.H) {
+          const b = 13 * s;
+          this.pen(1, 1.8);
+          g.strokeRect(p.x - b, p.y - b, b * 2, b * 2);
+          const rng = tg.pos.dist(P.pos);
+          this.text(tg.callsign + '  ' + (this.metric ? (rng / 1000).toFixed(1) + 'km' : (rng / 1852).toFixed(1) + 'nm'), p.x, p.y + b + 12 * s, 12);
+        }
+      }
+    }
+
+    targetLabels() {
+      const g = this.g, s = this.s, P = this.P;
+      for (const a of this.world.aircraft) {
+        if (a === P || a.crashed) continue;
+        const rng = a.pos.dist(P.pos);
+        if (rng > 60000) continue;
+        const p = this.R.project(a.pos);
+        if (!p || p.x < 0 || p.y < 0 || p.x > this.W || p.y > this.H) continue;
+        const hostile = a.side !== P.side;
+        g.globalAlpha = a.alive ? 0.85 : 0.35; g.shadowBlur = 0;
+        g.strokeStyle = hostile ? '#ff6b5e' : '#7fc8ff'; g.fillStyle = g.strokeStyle;
+        g.lineWidth = 1.4 * s;
+        const r = 9 * s;
+        if (this.av.radar.target === a) continue;
+        g.beginPath(); g.moveTo(p.x, p.y - r); g.lineTo(p.x + r, p.y); g.lineTo(p.x, p.y + r); g.lineTo(p.x - r, p.y); g.closePath(); g.stroke();
+        g.font = `${Math.round(11 * s)}px "B612", monospace`; g.textAlign = 'center'; g.textBaseline = 'top';
+        g.fillText((this.metric ? (rng / 1000).toFixed(1) + 'km' : (rng / 1852).toFixed(1) + 'nm'), p.x, p.y + r + 3 * s);
+      }
+      // 飛彈
+      for (const m of this.world.missiles) {
+        if (!m.alive || m.owner === P) continue;
+        const p = this.R.project(m.pos);
+        if (!p) continue;
+        const rng = m.pos.dist(P.pos);
+        if (rng > 15000) continue;
+        g.globalAlpha = 0.9; g.strokeStyle = '#ffb04a'; g.lineWidth = 1.5 * s;
+        g.beginPath(); g.arc(p.x, p.y, 7 * s, 0, Math.PI * 2); g.stroke();
+      }
+      g.globalAlpha = 1;
+    }
+
+    /* ================= 雷達 MFD ================= */
+    mfd() {
+      const g = this.g, s = this.s, P = this.P, R = this.av.radar;
+      const size = clamp(Math.min(this.W, this.H) * (this.compact ? 0.2 : 0.25), 96, 230);
+      const x0 = 12 * s, y0 = this.H - size - 12 * s;
+      if (this.game.touchUI && this.compact) return this.miniRadar(size);
+      g.globalAlpha = 1; g.shadowBlur = 0;
+      g.fillStyle = 'rgba(6,12,10,0.72)'; g.fillRect(x0, y0, size, size);
+      g.strokeStyle = 'rgba(120,255,150,0.35)'; g.lineWidth = 1; g.strokeRect(x0, y0, size, size);
+      // 自動距離刻度
+      let scale = this.rangeScale;
+      if (R.target) {
+        const rkm = R.target.pos.dist(P.pos) / 1000;
+        if (rkm > scale * 0.9) scale = rkm < 75 ? 80 : 160;
+        else if (rkm < scale * 0.35 && scale > 20) scale = scale / 2;
+        this.rangeScale = scale;
+      }
+      const X = (az) => x0 + size / 2 + az / (60 * DEG) * size * 0.46;
+      const Y = (r) => y0 + size - 8 - r / (scale * 1000) * (size - 20);
+      g.strokeStyle = 'rgba(120,255,150,0.18)';
+      for (let i = 1; i < 4; i++) { const yy = Y(scale * 1000 * i / 4); this.line(x0 + 4, yy, x0 + size - 4, yy); }
+      for (const a of [-30, 0, 30]) this.line(X(a * DEG), y0 + 12, X(a * DEG), y0 + size - 8);
+      g.fillStyle = '#9fffb8';
+      g.font = `${Math.round(10 * s + 1)}px "B612", monospace`; g.textAlign = 'left'; g.textBaseline = 'top';
+      g.fillText(String(scale) + (this.metric ? 'km' : 'km'), x0 + 4, y0 + 3);
+      g.textAlign = 'right'; g.fillText(R.mode, x0 + size - 4, y0 + 3);
+      for (const c of R.contacts) {
+        const rel = P.q.invRotate(Vec3.sub(c.ac.pos, P.pos));
+        const az = Math.atan2(rel.x, -rel.z);
+        if (c.R > scale * 1000) continue;
+        const x = X(az), y = Y(c.R);
+        const locked = R.target === c.ac;
+        g.fillStyle = locked ? '#ffffff' : '#9fffb8';
+        const b = locked ? 5 : 3.5;
+        g.fillRect(x - b, y - b, b * 2, b * 2);
+        // 目標航向線
+        const tr = P.q.invRotate(c.ac.vel.clone().normalize());
+        g.strokeStyle = g.fillStyle; g.lineWidth = 1.2;
+        this.line(x, y, x + tr.x * 12, y + tr.z * 12);
+        if (locked) {
+          g.font = `${Math.round(10 * s + 1)}px "B612", monospace`; g.textAlign = 'left'; g.textBaseline = 'middle';
+          g.fillText(String(Math.round(c.ac.pos.y * (this.metric ? 0.001 : FT / 1000))), x + 8, y);
+        }
+      }
+      // 自機飛彈
+      for (const m of this.world.missiles) {
+        if (m.owner !== P || !m.alive) continue;
+        const rel = P.q.invRotate(Vec3.sub(m.pos, P.pos));
+        const az = Math.atan2(rel.x, -rel.z), r = rel.len();
+        if (Math.abs(az) > 60 * DEG || r > scale * 1000) continue;
+        g.fillStyle = '#ffffff'; g.fillRect(X(az) - 1.5, Y(r) - 1.5, 3, 3);
+      }
+    }
+
+    miniRadar(size) { void size; }
+
+    /* ================= RWR ================= */
+    rwr() {
+      const g = this.g, s = this.s, av = this.av;
+      const r = clamp(Math.min(this.W, this.H) * (this.compact ? 0.1 : 0.12), 46, 100);
+      const touchOffset = this.game.touchUI ? this.H * 0.0 : 0;
+      const cx = this.W - r - 16 * s, cy = this.game.touchUI ? r + 70 * s : this.H - r - 16 * s - touchOffset;
+      g.globalAlpha = 1; g.shadowBlur = 0;
+      g.fillStyle = 'rgba(6,12,10,0.72)';
+      g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = 'rgba(120,255,150,0.35)'; g.lineWidth = 1;
+      g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();
+      g.beginPath(); g.arc(cx, cy, r * 0.5, 0, Math.PI * 2); g.stroke();
+      this.line(cx - 4, cy, cx + 4, cy); this.line(cx, cy - 4, cx, cy + 4);
+      g.font = `bold ${Math.round(r * 0.2)}px "B612", monospace`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      for (const t of av.rwr) {
+        const rr = r * clamp(0.35 + t.d / 110000, 0.3, 0.88);
+        const x = cx + Math.sin(t.brg) * rr, y = cy - Math.cos(t.brg) * rr;
+        g.fillStyle = t.locked ? '#ffd35a' : '#9fffb8';
+        g.fillText(t.sym, x, y);
+        if (t.locked) {
+          g.strokeStyle = '#ffd35a'; g.lineWidth = 1.4;
+          const b = r * 0.16;
+          g.beginPath(); g.moveTo(x, y - b); g.lineTo(x + b, y); g.lineTo(x, y + b); g.lineTo(x - b, y); g.closePath(); g.stroke();
+        }
+      }
+      if (av.missileWarn) {
+        const b = av.missileWarnBrg;
+        const x = cx + Math.sin(b) * r * 0.7, y = cy - Math.cos(b) * r * 0.7;
+        if (this.blink) { g.fillStyle = '#ff4b3e'; g.fillText('M', x, y); }
+        g.strokeStyle = '#ff4b3e'; g.lineWidth = 2;
+        this.line(cx, cy, cx + Math.sin(b) * r * 0.95, cy - Math.cos(b) * r * 0.95);
+      }
+      g.fillStyle = '#9fffb8'; g.font = `${Math.round(10 * s + 1)}px "B612", monospace`;
+      g.fillText('FLR ' + this.P.flares + '  CHF ' + this.P.chaff, cx, cy - r - 10 * s);
+    }
+
+    /* ================= 狀態列 ================= */
+    status() {
+      const g = this.g, s = this.s, P = this.P;
+      const e = P.eng;
+      const thr = P.ctl.throttle;
+      const ab = e.ab > 0.02 ? 'AB' + Math.max(1, Math.ceil(e.ab * 5)) : (thr > FL.MIL_DETENT - 0.01 ? 'MIL' : Math.round(thr / FL.MIL_DETENT * 100) + '%');
+      const fuel = this.metric ? fmt(Math.round(P.fuel)) + ' kg' : fmt(Math.round(P.fuel * 2.20462 / 10) * 10) + ' lb';
+      const ff = this.metric ? (e.flow * 60).toFixed(0) + ' kg/min' : fmt(Math.round(e.flow * 3600 * 2.20462 / 100) * 100) + ' pph';
+      const line = 'RPM ' + Math.round(e.rpm * 100) + '%   ' + ab + '   FF ' + ff + '   FUEL ' + fuel;
+      const y = this.game.touchUI ? 14 * s : this.H - 14 * s;
+      g.globalAlpha = 0.95; g.shadowBlur = 0;
+      g.font = `${Math.round(12 * s)}px "B612", monospace`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      const w = g.measureText(line).width + 20;
+      g.fillStyle = 'rgba(6,12,10,0.6)'; g.fillRect(this.W / 2 - w / 2, y - 11 * s, w, 22 * s);
+      g.fillStyle = e.ab > 0.02 ? '#ffcf6b' : '#bfffcf';
+      g.fillText(line, this.W / 2, y);
+      // 油門條
+      const bx = this.W / 2 + w / 2 + 8, bh = 18 * s;
+      if (!this.game.touchUI) {
+        g.fillStyle = 'rgba(6,12,10,0.6)'; g.fillRect(bx, y - bh / 2, 8 * s, bh);
+        g.fillStyle = thr > FL.MIL_DETENT ? '#ffcf6b' : '#bfffcf';
+        g.fillRect(bx, y + bh / 2 - bh * thr, 8 * s, bh * thr);
+      }
+    }
+
+    /* ================= 訊息 ================= */
+    messages() {
+      const g = this.g, s = this.s, w = this.world;
+      const now = w.time;
+      const list = w.messages.filter(m => now - m.t < m.dur).slice(-4);
+      const x0 = this.game.touchUI ? 62 : 14 * s;
+      let y = (this.game.touchUI ? 24 : 22) * s;
+      g.shadowBlur = 0; g.textAlign = 'left'; g.textBaseline = 'middle';
+      for (const m of list) {
+        const age = now - m.t;
+        const a = clamp(Math.min(age * 6, (m.dur - age) * 2), 0, 1);
+        const col = { ok: '#8dffa8', warn: '#ffd35a', alert: '#ff6b5e', dim: '#b9c6bf', info: '#ffffff' }[m.kind] || '#fff';
+        g.font = `600 ${Math.round(14 * s)}px "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif`;
+        const tw = g.measureText(m.text).width + 20 * s;
+        g.globalAlpha = a * 0.6; g.fillStyle = '#05090a';
+        g.fillRect(x0, y - 12 * s, tw, 24 * s);
+        g.globalAlpha = a; g.fillStyle = col;
+        g.fillText(m.text, x0 + 10 * s, y);
+        y += 28 * s;
+      }
+      g.globalAlpha = 1;
+    }
+
+    /* ================= 警告 ================= */
+    warnings() {
+      const g = this.g, s = this.s, P = this.P, d = P.data, av = this.av;
+      const list = [];
+      if (P.alive && !P.onGround) {
+        let ttg = Infinity;
+        for (const t of [0.5, 1, 2, 3, 4, 5]) {
+          const p = P.pos.clone().addScaled(P.vel, t);
+          if (p.y < FL.terrain.surface(p.x, p.z) + 15) { ttg = t; break; }
+        }
+        const landing = P.gearPos > 0.9 && d.vs > -6 && Math.abs(d.roll) < 20 * DEG;
+        if (ttg < 5 && !landing) list.push(['PULL UP', '#ff4b3e', true]);
+        if (d.cas * KT < 130 && P.gearPos < 0.5 && d.agl > 30) list.push(['LOW SPEED', '#ffd35a', true]);
+        if (P.gearPos < 0.5 && d.agl < 250 && d.cas * KT < 200 && d.vs < -2) list.push(['GEAR', '#ffd35a', true]);
+        if (d.cas * KT > 800) list.push(['OVERSPEED', '#ffd35a', true]);
+        if (P.gearPos > 0.2 && d.cas * KT > 300) list.push(['GEAR SPEED', '#ffd35a', true]);
+        this.pullUp = ttg < 5 && !landing;
+      } else this.pullUp = false;
+      if (P.fuel < 700 && P.alive) list.push([P.fuel <= 0 ? 'FUEL OUT' : 'BINGO FUEL', '#ffd35a', P.fuel < 300]);
+      if (av.missileWarn && P.alive) list.push(['MISSILE ' + (av.missileWarnDist / 1000).toFixed(1) + 'km', '#ff4b3e', true]);
+      if (P.hp < 50 && P.alive) list.push(['DAMAGE ' + Math.round(P.hp) + '%', '#ff8b5e', false]);
+      g.shadowBlur = 0; g.textAlign = 'center'; g.textBaseline = 'middle';
+      let y = this.H * 0.3;
+      for (const [t, c, bl] of list) {
+        if (bl && !this.blink) { y += 34 * s; continue; }
+        g.font = `bold ${Math.round(24 * s)}px "B612", monospace`;
+        g.globalAlpha = 0.95; g.fillStyle = c;
+        g.fillText(t, this.W / 2, y);
+        y += 34 * s;
+      }
+      g.globalAlpha = 1;
+    }
+
+    /* ================= G 視覺 / 雲中 ================= */
+    vision() {
+      const g = this.g, P = this.P, W = this.W, H = this.H;
+      const grey = smoothstep(0.42, 1.0, P.gStress);
+      const red = smoothstep(0.4, 1.0, P.redStress);
+      if (P.gloc > 0) {
+        g.globalAlpha = 1; g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+        g.fillStyle = '#556'; g.font = `${Math.round(16 * this.s)}px "PingFang TC", sans-serif`; g.textAlign = 'center';
+        g.fillText('G-LOC … 失去意識 ' + P.gloc.toFixed(1) + ' s', W / 2, H / 2);
+        return;
+      }
+      const vig = (col, k) => {
+        const r0 = Math.max(W, H) * (0.75 - 0.6 * k), r1 = Math.max(W, H) * (0.95 - 0.35 * k);
+        const grd = g.createRadialGradient(W / 2, H / 2, Math.max(r0, 1), W / 2, H / 2, Math.max(r1, r0 + 1));
+        grd.addColorStop(0, col.replace('A', '0'));
+        grd.addColorStop(1, col.replace('A', String(Math.min(1, k * 1.2))));
+        g.globalAlpha = 1; g.fillStyle = grd; g.fillRect(0, 0, W, H);
+        g.fillStyle = col.replace('A', String(k * k * 0.75)); g.fillRect(0, 0, W, H);
+      };
+      if (grey > 0) vig('rgba(8,8,10,A)', grey);
+      if (red > 0) vig('rgba(140,0,0,A)', red);
+      const hitT = P.time - (P.lastHitT === undefined ? -9 : P.lastHitT);
+      if (hitT < 0.4) { g.globalAlpha = (0.4 - hitT) * 0.8; g.fillStyle = '#ff2a1a'; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
+    }
+  }
+
+  FL.HUD = HUD;
+})(window.FL);
