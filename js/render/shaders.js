@@ -1,0 +1,359 @@
+'use strict';
+/* GLSL 著色器（WebGL 1 / GLSL ES 1.00） */
+(function (FL) {
+  const PREC = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+`;
+
+  // 大氣：天空色、霧（指數高度霧，Inigo Quilez 公式）
+  const COMMON = `
+uniform vec3 uSunDir;
+uniform float uCamY;
+uniform float uFogFar;
+uniform float uFogDensity;
+
+vec3 hazeColor(vec3 rd) {
+  float s = max(dot(rd, uSunDir), 0.0);
+  vec3 base = vec3(0.67, 0.76, 0.87);
+  return mix(base, vec3(1.0, 0.93, 0.80), pow(s, 6.0) * 0.55);
+}
+vec3 skyCol(vec3 rd) {
+  float alt = clamp(uCamY / 18000.0, 0.0, 1.0);
+  vec3 zen = mix(vec3(0.19, 0.39, 0.74), vec3(0.05, 0.12, 0.34), alt);
+  float t = pow(clamp(rd.y, 0.0, 1.0), 0.45);
+  vec3 col = mix(hazeColor(rd), zen, t);
+  float s = max(dot(rd, uSunDir), 0.0);
+  col += vec3(1.0, 0.88, 0.7) * pow(s, 10.0) * 0.22;
+  return col;
+}
+float fogFactor(vec3 rel) {
+  float dist = length(rel);
+  vec3 rd = rel / max(dist, 0.001);
+  float b = 1.0 / 2200.0;
+  float k = rd.y * b * dist;
+  float amt;
+  if (abs(k) < 0.0001) amt = uFogDensity * exp(-uCamY * b) * dist;
+  else amt = uFogDensity * exp(-uCamY * b) * (1.0 - exp(-k)) / (rd.y * b);
+  float f = 1.0 - exp(-max(amt, 0.0));
+  return max(f, smoothstep(uFogFar * 0.62, uFogFar, dist));
+}
+vec3 applyFog(vec3 col, vec3 rel) {
+  float f = fogFactor(rel);
+  return mix(col, hazeColor(normalize(rel)), f);
+}
+`;
+
+  /* ---------- 天空 ---------- */
+  const SKY_VS = `
+attribute vec2 aPos;
+uniform mat4 uInvViewProj;
+varying vec3 vRay;
+void main() {
+  gl_Position = vec4(aPos, 0.99999, 1.0);
+  vec4 p = uInvViewProj * vec4(aPos, 1.0, 1.0);
+  vRay = p.xyz / p.w;
+}`;
+  const SKY_FS = PREC + COMMON + `
+varying vec3 vRay;
+void main() {
+  vec3 rd = normalize(vRay);
+  vec3 col;
+  if (rd.y < 0.0) col = hazeColor(rd) * mix(1.0, 0.92, clamp(-rd.y * 4.0, 0.0, 1.0));
+  else col = skyCol(rd);
+  float s = max(dot(rd, uSunDir), 0.0);
+  col += vec3(1.0, 0.97, 0.9) * smoothstep(0.99955, 0.9998, s) * 3.0;
+  col += vec3(1.0, 0.9, 0.75) * pow(s, 300.0) * 0.6;
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+  /* ---------- 地形 ---------- */
+  const TERRAIN_VS = `
+attribute vec3 aPos;
+attribute vec3 aNorm;
+attribute float aH;
+uniform mat4 uViewProj;
+uniform vec3 uOffset;
+uniform vec2 uOrigin;
+varying vec3 vRel;
+varying vec3 vNorm;
+varying float vH;
+varying vec2 vWorld;
+void main() {
+  vec3 rel = aPos + uOffset;
+  vRel = rel;
+  vNorm = aNorm;
+  vH = aH;
+  vWorld = aPos.xz + uOrigin;
+  gl_Position = uViewProj * vec4(rel, 1.0);
+}`;
+
+  function terrainFS(deriv) {
+    return (deriv ? '#extension GL_OES_standard_derivatives : enable\n' : '#define fwidth(x) (vec2(0.05))\n') + PREC + COMMON + `
+uniform sampler2D uNoise;
+uniform float uTime;
+uniform float uCloudCover;
+uniform float uCloudMid;
+uniform vec2 uWind;
+varying vec3 vRel;
+varying vec3 vNorm;
+varying float vH;
+varying vec2 vWorld;
+
+float boxw(vec2 p, vec2 c, vec2 h, float w) {
+  vec2 d = abs(p - c) - h;
+  float dist = max(d.x, d.y);
+  return 1.0 - smoothstep(-w, w, dist);
+}
+
+vec3 airport(vec3 col, vec2 p, float w, float n3) {
+  vec3 asphalt = vec3(0.20, 0.20, 0.21) * (0.9 + 0.2 * n3);
+  vec3 concrete = vec3(0.50, 0.50, 0.48) * (0.92 + 0.14 * n3);
+  float tw = boxw(p, vec2(182.0, 0.0), vec2(11.5, 1464.0), w);
+  tw = max(tw, boxw(p, vec2(100.0, 1452.0), vec2(93.0, 11.5), w));
+  tw = max(tw, boxw(p, vec2(100.0, -1452.0), vec2(93.0, 11.5), w));
+  tw = max(tw, boxw(p, vec2(100.0, 0.0), vec2(93.0, 11.5), w));
+  float ap = boxw(p, vec2(365.0, -50.0), vec2(175.0, 310.0), w);
+  col = mix(col, concrete * 0.9, tw);
+  col = mix(col, concrete, ap);
+  // 停機坪接縫
+  vec2 g = abs(fract(p / 7.5) - 0.5);
+  col *= 1.0 - ap * 0.12 * (1.0 - smoothstep(0.0, w / 7.5 + 0.01, min(0.5 - g.x, 0.5 - g.y)));
+  float tcl = boxw(p, vec2(182.0, 0.0), vec2(0.15, 1452.0), w);
+  tcl = max(tcl, boxw(p, vec2(96.0, 1452.0), vec2(86.0, 0.15), w));
+  tcl = max(tcl, boxw(p, vec2(96.0, -1452.0), vec2(86.0, 0.15), w));
+  tcl = max(tcl, boxw(p, vec2(96.0, 0.0), vec2(86.0, 0.15), w));
+  col = mix(col, vec3(0.80, 0.64, 0.12), tcl * 0.9);
+
+  float rw = boxw(p, vec2(0.0), vec2(22.5, 1500.0), w);
+  float ax = abs(p.x), az = abs(p.y);
+  // 輪胎痕
+  float tire = smoothstep(1420.0, 1320.0, az) * smoothstep(850.0, 1050.0, az) * (1.0 - smoothstep(2.0, 7.0, abs(ax - 3.5))) * (0.4 + 0.6 * n3);
+  asphalt *= 1.0 - 0.45 * tire;
+  col = mix(col, asphalt, rw);
+  float m = 0.0;
+  m = max(m, boxw(vec2(ax, p.y), vec2(21.6, 0.0), vec2(0.45, 1500.0), w));         // 邊線
+  float dz = abs(mod(p.y + 1500.0, 60.0) - 18.0) - 18.0;                        // 中線虛線
+  m = max(m, boxw(p, vec2(0.0), vec2(0.45, 1380.0), w) * (1.0 - smoothstep(-w, w, dz)));
+  float dx = abs(mod(ax - 2.7, 3.6) - 0.9) - 0.9;                                 // 跑道頭琴鍵線
+  m = max(m, boxw(vec2(ax, az), vec2(11.7, 1479.0), vec2(9.0, 15.0), w) * (1.0 - smoothstep(-w, w, dx)));
+  m = max(m, boxw(vec2(ax, az), vec2(10.5, 1100.0), vec2(4.5, 25.0), w));        // 瞄準點
+  m = max(m, boxw(vec2(ax, az), vec2(7.5, 1350.0), vec2(0.9, 11.0), w));          // 接地區標記
+  m = max(m, boxw(vec2(ax, az), vec2(11.0, 1350.0), vec2(0.9, 11.0), w));
+  m = max(m, boxw(vec2(ax, az), vec2(7.5, 900.0), vec2(0.9, 11.0), w));
+  m = max(m, boxw(vec2(ax, az), vec2(11.0, 900.0), vec2(0.9, 11.0), w));
+  m = max(m, boxw(vec2(ax, az), vec2(9.0, 750.0), vec2(0.9, 11.0), w));
+  col = mix(col, vec3(0.88, 0.88, 0.86), m * rw * (0.85 + 0.15 * n3));
+  return col;
+}
+
+float cloudDens(vec2 w) {
+  float b = texture2D(uNoise, (w - uWind) / 23000.0).a * 0.62
+          + texture2D(uNoise, (w - uWind * 1.3) / 7000.0).r * 0.28
+          + texture2D(uNoise, w / 1900.0).g * 0.10;
+  return smoothstep(uCloudCover, uCloudCover + 0.16, b);
+}
+
+void main() {
+  vec3 n = normalize(vNorm);
+  float slope = 1.0 - n.y;
+  vec2 w = vWorld;
+  float pw = length(fwidth(w)) * 0.7 + 0.0005;
+  float n1 = texture2D(uNoise, w / 3100.0).r;
+  float n2 = texture2D(uNoise, w / 420.0).g;
+  float n3 = texture2D(uNoise, w / 37.0).b;
+  float n4 = texture2D(uNoise, w / 11000.0).g;
+
+  vec3 grassA = vec3(0.27, 0.36, 0.17), grassB = vec3(0.47, 0.47, 0.27);
+  vec3 col = mix(grassA, grassB, smoothstep(0.3, 0.7, n1 * 0.7 + n4 * 0.3));
+  // 農田（低地）
+  float farm = (1.0 - smoothstep(150.0, 400.0, vH)) * smoothstep(0.45, 0.55, n4);
+  vec2 cell = floor(w / vec2(380.0, 260.0));
+  float fh = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+  col = mix(col, mix(vec3(0.42, 0.45, 0.22), vec3(0.55, 0.50, 0.32), fh), farm * 0.6);
+  float forest = smoothstep(0.50, 0.60, n1 * 0.55 + n2 * 0.45) * (1.0 - smoothstep(1350.0, 1800.0, vH)) * (1.0 - smoothstep(0.30, 0.45, slope));
+  col = mix(col, vec3(0.13, 0.21, 0.11) * (0.85 + 0.3 * n3), forest);
+  vec3 rock = mix(vec3(0.40, 0.37, 0.33), vec3(0.56, 0.53, 0.49), n2);
+  float rk = smoothstep(0.30, 0.48, slope + max(vH - 1700.0, 0.0) / 2500.0 + (n2 - 0.5) * 0.15);
+  col = mix(col, rock, rk);
+  float snow = smoothstep(2050.0, 2350.0, vH + (n2 - 0.5) * 500.0) * (1.0 - smoothstep(0.50, 0.68, slope));
+  col = mix(col, vec3(0.93, 0.95, 0.98), snow);
+  float sand = 1.0 - smoothstep(3.0, 12.0, vH + (n3 - 0.5) * 6.0);
+  col = mix(col, vec3(0.74, 0.68, 0.52), sand);
+  col *= 0.86 + 0.28 * n3;
+
+  if (abs(w.x) < 700.0 && abs(w.y) < 1700.0) col = airport(col, w, pw, n3);
+
+  float diff = max(dot(n, uSunDir), 0.0);
+  vec2 sh = w + uSunDir.xz / max(uSunDir.y, 0.2) * (uCloudMid - vH);
+  float cs = 1.0 - 0.5 * cloudDens(sh);
+  vec3 amb = vec3(0.42, 0.50, 0.62) * (0.55 + 0.45 * n.y);
+  vec3 lit = col * (amb * 0.62 + vec3(1.0, 0.95, 0.86) * diff * 1.05 * cs);
+
+  if (vH < 1.0) {
+    float depth = max(-vH, 0.0);
+    vec2 wv = w * 0.0042 + uTime * vec2(0.011, 0.007);
+    vec2 wv2 = w * 0.021 - uTime * vec2(0.017, 0.023);
+    float wfade = 1.0 - smoothstep(1500.0, 14000.0, length(vRel));
+    vec3 wn = normalize(vec3(
+      ((texture2D(uNoise, wv).g - 0.5) * 0.5 + (texture2D(uNoise, wv2).b - 0.5) * 0.35) * wfade, 1.0,
+      ((texture2D(uNoise, wv + 0.37).g - 0.5) * 0.5 + (texture2D(uNoise, wv2 + 0.61).b - 0.5) * 0.35) * wfade));
+    vec3 rd = normalize(vRel);
+    vec3 rf = reflect(rd, wn);
+    rf.y = abs(rf.y);
+    float fres = 0.02 + 0.98 * pow(1.0 - max(dot(-rd, wn), 0.0), 5.0);
+    vec3 wc = mix(vec3(0.06, 0.26, 0.28), vec3(0.015, 0.08, 0.15), smoothstep(0.0, 50.0, depth));
+    vec3 water = mix(wc * (0.6 + 0.4 * cs), skyCol(rf), fres);
+    water += vec3(1.0, 0.95, 0.85) * pow(max(dot(rf, uSunDir), 0.0), 220.0) * 2.5 * cs;
+    float foam = (1.0 - smoothstep(0.0, 2.5, depth)) * smoothstep(0.45, 0.75, texture2D(uNoise, w * 0.05 + uTime * 0.02).r);
+    water = mix(water, vec3(0.8, 0.83, 0.85), foam * 0.6);
+    lit = mix(lit, water, 1.0 - smoothstep(-0.6, 0.6, vH));
+  }
+
+  gl_FragColor = vec4(applyFog(lit, vRel), 1.0);
+}`;
+  }
+
+  /* ---------- 物件（飛機、建築） ---------- */
+  const OBJ_VS = `
+attribute vec3 aPos;
+attribute vec3 aNorm;
+attribute vec4 aCol;
+uniform mat4 uViewProj;
+uniform mat4 uModel;
+varying vec3 vRel;
+varying vec3 vNorm;
+varying vec4 vCol;
+void main() {
+  vec4 w = uModel * vec4(aPos, 1.0);
+  vRel = w.xyz;
+  vNorm = (uModel * vec4(aNorm, 0.0)).xyz;
+  vCol = aCol;
+  gl_Position = uViewProj * w;
+}`;
+  const OBJ_FS = PREC + COMMON + `
+uniform vec3 uTint;
+uniform float uShadow;
+varying vec3 vRel;
+varying vec3 vNorm;
+varying vec4 vCol;
+void main() {
+  vec3 n = normalize(vNorm);
+  vec3 v = normalize(-vRel);
+  if (dot(n, v) < 0.0) n = -n;
+  float diff = max(dot(n, uSunDir), 0.0) * uShadow;
+  vec3 h = normalize(uSunDir + v);
+  float gloss = vCol.a;
+  float spec = pow(max(dot(n, h), 0.0), mix(18.0, 90.0, gloss)) * mix(0.12, 1.2, gloss) * uShadow;
+  vec3 amb = mix(vec3(0.30, 0.28, 0.25), vec3(0.47, 0.54, 0.64), n.y * 0.5 + 0.5);
+  vec3 col = vCol.rgb * uTint * (amb * 0.8 + vec3(1.0, 0.96, 0.9) * diff * 0.95);
+  float fres = pow(1.0 - max(dot(n, v), 0.0), 4.0) * gloss;
+  col = mix(col, skyCol(reflect(-v, n)) * 0.9, fres * 0.6);
+  col += spec * vec3(1.0, 0.97, 0.92);
+  gl_FragColor = vec4(applyFog(col, vRel), 1.0);
+}`;
+
+  /* ---------- 發光（後燃器火焰） ---------- */
+  const GLOW_FS = PREC + COMMON + `
+uniform vec3 uTint;
+uniform float uIntensity;
+varying vec3 vRel;
+varying vec3 vNorm;
+varying vec4 vCol;
+void main() {
+  vec3 v = normalize(-vRel);
+  float rim = abs(dot(normalize(vNorm), v));
+  float a = vCol.a * uIntensity * (0.35 + 0.65 * rim);
+  a *= 1.0 - fogFactor(vRel);
+  gl_FragColor = vec4(vCol.rgb * uTint * a, 1.0);
+}`;
+
+  /* ---------- 粒子 ---------- */
+  const PART_VS = `
+attribute vec3 aPos;
+attribute vec3 aUV;
+attribute vec4 aCol;
+uniform mat4 uViewProj;
+varying vec3 vUV;
+varying vec4 vCol;
+varying vec3 vRel;
+void main() {
+  vUV = aUV; vCol = aCol; vRel = aPos;
+  gl_Position = uViewProj * vec4(aPos, 1.0);
+}`;
+  const PART_FS = PREC + COMMON + `
+uniform float uAdditive;
+varying vec3 vUV;
+varying vec4 vCol;
+varying vec3 vRel;
+void main() {
+  float a;
+  if (vUV.z < 0.5) {
+    float r = length(vUV.xy);
+    a = 1.0 - smoothstep(0.25, 1.0, r);
+  } else {
+    a = (1.0 - smoothstep(0.2, 1.0, abs(vUV.x))) * (1.0 - smoothstep(0.6, 1.0, abs(vUV.y)));
+  }
+  a *= vCol.a;
+  if (a < 0.003) discard;
+  float f = fogFactor(vRel);
+  if (uAdditive > 0.5) {
+    gl_FragColor = vec4(vCol.rgb * a * (1.0 - f), 1.0);
+  } else {
+    vec3 c = mix(vCol.rgb, hazeColor(normalize(vRel)), f);
+    gl_FragColor = vec4(c, a);
+  }
+}`;
+
+  /* ---------- 雲層 ---------- */
+  const CLOUD_VS = `
+attribute vec2 aPos;
+uniform mat4 uViewProj;
+uniform vec3 uCenter;
+uniform vec2 uCenterWorld;
+uniform float uSize;
+varying vec3 vRel;
+varying vec2 vWorld;
+void main() {
+  vec3 rel = uCenter + vec3(aPos.x * uSize, 0.0, aPos.y * uSize);
+  vRel = rel;
+  vWorld = uCenterWorld + aPos * uSize;
+  gl_Position = uViewProj * vec4(rel, 1.0);
+}`;
+  const CLOUD_FS = PREC + COMMON + `
+uniform sampler2D uNoise;
+uniform vec2 uWind;
+uniform float uCover;
+uniform float uThresh;
+uniform float uLayer;
+uniform float uLayerY;
+varying vec3 vRel;
+varying vec2 vWorld;
+void main() {
+  vec2 w = vWorld;
+  float b = texture2D(uNoise, (w - uWind) / 23000.0).a * 0.62
+          + texture2D(uNoise, (w - uWind * 1.3) / 7000.0).r * 0.28
+          + texture2D(uNoise, w / 1900.0).g * 0.10;
+  float d = smoothstep(uCover, uCover + 0.16, b);
+  float a = smoothstep(uThresh, uThresh + 0.3, d);
+  if (a < 0.01) discard;
+  bool above = uCamY > uLayerY;
+  vec3 top = vec3(1.0, 0.99, 0.97);
+  vec3 bot = vec3(0.56, 0.60, 0.68);
+  float lightK = clamp(uLayer * 0.75 + 0.2 + (above ? 0.12 : -0.05), 0.0, 1.0);
+  vec3 col = mix(bot, top, lightK);
+  col *= 1.0 - (d - uThresh) * 0.25 * (1.0 - uLayer);
+  vec3 rd = normalize(vRel);
+  col += vec3(1.0, 0.95, 0.85) * pow(max(dot(rd, uSunDir), 0.0), 10.0) * (1.0 - a) * 0.55;
+  a *= smoothstep(0.0, 0.07, abs(rd.y));
+  a *= 0.9;
+  col = applyFog(col, vRel);
+  a *= 1.0 - smoothstep(uFogFar * 0.55, uFogFar * 0.92, length(vRel));
+  gl_FragColor = vec4(col, a);
+}`;
+
+  FL.shaders = { SKY_VS, SKY_FS, TERRAIN_VS, terrainFS, OBJ_VS, OBJ_FS, GLOW_FS, PART_VS, PART_FS, CLOUD_VS, CLOUD_FS };
+})(window.FL);
