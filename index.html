@@ -68,6 +68,8 @@
         <label class="set-row tog"><span>G 力效應（灰視、黑視、G-LOC）</span><input type="checkbox" data-set="gEffects"></label>
         <label class="set-row tog"><span>飛彈逼近警告（MAWS，含紅外線飛彈）</span><input type="checkbox" data-set="maws"></label>
         <label class="set-row tog"><span>目標標示（菱形 + 距離）</span><input type="checkbox" data-set="labels"></label>
+        <label class="set-row tog"><span>輔助操控（放開搖桿自動改平）</span><input type="checkbox" data-set="assist"></label>
+        <label class="set-row tog touch-only"><span>傾斜手機操控<small id="tilt-note"></small></span><input type="checkbox" data-set="tilt"></label>
         <label class="set-row tog"><span>反轉俯仰</span><input type="checkbox" data-set="invert"></label>
         <label class="set-row tog"><span>公制單位（km/h、公尺）</span><input type="checkbox" data-set="metric"></label>
         <div class="set-row"><span>音量</span><input type="range" min="0" max="1" step="0.05" data-set="volume"></div>
@@ -88,7 +90,7 @@
           <tr><th>視角 / 追蹤目標 / 放大</th><td><kbd>V</kbd> · <kbd>L</kbd> · <kbd>Z</kbd>，滑鼠拖曳環視、雙擊回正</td></tr>
           <tr><th>暫停 / 說明 / 靜音 / HUD</th><td><kbd>P</kbd>/<kbd>Esc</kbd> · <kbd>H</kbd> · <kbd>M</kbd> · <kbd>U</kbd></td></tr>
           <tr><th>遊戲手把</th><td>左搖桿 飛行 · 右搖桿 舵/油門 · RT 開火 · LT 反制 · A 鎖定 · B 武器 · X 起落架 · Y 視角</td></tr>
-          <tr><th>觸控</th><td>左側拖曳 = 搖桿（往下拉 = 拉桿）· 右側滑桿 = 油門</td></tr>
+          <tr><th>觸控</th><td>左半邊拖曳 = 駕駛桿（往下拉 = 拉桿）· 右側直條 = 油門 · 右上空白處拖曳 = 環視 · 設定可改為傾斜手機操控</td></tr>
         </table>
         <p class="note">駕駛桿是「G 指令」：放開時飛機維持 1 G，拉滿桿時飛控會在 9 G 或 25° 攻角處限制。高攻角非常耗能——像真的 F-16 一樣管理你的速度。</p>
       </div>
@@ -103,6 +105,7 @@
     <button class="primary" data-act="resume">繼續</button>
     <button data-act="restart">重新開始任務</button>
     <button data-act="help">操控說明</button>
+    <button data-act="calibrate" class="tilt-only">重新校正傾斜（以目前握姿為中立）</button>
     <button data-act="menu">返回選單</button>
   </div>
 </div>
@@ -113,7 +116,8 @@
     <h2 id="d-title">任務完成</h2>
     <p id="d-reason" class="tagline"></p>
     <table id="d-stats" class="stats"></table>
-    <button class="primary" data-act="continue" id="d-cont">繼續飛行</button>
+    <button class="primary" data-act="nextmission" id="d-next">下一個任務</button>
+    <button data-act="continue" id="d-cont">繼續飛行</button>
     <button data-act="restart">再玩一次</button>
     <button data-act="menu">返回選單</button>
   </div>
@@ -128,10 +132,37 @@
   </div>
 </div>
 
+<!-- 教學卡片 -->
+<div id="tut" aria-live="polite">
+  <div class="tut-head"><span id="tut-step"></span><b id="tut-title"></b></div>
+  <div id="tut-text"></div>
+  <div id="tut-prog"></div>
+  <div class="tut-btns"><button id="tut-next">繼續</button><button id="tut-skip">跳過這步</button></div>
+</div>
+
+<!-- 請轉橫向 -->
+<div id="rotate" class="screen">
+  <div class="panel narrow center">
+    <div class="phone-icon"><i></i></div>
+    <h2>請把手機轉成橫向</h2>
+    <p class="dim">橫向畫面比較大，左手搖桿、右手油門也更好操作。遊戲已暫停。</p>
+    <button data-act="portrait">直向也要玩</button>
+  </div>
+</div>
+
+<!-- 第一次觸控說明 -->
+<div id="touchhelp" class="screen">
+  <div class="th-zone th-stick"><b>駕駛桿</b>左半邊任何地方按住拖曳<br>往下拉 ＝ 拉桿（機頭上仰）</div>
+  <div class="th-zone th-look"><b>環視</b>在這一帶拖曳轉頭<br>放開自動回正</div>
+  <div class="th-zone th-thr"><b>油門 →</b>上下滑動<br>黃線以上 ＝ 後燃器</div>
+  <div class="th-zone th-btn"><b>按鈕 ↓</b>開火、熱焰彈、鎖定、切換武器</div>
+  <button class="primary th-ok" data-act="closetouchhelp">知道了，開始飛</button>
+</div>
+
 <!-- 觸控操作 -->
 <div id="touch">
   <div id="t-stick"><div class="knob"></div></div>
-  <div id="t-thr"><div class="detent"></div><div class="fill"></div><span>油門</span></div>
+  <div id="t-thr"><div class="detent"></div><div class="fill"></div><span>油門</span><b id="t-thr-val"></b></div>
   <div class="t-btns">
     <button data-key="KeyV">視角</button>
     <button data-key="KeyG">起落架</button>
@@ -139,9 +170,11 @@
     <button data-key="Tab">武器</button>
     <button data-key="KeyC" data-hold="cm">熱焰</button>
     <button data-key="KeyT">鎖定</button>
+    <button data-key="KeyL">看目標</button>
+    <button data-key="KeyZ">放大</button>
     <button data-key="Space" data-hold="fire" class="fire">開火</button>
   </div>
-  <button id="t-pause" data-key="KeyP">Ⅱ</button>
+  <button id="t-pause" data-key="KeyP" aria-label="暫停">Ⅱ</button>
 </div>
 
 <script src="js/core/math.js"></script>
@@ -159,6 +192,7 @@
 <script src="js/sim/avionics.js"></script>
 <script src="js/sim/world.js"></script>
 <script src="js/sim/missions.js"></script>
+<script src="js/sim/tutorial.js"></script>
 <script src="js/ui/input.js"></script>
 <script src="js/ui/hud.js"></script>
 <script src="js/audio/audio.js"></script>

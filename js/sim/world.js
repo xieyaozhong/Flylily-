@@ -90,7 +90,7 @@
         this.flares.push(f);
         for (const m of this.missiles) {
           if (!m.alive || m.target !== ac || m.d.seeker !== 'IR') continue;
-          let p = 0.5 * (1 - m.d.ccm) * (ac.eng.ab > 0.05 ? 0.5 : 1);
+          let p = m.dud ? 0.85 : 0.5 * (1 - m.d.ccm) * (ac.eng.ab > 0.05 ? 0.5 : 1);
           if (m.pos.dist(ac.pos) < 600) p *= 0.5;
           if (Math.random() < p) { m.origTarget = ac; m.target = f; }
         }
@@ -158,6 +158,7 @@
         if (h < 0) this.fx.waterSplash(m.pos); else this.fx.groundImpact(m.pos, 0.4);
       } else this.fx.explosion(m.pos, m.vel.clone().scale(0.15), 0.55);
       this.sound('boom', { pos: m.pos.clone(), size: 0.6 });
+      if (m.dud) { if (m.target === this.player) this.msg('訓練飛彈引爆（無傷害）', 'dim', 2.5); return; }
       let hitAny = false;
       for (const a of this.aircraft) {
         if (!a.alive) continue;

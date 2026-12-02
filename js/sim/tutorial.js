@@ -1,0 +1,365 @@
+'use strict';
+/*
+ * 新手教學：互動式逐步引導。每一步檢查真實飛行狀態，完成後自動進入下一步。
+ * 教學中玩家無敵、燃油無限、不會 G-LOC；墜機會自動重來該步驟。
+ */
+(function (FL) {
+  const { Vec3, DEG, clamp } = FL;
+
+  // 依輸入裝置挑選文字：{ k: 鍵盤, t: 觸控, g: 手把 } 或字串
+  function pick(world, s) {
+    if (typeof s === 'string') return s;
+    const ui = world.ui || {};
+    if (ui.pad && s.g) return s.g;
+    if (ui.touch && s.t) return s.t;
+    return s.k;
+  }
+
+  // 持續滿足條件一段時間
+  function holdFor(M, cond, dt, sec) {
+    M.hold = cond ? (M.hold || 0) + dt : 0;
+    return M.hold >= sec;
+  }
+
+  function fpa(P) { return Math.asin(clamp(P.vel.y / Math.max(P.vel.len(), 1), -1, 1)); }
+
+  // 靶機簡易自動駕駛：維持航向、高度、速度
+  function droneFly(ac, hdg, alt, speed) {
+    if (!ac.alive) return;
+    const d = ac.data;
+    const hErr = FL.wrapPi(hdg - d.hdg);
+    const bankT = clamp(hErr * 2.5, -0.5, 0.5);
+    ac.ctl.roll = clamp((bankT - d.roll) * 2, -1, 1);
+    const vsT = clamp((alt - ac.pos.y) * 0.05, -12, 12);
+    ac.ctl.pitch = clamp((vsT - ac.vel.y) * 0.05 + (1 / Math.max(Math.cos(d.roll), 0.5) - 1) * 0.12, -0.3, 0.5);
+    ac.ctl.throttle = clamp(0.62 + (speed - d.V) * 0.02, 0.2, 0.79);
+  }
+
+  function spawnDrone(world, P, dist, side, up, speed, name) {
+    const h = P.data.hdg;
+    const f = new Vec3(Math.sin(h), 0, -Math.cos(h)), r = new Vec3(Math.cos(h), 0, Math.sin(h));
+    const pos = P.pos.clone().addScaled(f, dist).addScaled(r, side);
+    pos.y += up;
+    const d = new FL.Aircraft('MIG29', { side: 'red', callsign: name, flares: 0, chaff: 0 });
+    d.loadout = []; d.gunRounds = 0;
+    d.place(pos, h, 0, 0, speed);
+    d.ctl.throttle = 0.7; d.eng.core = 0.9;
+    d.drone = { hdg: h, alt: pos.y, speed };
+    world.addAircraft(d);
+    return d;
+  }
+
+  function removeDrone(world, d) {
+    if (!d) return;
+    const i = world.aircraft.indexOf(d);
+    if (i >= 0) world.aircraft.splice(i, 1);
+    if (world.avionics && world.avionics.radar.target === d) world.avionics.radar.target = null;
+    d.alive = false; d.crashed = true;
+  }
+
+  // 虛擬發射者（訓練飛彈用）
+  function launcher(pos, vel, q) {
+    return { pos, vel, q, side: 'red', alive: true, callsign: '教官', radar: null, toWorld() { return this.pos.clone(); } };
+  }
+
+  const STEPS = [
+    {
+      title: '歡迎登機', manual: true, point: 'fpm',
+      text: {
+        k: '這是 F-16 的抬頭顯示器（HUD）。黃圈標示的<b>帶翅膀小圓圈</b>是「飛行路徑標記」，代表飛機<b>真正前進的方向</b>；橫跨畫面的長線是<b>地平線</b>。<br>按 <kbd>Enter</kbd> 或點「繼續」。',
+        t: '這是 F-16 的抬頭顯示器（HUD）。黃圈標示的<b>帶翅膀小圓圈</b>代表飛機<b>真正前進的方向</b>；橫跨畫面的長線是<b>地平線</b>。<br>點「繼續」。'
+      }
+    },
+    {
+      title: '操縱桿在哪裡', manual: true, point: 'stickzone', touchOnly: true,
+      text: {
+        t: '<b>左手</b>：在螢幕左半邊任何地方按住拖曳，就是駕駛桿。<br><b>右手</b>：最右邊的直條是<b>油門</b>，旁邊是開火與其他按鈕。<br>設定裡可以改成<b>傾斜手機</b>操控。'
+      }
+    },
+    {
+      title: '向右滾轉', point: 'bank',
+      text: {
+        k: '按住 <kbd>D</kbd> 或 <kbd>→</kbd>，讓飛機向右傾斜到 <b>45°</b>（看 HUD 下方的坡度刻度）。',
+        t: '在左半邊按住並<b>往右</b>拖，讓飛機向右傾斜到 <b>45°</b>（看 HUD 下方的坡度刻度）。',
+        g: '左搖桿<b>往右</b>推，讓飛機向右傾斜到 <b>45°</b>。'
+      },
+      check(w) { return w.player.data.roll > 40 * DEG; },
+      progress(w) { return '坡度 ' + Math.round(w.player.data.roll / DEG) + '° / 45°'; }
+    },
+    {
+      title: '改平', point: 'bank',
+      text: {
+        k: '輕按 <kbd>A</kbd> 把機翼拉回水平（坡度 ±10° 內）。開啟「輔助操控」時，放開按鍵就會自動改平。',
+        t: '放開手指（輔助操控會自動改平），或往左拖，讓坡度回到 ±10° 內。',
+        g: '放開或往左推，讓坡度回到 ±10° 內。'
+      },
+      check(w, dt) { return holdFor(this, Math.abs(w.player.data.roll) < 10 * DEG, dt, 1.0); },
+      progress(w) { return '坡度 ' + Math.round(w.player.data.roll / DEG) + '°'; }
+    },
+    {
+      title: '拉桿爬升', point: 'fpm',
+      text: {
+        k: '按住 <kbd>S</kbd> 或 <kbd>↓</kbd> 拉桿，讓飛行路徑標記升到地平線上方 <b>10°</b>（俯仰梯上的「10」）。',
+        t: '在左半邊<b>往下拉</b>（就像把駕駛桿往後拉），讓路徑標記升到地平線上方 <b>10°</b>。',
+        g: '左搖桿<b>往後拉</b>，讓路徑標記升到地平線上方 <b>10°</b>。'
+      },
+      check(w) { return fpa(w.player) > 9 * DEG; },
+      progress(w) { return '爬升角 ' + Math.round(fpa(w.player) / DEG) + '° / 10°'; }
+    },
+    {
+      title: '推桿改平', point: 'fpm',
+      text: {
+        k: '按 <kbd>W</kbd> 或 <kbd>↑</kbd> 推桿，讓路徑標記回到地平線附近並保持 2 秒。',
+        t: '<b>往上推</b>，讓路徑標記回到地平線附近並保持 2 秒。',
+        g: '左搖桿<b>往前推</b>，讓路徑標記回到地平線附近並保持 2 秒。'
+      },
+      check(w, dt) { return holdFor(this, Math.abs(fpa(w.player)) < 3 * DEG, dt, 2.0); },
+      progress(w) { return '爬升角 ' + (fpa(w.player) / DEG).toFixed(1) + '°'; }
+    },
+    {
+      title: '轉彎', point: 'heading',
+      text: {
+        k: '先按 <kbd>A</kbd> 向左傾斜約 <b>60°</b>，再按住 <kbd>S</kbd> 拉桿轉彎。看上方航向帶，轉到 <b>270</b> 後改平。',
+        t: '先往左拖讓飛機傾斜約 <b>60°</b>，再<b>往左下</b>拉住轉彎。看上方航向帶，轉到 <b>270</b> 後放開改平。',
+        g: '左搖桿往左傾斜約 60°，再往後拉轉彎，轉到航向 <b>270</b> 後改平。'
+      },
+      check(w) {
+        const d = w.player.data;
+        return Math.abs(FL.wrapPi(d.hdg - 270 * DEG)) < 12 * DEG && Math.abs(d.roll) < 25 * DEG;
+      },
+      progress(w) { return '航向 ' + String(Math.round(w.player.data.hdg / DEG) % 360).padStart(3, '0') + ' → 270'; }
+    },
+    {
+      title: '後燃器', point: 'status', key: 'thr',
+      text: {
+        k: '按住 <kbd>R</kbd>（或 <kbd>Shift</kbd>）推油門。油門會先停在 <b>MIL</b>（最大軍用推力），<b>放開再按一次</b>才會點燃後燃器，下方狀態列會顯示 <b>AB</b>。',
+        t: '把右側<b>油門滑桿</b>推到<b>黃線以上</b>點燃後燃器，上方狀態列會顯示 <b>AB</b>。',
+        g: '右搖桿往前推到底，點燃後燃器（狀態列顯示 AB）。'
+      },
+      check(w) { return w.player.eng.ab > 0.15; },
+      progress(w) { return '油門 ' + Math.round(w.player.ctl.throttle * 100) + '%'; }
+    },
+    {
+      title: '收油門', point: 'status', key: 'thr',
+      text: {
+        k: '後燃器推力大但<b>非常耗油</b>（看 FF 油耗數字）。按住 <kbd>F</kbd> 把油門收回 MIL 以下。',
+        t: '後燃器推力大但<b>非常耗油</b>（看 FF 油耗數字）。把油門滑桿拉回<b>黃線以下</b>。',
+        g: '後燃器非常耗油。右搖桿往後，把油門收回 MIL 以下。'
+      },
+      check(w) { return w.player.ctl.throttle < FL.MIL_DETENT - 0.01 && w.player.eng.ab < 0.05; }
+    },
+    {
+      title: 'G 力與能量', manual: true, point: 'g',
+      text: 'F-16 的駕駛桿是「<b>G 指令</b>」：放開時維持 1 G，拉越多轉越急，最多 9 G。但大 G 轉彎會讓<b>速度快速下降</b>——注意左邊的 G 值與空速。空戰就是在管理能量。'
+    },
+    {
+      title: '雷達鎖定', point: 'target', key: 'KeyT',
+      enter(w) {
+        const P = w.player;
+        this.drone1 = spawnDrone(w, P, 5500, 500, 0, 185, '靶機 1');
+        w.msg('前方 5.5 km 出現靶機', 'info', 4);
+      },
+      text: {
+        k: '前方出現一架<b>無人靶機</b>（紅色菱形）。按 <kbd>T</kbd> 用雷達鎖定，HUD 上會出現方框。',
+        t: '前方出現一架<b>無人靶機</b>（紅色菱形）。點「<b>鎖定</b>」用雷達鎖定，HUD 上會出現方框。',
+        g: '前方出現一架<b>無人靶機</b>。按 <b>A</b> 鍵用雷達鎖定。'
+      },
+      check(w) { return w.avionics.radar.target === this.drone1; }
+    },
+    {
+      title: '發射響尾蛇飛彈', point: 'target', key: 'Space',
+      enter(w) { w.avionics.select('AIM-9X'); this.m0 = w.stats.missiles; },
+      text: {
+        k: '把方框轉到 HUD 中央附近，聽到<b>高音</b>、看到 <b>SHOOT</b> 時按 <kbd>Space</kbd> 發射 AIM-9X。',
+        t: '把方框轉到 HUD 中央附近，看到 <b>SHOOT</b> 時點「<b>開火</b>」發射 AIM-9X。',
+        g: '把方框轉到 HUD 中央，看到 <b>SHOOT</b> 時按 <b>RT</b> 發射。'
+      },
+      check(w) { return w.stats.missiles > this.m0; },
+      progress(w) {
+        const s = w.avionics.seeker.state;
+        return s === 'lock' ? '尋標頭鎖定 — 可以發射！' : s === 'track' ? '尋標頭追蹤中，再靠近一點' : '把目標放進 HUD 中央';
+      }
+    },
+    {
+      title: '命中確認',
+      text: '紅外線飛彈會自己追蹤熱源，發射後你可以自由機動（"射後不理"）。',
+      check(w) {
+        if (!this.drone1.alive) return true;
+        const mine = w.missiles.some(m => m.alive && m.owner === w.player);
+        if (!mine && this.t > 2) return 'retry';
+        return false;
+      },
+      retryTo: 11,
+      retryMsg: '沒打中——再靠近一點、等 SHOOT 再發射',
+      onRetry(w) {
+        const st = w.player.loadout.find(s => s.type === 'AIM-9X' && s.fired);
+        if (st) st.fired = false;
+      }
+    },
+    {
+      title: '切換機砲', point: 'weapon', key: 'Tab',
+      enter(w) {
+        const P = w.player;
+        this.drone2 = spawnDrone(w, P, 1300, 60, 40, Math.max(170, P.data.V - 20), '靶機 2');
+        w.msg('靶機 2 在正前方 1.3 km', 'info', 4);
+      },
+      text: {
+        k: '第二架靶機很近。按 <kbd>Tab</kbd> 切換到<b>機砲（GUN）</b>，HUD 下方會顯示 GUN。',
+        t: '第二架靶機很近。點「<b>武器</b>」切換到<b>機砲（GUN）</b>。',
+        g: '按 <b>B</b> 鍵切換到<b>機砲（GUN）</b>。'
+      },
+      check(w) { return w.avionics.weapon === 'GUN'; }
+    },
+    {
+      title: '機砲射擊', point: 'target', key: 'Space',
+      enter(w) { w.avionics.radar.target = this.drone2; },
+      text: {
+        k: '雷達已鎖定。把<b>瞄準環</b>（大圓圈）壓在靶機上——它已經算好前置量——然後<b>按住</b> <kbd>Space</kbd> 開火。',
+        t: '雷達已鎖定。把<b>瞄準環</b>（大圓圈）壓在靶機上，然後<b>按住</b>「<b>開火</b>」。',
+        g: '把<b>瞄準環</b>壓在靶機上，按住 <b>RT</b> 開火。'
+      },
+      check(w) {
+        if (!this.drone2.alive) return true;
+        if (this.drone2.pos.dist(w.player.pos) > 6000 && this.t > 5) return 'retry';
+        return false;
+      },
+      retryTo: 13,
+      retryMsg: '靶機跑太遠了，換一架新的',
+      progress(w) { return '距離 ' + (this.drone2.pos.dist(w.player.pos) / 1000).toFixed(2) + ' km'; }
+    },
+    {
+      title: '躲避飛彈', key: 'KeyC',
+      enter(w) {
+        const P = w.player;
+        const back = P.q.forward().scale(-1), right = P.q.right();
+        const pos = P.pos.clone().addScaled(back, 3200).addScaled(right, -700).add(new Vec3(0, -200, 0));
+        const L = launcher(pos, P.vel.clone(), P.q.clone());
+        const m = new FL.Missile('R-73', L, P, [0, 0, 0]);
+        m.dud = true;
+        w.missiles.push(m);
+        this.tm = m;
+        w.msg('飛彈發射！（訓練彈）', 'alert', 4);
+        w.sound('launchWarn');
+      },
+      text: {
+        k: '<b>飛彈警告！</b>一枚訓練飛彈從後方逼近（不會造成傷害）。按 <kbd>C</kbd> 投放熱焰彈，同時大角度轉彎。',
+        t: '<b>飛彈警告！</b>一枚訓練飛彈從後方逼近（不會造成傷害）。點「<b>熱焰</b>」投放熱焰彈，同時大角度轉彎。',
+        g: '<b>飛彈警告！</b>按 <b>LT</b> 投放熱焰彈，同時大角度轉彎。'
+      },
+      check(w) {
+        const m = this.tm;
+        if (m.target && m.target !== w.player) return true;
+        if (!m.alive) return m.result === 'hit' ? 'retry' : true;
+        return false;
+      },
+      retryTo: 15,
+      retryMsg: '被命中了！實戰中這是致命的——再試一次，記得投熱焰彈',
+      progress(w) { return this.tm.alive ? '飛彈距離 ' + (this.tm.pos.dist(w.player.pos) / 1000).toFixed(1) + ' km' : ''; }
+    },
+    {
+      title: '教學完成', manual: true, last: true,
+      text: '恭喜！你學會了飛行、鎖定、飛彈、機砲和反制。<br>接下來試試<b>近距纏鬥 1v1</b>，或用<b>起降訓練</b>學起飛與降落。'
+    }
+  ];
+
+  const TUTORIAL = {
+    id: 'tutorial', title: '新手教學', tag: '一步步學會飛行與空戰',
+    desc: '跟著提示操作：認識 HUD、滾轉、爬升、轉彎、後燃器，再用雷達鎖定靶機、發射飛彈、用機砲射擊，最後學會用熱焰彈甩開飛彈。教學中不會被擊落，墜機也會自動重來。',
+    tutorial: true,
+    setup(world) {
+      const P = new FL.Aircraft('F16', { side: 'blue', callsign: 'VIPER 1', player: true });
+      FL.missionUtil.loadout(P, [['AIM-9X', 'tip'], ['AIM-9X', 'tip']]);
+      P.place(new Vec3(0, 4000, -14000), 0, 0, 0, 220);
+      P.ctl.throttle = 0.7; P.eng.core = 0.88;
+      P.invulnerable = true;
+      world.setPlayer(P);
+      world.gEffects = false;
+      world.settings.maws = true;
+      this.steps = STEPS.filter(s => !s.touchOnly || (world.ui && world.ui.touch));
+      this.i = -1;
+      this.next(world);
+    },
+    next(world) {
+      this.i++;
+      this.t = 0; this.hold = 0; this.doneT = null;
+      const s = this.steps[this.i];
+      if (!s) return;
+      if (s.enter) s.enter.call(this, world);
+      world.tutorial = {
+        i: this.i, n: this.steps.length, title: s.title, html: pick(world, s.text),
+        manual: !!s.manual, last: !!s.last, point: s.point || null, key: s.key || null, done: false, progress: ''
+      };
+    },
+    goto(world, idx) {
+      // idx 為原始 STEPS 索引，換算成過濾後的索引
+      const target = STEPS[idx];
+      const j = this.steps.indexOf(target);
+      this.i = (j >= 0 ? j : this.i) - 1;
+      this.next(world);
+    },
+    respawn(world) {
+      const P = world.player;
+      const hdg = P.data.hdg || 0;
+      P.crashed = false; P.alive = true; P.hp = 100; P.gloc = 0; P.gStress = 0;
+      P.place(new Vec3(P.pos.x, Math.max(4000, FL.terrain.surface(P.pos.x, P.pos.z) + 3000), P.pos.z), hdg, 0, 0, 220);
+      P.ctl.gear = false; P.gearPos = 0;
+      world.msg('別擔心——教學中墜機會自動重來', 'warn', 4);
+      this.i--; this.next(world);
+    },
+    update(world, dt) {
+      const P = world.player;
+      if (world.over) return;
+      if (P.crashed || !P.alive) { this.respawn(world); return; }
+      P.fuel = P.t.fuelMax * 0.8;
+      for (const a of world.aircraft) if (a.drone) droneFly(a, a.drone.hdg, a.drone.alt, a.drone.speed);
+      const s = this.steps[this.i];
+      const T = world.tutorial;
+      if (!s || !T) return;
+      this.t += dt;
+      if (world.tutorialSkip) {
+        world.tutorialSkip = false;
+        if (s.last) { world.over = { result: 'win', reason: '完成新手教學', t: world.time }; return; }
+        // 跳過需要目標的步驟時，確保後續步驟有東西可打
+        // 跳過時替玩家完成必要狀態，讓後續步驟能繼續
+        if (s === STEPS[10]) world.avionics.radar.target = this.drone1;
+        if (s === STEPS[11] || s === STEPS[12]) { removeDrone(world, this.drone1); this.goto(world, 13); return; }
+        if (s === STEPS[13]) world.avionics.select('GUN');
+        if (s === STEPS[14]) { removeDrone(world, this.drone2); this.goto(world, 15); return; }
+        if (s === STEPS[15] && this.tm) this.tm.alive = false;
+        this.next(world);
+        return;
+      }
+      if (this.doneT !== null) {
+        this.doneT -= dt;
+        if (this.doneT <= 0) {
+          if (s.last) world.over = { result: 'win', reason: '完成新手教學', t: world.time };
+          else this.next(world);
+        }
+        return;
+      }
+      if (s.manual) {
+        if (world.tutorialNext) { world.tutorialNext = false; T.done = true; this.doneT = s.last ? 0.01 : 0.25; }
+        return;
+      }
+      world.tutorialNext = false;
+      const r = s.check.call(this, world, dt);
+      if (r === 'retry') {
+        world.msg(s.retryMsg || '再試一次', 'warn', 4);
+        if (s.onRetry) s.onRetry.call(this, world);
+        if (s === STEPS[14]) removeDrone(world, this.drone2);
+        this.goto(world, s.retryTo);
+        return;
+      }
+      if (r) {
+        T.done = true;
+        this.doneT = 1.1;
+        world.sound('splash');
+        return;
+      }
+      T.progress = s.progress ? s.progress.call(this, world) : '';
+    }
+  };
+
+  FL.MISSIONS.unshift(TUTORIAL);
+  FL.tutorial = { STEPS, pick };
+})(window.FL);

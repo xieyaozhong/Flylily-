@@ -5,9 +5,9 @@
   const G = () => FL.gl;
 
   const QUALITY = {
-    low: { viewR: 38000, dpr: 1.0, clouds: 1, maxLod: 64, lodScale: 0.7, particles: 1500 },
-    med: { viewR: 56000, dpr: 1.5, clouds: 2, maxLod: 64, lodScale: 1.0, particles: 3000 },
-    high: { viewR: 80000, dpr: 2.0, clouds: 4, maxLod: 128, lodScale: 1.3, particles: 5000 }
+    low: { viewR: 32000, dpr: 1.0, clouds: 1, maxLod: 64, lodScale: 0.6, particles: 1200, cache: 600, lowShader: true },
+    med: { viewR: 56000, dpr: 1.5, clouds: 2, maxLod: 64, lodScale: 1.0, particles: 3000, cache: 1400 },
+    high: { viewR: 80000, dpr: 2.0, clouds: 4, maxLod: 128, lodScale: 1.3, particles: 5000, cache: 1800 }
   };
 
   class Renderer {
@@ -19,7 +19,8 @@
       const S = FL.shaders;
       this.p = {
         sky: G().program(gl, S.SKY_VS, S.SKY_FS, 'sky'),
-        terrain: G().program(gl, S.TERRAIN_VS, S.terrainFS(!!gl.ext.deriv), 'terrain'),
+        terrain: G().program(gl, S.TERRAIN_VS, S.terrainFS(!!gl.ext.deriv, false), 'terrain'),
+        terrainLow: G().program(gl, S.TERRAIN_VS, S.terrainFS(!!gl.ext.deriv, true), 'terrainLow'),
         obj: G().program(gl, S.OBJ_VS, S.OBJ_FS, 'obj'),
         glow: G().program(gl, S.OBJ_VS, S.GLOW_FS, 'glow'),
         part: G().program(gl, S.PART_VS, S.PART_FS, 'part'),
@@ -47,6 +48,9 @@
       this.partIdx = G().buffer(gl, idx, gl.ELEMENT_ARRAY_BUFFER);
       this.partBuf = gl.createBuffer();
       this.partData = new Float32Array(maxP * 4 * 10);
+      this.dyn = 1;          // 動態解析度倍率（依幀率自動調整）
+      this.lost = false;
+      canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; if (this.onLost) this.onLost(); });
       this.setQuality('med');
       this.resize();
     }
@@ -58,7 +62,7 @@
     }
 
     resize() {
-      const dpr = Math.min(window.devicePixelRatio || 1, this.q ? this.q.dpr : 1.5);
+      const dpr = Math.min(window.devicePixelRatio || 1, this.q ? this.q.dpr : 1.5) * (this.dyn || 1);
       const w = Math.floor(this.canvas.clientWidth * dpr), h = Math.floor(this.canvas.clientHeight * dpr);
       if (this.canvas.width !== w || this.canvas.height !== h) {
         this.canvas.width = Math.max(1, w); this.canvas.height = Math.max(1, h);
@@ -147,10 +151,11 @@
     }
 
     _evict(frame) {
-      if (this.chunks.size < 1400) return;
+      const cap = this.q.cache || 1400;
+      if (this.chunks.size < cap) return;
       const gl = this.gl;
       const arr = [...this.chunks.entries()].sort((a, b) => a[1].used - b[1].used);
-      for (let i = 0; i < arr.length - 1000; i++) {
+      for (let i = 0; i < arr.length - Math.floor(cap * 0.72); i++) {
         const [k, r] = arr[i];
         if (r.used === frame) break;
         gl.deleteBuffer(r.vbo); gl.deleteBuffer(r.ibo);
@@ -160,7 +165,7 @@
 
     // budgetMs：本幀可用於產生地形的時間；preload=true 時忽略預算
     drawTerrain(frame, budgetMs = 5, preload = false) {
-      const gl = this.gl, p = this.p.terrain, cp = this.cam.pos;
+      const gl = this.gl, p = this.q.lowShader ? this.p.terrainLow : this.p.terrain, cp = this.cam.pos;
       const C = FL.terrain.CHUNK, R = this.q.viewR;
       const list = [];
       const ci0 = Math.floor((cp.x - R) / C), ci1 = Math.floor((cp.x + R) / C);

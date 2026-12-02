@@ -20,6 +20,55 @@
       window.addEventListener('keydown', e => this.onKey(e, true));
       window.addEventListener('keyup', e => this.onKey(e, false));
       window.addEventListener('blur', () => { this.keys.clear(); });
+      // 觸控後瀏覽器會補發滑鼠事件，記錄時間以便忽略
+      this.lastTouchT = -1e9;
+      window.addEventListener('touchstart', () => { this.lastTouchT = performance.now(); }, { passive: true, capture: true });
+      this.tiltOn = false; this.tiltRaw = null; this.tiltZero = null; this.tiltBound = false;
+    }
+
+    /* ---------- 傾斜操控（DeviceOrientation） ---------- */
+    // 必須在使用者點擊時呼叫（iOS 需要權限）
+    requestTilt() {
+      try {
+        const DOE = window.DeviceOrientationEvent;
+        if (!DOE) return Promise.resolve(false);
+        if (typeof DOE.requestPermission === 'function') {
+          return DOE.requestPermission().then(r => r === 'granted').catch(() => false);
+        }
+        return Promise.resolve(true);
+      } catch (e) { return Promise.resolve(false); }
+    }
+    setTilt(on) {
+      this.tiltOn = on;
+      if (on && !this.tiltBound) {
+        this.tiltBound = true;
+        window.addEventListener('deviceorientation', e => this.onOrient(e));
+      }
+      this.tiltZero = null;
+    }
+    onOrient(e) {
+      if (e.beta === null || e.gamma === null || e.beta === undefined) return;
+      const D = Math.PI / 180;
+      const b = e.beta * D, g = e.gamma * D;
+      // 重力在裝置座標中的方向，再依螢幕旋轉角轉到螢幕座標（避免尤拉角萬向鎖）
+      const gx = Math.sin(g) * Math.cos(b), gy = -Math.sin(b), gz = -Math.cos(b) * Math.cos(g);
+      let ang = 0;
+      if (screen.orientation && typeof screen.orientation.angle === 'number') ang = screen.orientation.angle;
+      else if (typeof window.orientation === 'number') ang = window.orientation;
+      const a = ang * D;
+      const sx = gx * Math.cos(a) - gy * Math.sin(a), sy = gx * Math.sin(a) + gy * Math.cos(a);
+      this.tiltRaw = { roll: Math.atan2(sx, -sy), tilt: Math.atan2(-gz, Math.hypot(sx, sy)), t: performance.now() };
+      if (!this.tiltZero) this.calibrateTilt();
+    }
+    calibrateTilt() { if (this.tiltRaw) this.tiltZero = { roll: 0, tilt: this.tiltRaw.tilt }; }
+    tiltAxes() {
+      const r = this.tiltRaw;
+      if (!this.tiltOn || !r || !this.tiltZero || performance.now() - r.t > 600) return null;
+      const D = Math.PI / 180;
+      const dz = (v, d) => Math.abs(v) < d ? 0 : v - Math.sign(v) * d;
+      const roll = clamp(dz(FL.wrapPi(r.roll - this.tiltZero.roll), 3 * D) / (32 * D), -1, 1);
+      const pitch = clamp(dz(this.tiltZero.tilt - r.tilt, 3 * D) / (24 * D), -1, 1);
+      return { roll, pitch };
     }
 
     onKey(e, down) {
@@ -44,7 +93,10 @@
     endFrame() { this.pressed.clear(); }
 
     attachLook(el) {
-      el.addEventListener('mousedown', e => { if (e.button === 0 || e.button === 2) { this.look.dragging = true; this.look.lx = e.clientX; this.look.ly = e.clientY; } });
+      el.addEventListener('mousedown', e => {
+        if (performance.now() - this.lastTouchT < 1500) return; // 觸控模擬出來的滑鼠事件
+        if (e.button === 0 || e.button === 2) { this.look.dragging = true; this.look.lx = e.clientX; this.look.ly = e.clientY; }
+      });
       window.addEventListener('mouseup', () => { this.look.dragging = false; });
       window.addEventListener('mousemove', e => {
         if (!this.look.dragging) return;
@@ -124,11 +176,18 @@
         });
       }
 
+      // 傾斜操控（未按住搖桿時）
+      const tilt = this.tiltAxes();
+      if (tilt && !(this.touch.stickX || this.touch.stickY)) {
+        roll = Math.sign(tilt.roll) * Math.pow(Math.abs(tilt.roll), 1.3);
+        pitch = Math.sign(tilt.pitch) * Math.pow(Math.abs(tilt.pitch), 1.3) * (this.invert ? -1 : 1);
+      }
       // 觸控
       const T = this.touch;
       if (T.active) {
         if (T.stickX || T.stickY) {
-          roll = Math.sign(T.stickX) * Math.pow(Math.abs(T.stickX), 1.5);
+          // 觸控較難精準：滾轉曲線更平緩，輔助模式下最大滾轉率約 70%
+          roll = Math.sign(T.stickX) * Math.pow(Math.abs(T.stickX), 1.7) * (this.assist ? 0.7 : 1);
           pitch = Math.sign(T.stickY) * Math.pow(Math.abs(T.stickY), 1.5) * (this.invert ? -1 : 1);
         }
         if (T.throttle !== null) { this.throttle = T.throttle; T.throttle = null; }
@@ -157,6 +216,7 @@
       c.mute = this.hit('KeyM');
       c.cm = this.hit('KeyC');
       c.hud = this.hit('KeyU');
+      c.next = this.hit('Enter', 'NumpadEnter');
       void ac;
       return out;
     }
