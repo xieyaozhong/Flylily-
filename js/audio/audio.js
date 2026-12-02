@@ -55,6 +55,13 @@
       this.lfo = c.createOscillator(); this.lfo.frequency.value = 18; const lfoG = c.createGain(); lfoG.gain.value = 0.5;
       this.lfo.connect(lfoG); lfoG.connect(this.toneAM.gain); this.lfo.start();
       this.tone.connect(this.toneAM); this.toneAM.connect(this.toneG); this.toneG.connect(this.master); this.tone.start();
+      // UFO 嗡鳴（顫音正弦波）
+      this.ufoOsc = c.createOscillator(); this.ufoOsc.type = 'sine'; this.ufoOsc.frequency.value = 220;
+      this.ufoLfo = c.createOscillator(); this.ufoLfo.frequency.value = 5.5;
+      const ufoLg = c.createGain(); ufoLg.gain.value = 18;
+      this.ufoLfo.connect(ufoLg); ufoLg.connect(this.ufoOsc.frequency);
+      this.ufoG = c.createGain(); this.ufoG.gain.value = 0;
+      this.ufoOsc.connect(this.ufoG); this.ufoG.connect(this.master); this.ufoOsc.start(); this.ufoLfo.start();
       // 警告音
       this.warnOsc = c.createOscillator(); this.warnOsc.type = 'square'; this.warnOsc.frequency.value = 1000;
       this.warnG = c.createGain(); this.warnG.gain.value = 0;
@@ -70,7 +77,7 @@
       if (!this.ctx) return;
       const t = this.ctx.currentTime, set = (p, v, tc = 0.08) => p.setTargetAtTime(v, t, tc);
       if (!s || !s.active) {
-        for (const g of [this.engG, this.whineG, this.abG, this.windG, this.gunG, this.toneG, this.warnG]) set(g.gain, 0, 0.2);
+        for (const g of [this.engG, this.whineG, this.abG, this.windG, this.gunG, this.toneG, this.warnG, this.ufoG]) set(g.gain, 0, 0.2);
         return;
       }
       const inside = s.cockpit ? 0.55 : 1;
@@ -85,6 +92,8 @@
       set(this.windF.frequency, 400 + q * 1800);
       set(this.windG.gain, q * 0.13 * (s.cockpit ? 0.6 : 1));
       set(this.gunG.gain, s.gun ? 0.55 : 0, 0.02);
+      set(this.ufoG.gain, (s.ufo || 0) * 0.07, 0.2);
+      set(this.ufoOsc.frequency, 180 + (s.ufo || 0) * 120, 0.3);
       // 尋標頭音調：搜尋（低沉嗡嗡）/ 追蹤 / 鎖定（尖銳）
       if (s.seeker === 'lock') { set(this.tone.frequency, 1450); set(this.toneG.gain, 0.06); this.lfo.frequency.setTargetAtTime(0.1, t, 0.05); }
       else if (s.seeker === 'track') { set(this.tone.frequency, 700); set(this.toneG.gain, 0.05); this.lfo.frequency.setTargetAtTime(14, t, 0.05); }
@@ -167,6 +176,12 @@
           break;
         }
         case 'hoho': this.speak('Ho! Ho! Ho!', 10, 0.3, 0.75); break;
+        case 'glitch': {
+          this._burst(0.6, 6000, 0.25);
+          for (let i = 0; i < 8; i++) this._beep(300 + Math.random() * 2500, 0.04, 0.04, i * 0.07, 'square');
+          break;
+        }
+        case 'whoosh': { const b = this._burst(1.2, 3000, 0.4 * att, 'noise', delay); if (b) b.f.frequency.exponentialRampToValueAtTime(400, b.t0 + 1); break; }
         case 'rwrNew': this._beep(1800, 0.05, 0.04); this._beep(1800, 0.05, 0.04, 0.08); this._beep(1800, 0.05, 0.04, 0.16); break;
       }
     }

@@ -99,6 +99,11 @@
     R.addMesh('flame', FL.models.flame());
     R.addMesh('buildings', FL.models.airportBuildings());
     R.addMesh('sleigh', FL.santa.mesh());
+    R.addMesh('ufo', FL.eggs.ufoMesh());
+    R.addMesh('hero', FL.eggs.heroMesh());
+    R.addMesh('f16roc', FL.eggs.f16rocMesh());
+    R.addMesh('idf', FL.eggs.idfMesh());
+    R.addMesh('chute', FL.eggs.chuteMesh());
     const md = { 'AIM-9X': [0.88, 0.88, 0.86], 'AIM-120C': [0.9, 0.9, 0.88], 'R-73': [0.78, 0.8, 0.74], 'R-77': [0.76, 0.78, 0.74] };
     for (const k in FL.MISSILES) {
       const d = FL.MISSILES[k];
@@ -250,6 +255,7 @@
     ];
     if (S.landing) rows.push(['落地', S.landing.fpm + ' fpm（' + S.landing.grade + '）']);
     if (S.santa) rows.push(['彩蛋', '擊落聖誕老人 ✓']);
+    if (S.ufo) rows.push(['彩蛋', '擊落 UFO ✓']);
     $('#d-stats').innerHTML = rows.map(r => '<tr><td>' + r[0] + '</td><td>' + String(r[1]).replace(/[<>&]/g, '') + '</td></tr>').join('');
     $('#d-cont').style.display = win && w.player.alive && !game.mission.tutorial ? '' : 'none';
     const nx = nextMissionOf(game.mission);
@@ -451,11 +457,22 @@
         for (const s of a.loadout) if (!s.fired) R.drawObject(s.type, a.q, a.toWorld(s.pos), 1);
       }
       for (const m of w.missiles) R.drawObject(m.type, m.q, m.pos, 1);
+      if (w.chutes) for (const c of w.chutes) if (c.phase === 'chute') R.drawObject('chute', Quat.fromEuler(c.hdg, 0, 0), c.pos, 1);
       R.endObjects();
       // 後燃器火焰
       for (const a of w.aircraft) {
         if (a.crashed || !a.alive) continue;
         if (a === P && game.view === 'cockpit') continue;
+        if (a.isHero) {
+          // 噴射背包火焰（往下後方噴）
+          const qf = a.q.mul(Quat.axisAngle(new Vec3(1, 0, 0), 53 * DEG)), sc = a.t.meshScale;
+          for (const en of a.t.engines) {
+            const pos = a.pos.clone().add(a.q.rotate(new Vec3(en[0] * sc, en[1] * sc, en[2] * sc)));
+            R.drawGlow('flame', qf, pos, 0.32, 0.32, 1.2 + a.eng.ab * 1.8, [1, 0.9, 0.7], 1.2);
+          }
+          continue;
+        }
+        if (a.easter) continue;
         const e = a.eng;
         const flick = 0.9 + Math.random() * 0.2;
         if (e.ab > 0.02) {
@@ -485,6 +502,18 @@
         else parts.push({ p: f.pos, size: 5 + Math.random() * 2, col: [1, 0.92, 0.75, 0.9], add: true });
       }
       for (const b of w.bullets) if (b.snow) parts.push({ p: b.pos, size: 0.45, col: [1, 1, 1, 0.95], add: false });
+      // UFO 旋轉邊緣燈與底部光暈
+      for (const a of w.aircraft) {
+        if (!a.isUFO || a.crashed) continue;
+        for (let i = 0; i < 12; i++) {
+          const ang = i / 12 * Math.PI * 2;
+          const on = (Math.floor(game.time * 6) + i) % 3 === 0;
+          const c = i % 3 === 0 ? [0.4, 1, 0.6, 1] : i % 3 === 1 ? [1, 0.4, 0.9, 1] : [0.5, 0.8, 1, 1];
+          parts.push({ p: a.toWorld([Math.cos(ang) * 8.9, -0.05, Math.sin(ang) * 8.9]), size: on ? 1.3 : 0.7, col: c, add: true });
+        }
+        parts.push({ p: a.toWorld([0, -1.6, 0]), size: 7 + Math.sin(game.time * 4), col: [0.3, 1, 0.6, 0.55], add: true });
+      }
+      if (w.chutes) for (const c of w.chutes) if (c.phase === 'seat') parts.push({ p: c.pos, size: 0.8, col: [0.2, 0.2, 0.2, 1], add: false });
     }
     runwayLights(parts);
     snowfall(parts);
@@ -616,6 +645,9 @@
   function audioFrame(w) {
     const P = w.player, A = game.audio, av = w.avionics;
     for (const s of w.soundQ.splice(0)) A.play(s.name, s.opts, game.cam.pos);
+    let ufo = 0;
+    for (const a of w.aircraft) if (a.isUFO && a.alive) ufo = Math.max(ufo, clamp(1 - a.pos.dist(game.cam.pos) / 1500, 0, 1));
+    game.ufoNear = ufo;
     // 靠近雪橇時聽得到鈴鐺聲
     for (const a of w.aircraft) {
       if (!a.isSanta || !a.alive) continue;
@@ -626,7 +658,7 @@
     A.update({
       active: P.alive || !P.crashed, cockpit: game.view === 'cockpit',
       rpm: P.alive ? P.eng.rpm : 0, ab: P.alive ? P.eng.ab : 0, qbar: P.data.qbar || 0,
-      gun: P.firing, seeker: av.seeker.state, missileWarn: !!av.missileWarn && P.alive, pullUp: game.hud.pullUp
+      gun: P.firing, seeker: av.seeker.state, missileWarn: !!av.missileWarn && P.alive, pullUp: game.hud.pullUp, ufo: game.ufoNear || 0
     });
     if (P.alive && game.hud.pullUp) A.speak('Pull up', 3);
     if (P.alive && P.fuel < 700 && P.fuel > 0) A.speak('Bingo', 30);
@@ -653,9 +685,31 @@
     const w = game.demo.world;
     for (const a of w.aircraft.filter(x => x.isSanta)) { w.aircraft.splice(w.aircraft.indexOf(a), 1); w.ai.delete(a); }
   }
+  function toggleEgg(name, label) {
+    const on = !FL.eggs.mode(name);
+    FL.eggs.setMode(name, on);
+    $('#egg-' + name).hidden = !on;
+    game.audio.init();
+    game.audio.play(name === 'ufo' ? 'glitch' : 'whoosh', {});
+    void label;
+  }
   function setupEasterEgg() {
-    let taps = [];
-    $('.title .brand').addEventListener('click', () => {
+    let taps = [], pressT = null, longFired = false;
+    const brand = $('.title .brand');
+    // 長按標誌 1.2 秒：UFO 模式
+    brand.addEventListener('pointerdown', () => { longFired = false; pressT = setTimeout(() => { longFired = true; toggleEgg('ufo'); }, 1200); });
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) brand.addEventListener(ev, () => clearTimeout(pressT));
+    // 連點副標題 5 下：噴射阿伯模式
+    let stTaps = [];
+    $('.title .subtitle').addEventListener('click', () => {
+      const now = performance.now();
+      stTaps = stTaps.filter(t => now - t < 4000); stTaps.push(now);
+      if (stTaps.length >= 5) { stTaps = []; toggleEgg('hero'); }
+    });
+    $('#egg-ufo').hidden = !FL.eggs.mode('ufo');
+    $('#egg-hero').hidden = !FL.eggs.mode('hero');
+    brand.addEventListener('click', () => {
+      if (longFired) { longFired = false; return; }
       const now = performance.now();
       taps = taps.filter(t => now - t < 4000); taps.push(now);
       if (taps.length >= 5) { taps = []; setFestive(!FL.santa.festive()); }
@@ -665,6 +719,8 @@
       if (e.key.length !== 1) return;
       typed = (typed + e.key.toLowerCase()).slice(-6);
       if (typed.endsWith('hohoho') || typed.endsWith('santa')) { typed = ''; setFestive(!FL.santa.festive()); }
+      else if (typed.endsWith('ufo')) { typed = ''; toggleEgg('ufo'); }
+      else if (typed.endsWith('hero')) { typed = ''; toggleEgg('hero'); }
     });
     $('#xmas').hidden = !FL.santa.festive();
   }

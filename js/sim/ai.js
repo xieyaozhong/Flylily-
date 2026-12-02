@@ -43,7 +43,7 @@
       this.reactDelay = 0;
     }
 
-    hostiles(world) { return world.aircraft.filter(a => a.side !== this.ac.side && a.alive); }
+    hostiles(world) { return world.aircraft.filter(a => a.side !== this.ac.side && a.alive && !a.easter); }
 
     think(world) {
       const ac = this.ac;

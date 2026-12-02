@@ -69,7 +69,7 @@
         spawnPlayer(world, new Vec3(0, 3000, 14000), 0, 230, F16_MIX);
         world.msg('自由飛行：基地位於正北方 12 km', 'info', 6);
       },
-      update(world, dt) { checkPlayerDead(world, this); santaHook(world, this, dt, 'free'); }
+      update(world, dt) { checkPlayerDead(world, this); santaHook(world, this, dt, 'free'); if (FL.eggs) FL.eggs.hook(world, this, dt, 'free'); }
     },
     {
       id: 'pattern', title: '起降訓練', tag: '起飛 → 航線 → 落地',
@@ -120,6 +120,7 @@
       update(world, dt) {
         checkPlayerDead(world, this);
         santaHook(world, this, dt, 'other');
+        if (FL.eggs) FL.eggs.hook(world, this, dt, 'other');
         if (!world.over && enemiesLeft(world) === 0) world.over = { result: 'win', reason: '擊落敵機', t: world.time };
       }
     },
@@ -140,6 +141,7 @@
       update(world, dt) {
         checkPlayerDead(world, this);
         santaHook(world, this, dt, 'other');
+        if (FL.eggs) FL.eggs.hook(world, this, dt, 'other');
         if (!world.over && enemiesLeft(world) === 0) world.over = { result: 'win', reason: '全數擊落', t: world.time };
       }
     },
@@ -167,6 +169,7 @@
       update(world, dt) {
         checkPlayerDead(world, this);
         santaHook(world, this, dt, 'survival');
+        if (FL.eggs) FL.eggs.hook(world, this, dt, 'survival');
         if (world.over) { world.over.reason = '撐過 ' + Math.max(0, this.wave - 1) + ' 波'; return; }
         if (enemiesLeft(world) === 0) {
           if (this.nextT === null) {
