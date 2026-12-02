@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=B612:wght@400;700&family=Barlow+Condensed:wght@500;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=20261202d">
+<link rel="stylesheet" href="css/style.css?v=20261202e">
 </head>
 <body>
 <div id="safe-probe" aria-hidden="true"></div>
@@ -96,6 +96,9 @@
           <tr><th>開火</th><td><kbd>Space</kbd>（機砲請按住）</td></tr>
           <tr><th>切換武器</th><td><kbd>Tab</kbd></td></tr>
           <tr><th>雷達鎖定 / 下一個 / 解除</th><td><kbd>T</kbd> · <kbd>Y</kbd> 解除</td></tr>
+          <tr><th>噴氣鎖定飛行（自動追擊）</th><td><kbd>K</kbd>：自動飛向鎖定（或前方）目標，遠距離自動開後燃器加速；動駕駛桿即解除</td></tr>
+          <tr><th>瞄準鏡</th><td><kbd>X</kbd>：右上角子畫面放大追蹤目標；點擊子畫面鎖定 / 切換目標</td></tr>
+          <tr><th>空對地（AGM-65）</th><td><kbd>Tab</kbd> 選擇 AGM-65 → <kbd>T</kbd> 鎖定地面 / 海上目標 → 機頭對準後 <kbd>Space</kbd> 發射</td></tr>
           <tr><th>熱焰彈 + 干擾絲</th><td><kbd>C</kbd>（按住連續投放）</td></tr>
           <tr><th>起落架</th><td><kbd>G</kbd></td></tr>
           <tr><th>減速板 / 地面煞車</th><td><kbd>B</kbd></td></tr>
@@ -167,11 +170,12 @@
   <div class="th-zone th-stick"><b>駕駛桿</b>左半邊任何地方按住拖曳<br>往下拉 ＝ 拉桿（機頭上仰）</div>
   <div class="th-zone th-look"><b>環視</b>在這一帶拖曳轉頭<br>放開自動回正</div>
   <div class="th-zone th-thr"><b>油門 →</b>上下滑動<br>黃線以上 ＝ 後燃器</div>
-  <div class="th-zone th-btn"><b>按鈕 ↓</b>開火、熱焰彈、鎖定、切換武器</div>
+  <div class="th-zone th-btn"><b>按鈕 ↓</b>開火、熱焰、鎖定、武器<br>追擊・瞄準鏡</div>
   <button class="primary th-ok" data-act="closetouchhelp">知道了，開始飛</button>
 </div>
 
 <!-- 觸控操作 -->
+<div id="scope-hit" hidden title="點擊鎖定 / 切換目標"></div>
 <div id="touch">
   <div id="t-stick"><div class="knob"></div></div>
   <div id="t-thr"><div class="detent"></div><div class="fill"></div><span>油門</span><b id="t-thr-val"></b></div>
@@ -184,32 +188,39 @@
     <button data-key="KeyT">鎖定</button>
     <button data-key="KeyL">看目標</button>
     <button data-key="KeyZ">放大</button>
+    <button data-key="KeyK" class="tog">追擊</button>
+    <button data-key="KeyX" class="tog">瞄準鏡</button>
     <button data-key="Space" data-hold="fire" class="fire">開火</button>
   </div>
   <button id="t-pause" data-key="KeyP" aria-label="暫停">Ⅱ</button>
 </div>
 
-<script src="js/core/math.js?v=20261202d"></script>
-<script src="js/core/noise.js?v=20261202d"></script>
-<script src="js/world/terrain.js?v=20261202d"></script>
-<script src="js/render/gl.js?v=20261202d"></script>
-<script src="js/render/shaders.js?v=20261202d"></script>
-<script src="js/render/renderer.js?v=20261202d"></script>
-<script src="js/render/models.js?v=20261202d"></script>
-<script src="js/render/effects.js?v=20261202d"></script>
-<script src="js/sim/atmosphere.js?v=20261202d"></script>
-<script src="js/sim/aircraft.js?v=20261202d"></script>
-<script src="js/sim/weapons.js?v=20261202d"></script>
-<script src="js/sim/ai.js?v=20261202d"></script>
-<script src="js/sim/avionics.js?v=20261202d"></script>
-<script src="js/sim/world.js?v=20261202d"></script>
-<script src="js/sim/santa.js?v=20261202d"></script>
-<script src="js/sim/eggs.js?v=20261202d"></script>
-<script src="js/sim/missions.js?v=20261202d"></script>
-<script src="js/sim/tutorial.js?v=20261202d"></script>
-<script src="js/ui/input.js?v=20261202d"></script>
-<script src="js/ui/hud.js?v=20261202d"></script>
-<script src="js/audio/audio.js?v=20261202d"></script>
-<script src="js/main.js?v=20261202d"></script>
+<script src="js/core/math.js?v=20261202e"></script>
+<script src="js/core/noise.js?v=20261202e"></script>
+<script src="js/world/terrain.js?v=20261202e"></script>
+<script src="js/render/gl.js?v=20261202e"></script>
+<script src="js/render/shaders.js?v=20261202e"></script>
+<script src="js/render/renderer.js?v=20261202e"></script>
+<script src="js/render/models.js?v=20261202e"></script>
+<script src="js/render/effects.js?v=20261202e"></script>
+<script src="js/render/models2.js?v=20261202e"></script>
+<script src="js/sim/atmosphere.js?v=20261202e"></script>
+<script src="js/sim/aircraft.js?v=20261202e"></script>
+<script src="js/sim/weapons.js?v=20261202e"></script>
+<script src="js/sim/ai.js?v=20261202e"></script>
+<script src="js/sim/avionics.js?v=20261202e"></script>
+<script src="js/sim/world.js?v=20261202e"></script>
+<script src="js/sim/santa.js?v=20261202e"></script>
+<script src="js/sim/eggs.js?v=20261202e"></script>
+<script src="js/sim/types2.js?v=20261202e"></script>
+<script src="js/sim/ground.js?v=20261202e"></script>
+<script src="js/sim/pursuit.js?v=20261202e"></script>
+<script src="js/sim/missions.js?v=20261202e"></script>
+<script src="js/sim/missions2.js?v=20261202e"></script>
+<script src="js/sim/tutorial.js?v=20261202e"></script>
+<script src="js/ui/input.js?v=20261202e"></script>
+<script src="js/ui/hud.js?v=20261202e"></script>
+<script src="js/audio/audio.js?v=20261202e"></script>
+<script src="js/main.js?v=20261202e"></script>
 </body>
 </html>

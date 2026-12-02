@@ -110,6 +110,35 @@
       this.spawn({ p: pos.clone(), v: vel.clone().scale(0.6).add(new Vec3(rand(-2, 2), rand(0, 2), rand(-2, 2))), life: rand(3, 6), s0: heavy ? 3 : 2, s1: heavy ? 18 : 10,
         c0: [0.12, 0.11, 0.1, heavy ? 0.7 : 0.45], c1: [0.3, 0.3, 0.3, 0], drag: 1.2, g: -0.5, fadeIn: 0.15 });
     }
+    // 車輛行駛揚起的細塵
+    trailDust(pos) {
+      this.spawn({ p: pos.clone(), v: new Vec3(rand(-0.5, 0.5), rand(0.3, 1.2), rand(-0.5, 0.5)), life: rand(1.5, 2.5), s0: 0.6, s1: 2.6,
+        c0: [0.55, 0.5, 0.42, 0.32], c1: [0.6, 0.56, 0.5, 0], drag: 1.2 });
+    }
+    // 船隻航跡白浪
+    wake(pos, k = 1) {
+      this.spawn({ p: pos.clone(), v: new Vec3(rand(-0.6, 0.6), 0, rand(-0.6, 0.6)), life: rand(7, 11) * k, s0: 2.5 * k, s1: 14 * k,
+        c0: [0.92, 0.95, 0.97, 0.55], c1: [0.85, 0.9, 0.93, 0], drag: 0.4 });
+    }
+    // 殘骸黑煙柱（fresh = 剛被擊毀，火光較大）
+    wreckSmoke(pos, k = 1, fresh) {
+      if (fresh) this.spawn({ p: pos.clone().add(new Vec3(rand(-1, 1) * k, 0, rand(-1, 1) * k)), v: new Vec3(0, rand(2, 5), 0), life: rand(0.3, 0.6),
+        s0: 2.5 * k, s1: 4 * k, c0: [1.0, 0.6, 0.22, 0.9], c1: [0.8, 0.2, 0.05, 0], add: true });
+      this.spawn({ p: pos.clone().add(new Vec3(rand(-1, 1) * k, 0, rand(-1, 1) * k)), v: new Vec3(rand(-1, 1), rand(4, 8) * Math.sqrt(k), rand(-1, 1)),
+        life: rand(8, 14), s0: 3 * k, s1: 22 * k, c0: [0.08, 0.08, 0.08, 0.75], c1: [0.32, 0.32, 0.33, 0], drag: 0.25, g: -0.15, fadeIn: 0.4 });
+    }
+    // 砲口火光
+    muzzle(pos) {
+      this.spawn({ p: pos.clone(), life: 0.06, s0: 1.8, s1: 1.2, c0: [1.0, 0.85, 0.5, 1], add: true });
+      if (Math.random() < 0.4) this.spawn({ p: pos.clone(), v: new Vec3(rand(-1, 1), rand(1, 3), rand(-1, 1)), life: rand(1, 2), s0: 0.8, s1: 3, c0: [0.7, 0.7, 0.68, 0.4], c1: [0.7, 0.7, 0.7, 0], drag: 1 });
+    }
+    // 防空飛彈發射時的塵土
+    launchDust(pos, water) {
+      for (let i = 0; i < 10; i++) {
+        this.spawn({ p: pos.clone(), v: new Vec3(rand(-8, 8), rand(1, 6), rand(-8, 8)), life: rand(2, 4), s0: 2, s1: 9,
+          c0: water ? [0.9, 0.92, 0.95, 0.6] : [0.6, 0.55, 0.48, 0.6], c1: [0.7, 0.68, 0.65, 0], drag: 1.4 });
+      }
+    }
     contrail(pos, vel) {
       this.spawn({ p: pos.clone(), v: vel.clone().scale(0.02), life: rand(7, 10), s0: 1.2, s1: 9,
         c0: [0.97, 0.98, 1.0, 0.42], c1: [0.95, 0.96, 1.0, 0], fadeIn: 0.25, drag: 0.3 });

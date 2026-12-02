@@ -211,6 +211,8 @@
       c.view = c.view || this.hit('KeyV');
       c.padlock = c.padlock || this.hit('KeyL');
       c.zoom = c.zoom || this.hit('KeyZ');
+      c.pursuit = c.pursuit || this.hit('KeyK');
+      c.scope = c.scope || this.hit('KeyX');
       c.pause = c.pause || this.hit('KeyP', 'Escape');
       c.help = this.hit('KeyH', 'F1');
       c.mute = this.hit('KeyM');

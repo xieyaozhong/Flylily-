@@ -195,6 +195,9 @@ body.touch.playing #touch { display: block; }
   color: #fff; background: rgba(10, 14, 16, 0.45); border: 1px solid rgba(255, 255, 255, 0.22); }
 .t-btns button.fire { grid-column: span 2; order: 9; height: 52px; line-height: 52px; background: rgba(200, 40, 30, 0.5); font-size: 17px; }
 .t-btns button.down, #t-pause.down { background: rgba(245, 197, 24, 0.6); color: #111; }
+.t-btns button.tog.on { background: rgba(116, 255, 152, 0.32); border-color: var(--green); color: #eafff0; }
+#scope-hit { position: fixed; z-index: 7; cursor: crosshair; touch-action: none; -webkit-tap-highlight-color: transparent; }
+#scope-hit[hidden] { display: none; }
 .t-btns button.hint, #t-thr.hint { animation: hint 1s ease-in-out infinite; border-color: var(--yellow); }
 @keyframes hint { 0%, 100% { box-shadow: 0 0 0 0 rgba(245, 197, 24, 0.9); } 50% { box-shadow: 0 0 0 8px rgba(245, 197, 24, 0); } }
 #t-thr b { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font: 700 12px "B612", monospace; color: #fff; z-index: 1; }
@@ -239,8 +242,9 @@ body.touch.playing #touch { display: block; }
   .col-right { padding: 12px 16px 16px; }
   #b-title { font-size: 30px; }
   .specs { margin: 10px 0 12px; padding: 8px 0; }
-  .t-btns button { height: 36px; line-height: 36px; }
-  .t-btns button.fire { height: 46px; line-height: 46px; }
+  .t-btns button { height: 34px; line-height: 34px; }
+  .t-btns button.fire { height: 44px; line-height: 44px; }
+  .t-btns { gap: 5px; }
   #t-thr { height: 52vh; }
 }
 /* 直向（使用者選擇直向遊玩時） */

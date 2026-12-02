@@ -30,6 +30,29 @@
       name: 'R-77', seeker: 'ARH', mass: 175, prop: 55, thrust: 16500, burn: 8.0, ignite: 0.4,
       dia: 0.2, len: 3.6, fin: 0.28, maxG: 35, gimbal: 50, active: 15000, range: 60000, minRange: 1500,
       ccm: 0.4, life: 80, N: 4, fuse: 12, lethal: 15, dmg: 135, loft: true
+    },
+    // 舊式紅外線短程飛彈（MiG-21、Mi-24 掛載）：尋標視角窄、抗干擾差
+    'R-60': {
+      name: 'R-60', seeker: 'IR', mass: 44, prop: 12, thrust: 6800, burn: 3.4, ignite: 0.05,
+      dia: 0.12, len: 2.09, fin: 0.2, maxG: 40, gimbal: 20, range: 8000, minRange: 250,
+      ccm: 0.15, life: 21, N: 4, fuse: 6, lethal: 9, dmg: 115
+    },
+    // AGM-65 小牛：光電（電視/紅外線成像）尋標、射後不理的空對地飛彈
+    'AGM-65': {
+      name: 'AGM-65', seeker: 'EO', ag: true, mass: 210, prop: 28, thrust: 10500, burn: 3.8, ignite: 0.15,
+      dia: 0.305, len: 2.49, fin: 0.36, maxG: 16, gimbal: 50, lockCone: 20, range: 22000, minRange: 600,
+      ccm: 1, life: 75, N: 3, fuse: 3, lethal: 10, dmg: 165, minV: 90
+    },
+    // 陸基 SA-8 與艦載 SA-N-7：由發射平台的雷達以指令導引（以資料鏈模式表示），末段主動
+    'SA-8': {
+      name: 'SA-8', seeker: 'ARH', sam: true, mass: 128, prop: 40, thrust: 15500, burn: 5.5, ignite: 0.05,
+      dia: 0.21, len: 3.16, fin: 0.3, maxG: 26, gimbal: 55, active: 4500, range: 11000, minRange: 1500,
+      ccm: 0.35, life: 28, N: 4, fuse: 10, lethal: 13, dmg: 125
+    },
+    'SA-N-7': {
+      name: 'SA-N-7', seeker: 'ARH', sam: true, mass: 690, prop: 220, thrust: 62000, burn: 9, ignite: 0.05,
+      dia: 0.4, len: 5.55, fin: 0.5, maxG: 22, gimbal: 55, active: 7000, range: 26000, minRange: 2500,
+      ccm: 0.4, life: 45, N: 4, fuse: 14, lethal: 17, dmg: 135
     }
   };
 
@@ -56,7 +79,7 @@
       this.t = 0;
       this.alive = true;
       this.motorOn = false;
-      this.mode = this.d.seeker === 'IR' ? (target ? 'track' : 'boresight') : (target ? 'datalink' : 'active');
+      this.mode = this.d.seeker === 'ARH' ? (target ? 'datalink' : 'active') : (target ? 'track' : 'boresight');
       this.known = target ? { pos: target.pos.clone(), vel: target.vel.clone() } : null;
       this.closest = Infinity;
       this.smokeAcc = 0;
@@ -90,7 +113,12 @@
       let tp = null, tv = null;
       const tgt = this.target;
       if (tgt && tgt.alive !== false && !tgt.crashed) {
-        if (d.seeker === 'IR') {
+        if (d.seeker === 'EO') {
+          // 光電尋標：只要目標在尋標視野內就持續追蹤（地面目標不會投放熱焰彈）
+          if (this.canSee(tgt, d.range * 1.5)) { this.mode = 'track'; this.known = { pos: tgt.pos.clone(), vel: tgt.vel.clone() }; }
+          else if (this.known && tgt.pos.dist(this.pos) < 900) this.known.pos.addScaled(this.known.vel, dt);   // 末段短暫失鎖：依最後位置慣性導引
+          else { this.mode = 'lost'; this.target = null; }
+        } else if (d.seeker === 'IR') {
           if (this.canSee(tgt, d.range * 1.25)) { this.mode = 'track'; this.known = { pos: tgt.pos.clone(), vel: tgt.vel.clone() }; }
           else { this.mode = 'lost'; this.target = null; }
         } else {
@@ -113,7 +141,7 @@
       } else if (this.mode === 'boresight' || (this.mode === 'active' && !tgt)) {
         // 發射後鎖定（LOAL）：搜尋前方
         const cand = world ? world.findSeekerTarget(this) : null;
-        if (cand) { this.target = cand; this.mode = d.seeker === 'IR' ? 'track' : 'active'; this.known = { pos: cand.pos.clone(), vel: cand.vel.clone() }; }
+        if (cand) { this.target = cand; this.mode = d.seeker === 'ARH' ? 'active' : 'track'; this.known = { pos: cand.pos.clone(), vel: cand.vel.clone() }; }
       } else if (tgt && (tgt.alive === false || tgt.crashed)) {
         // 誘餌燃盡：若原目標仍在尋標視野內，有機會重新捕獲
         const o = this.origTarget;
@@ -162,7 +190,13 @@
       if (this.vel.lenSq() > 1) this.q = Quat.lookRotation(this.vel.clone().normalize(), new Vec3(0, 1, 0));
 
       // ---- 近炸引信 ----
-      if (this.target && this.t > 0.6) {
+      if (this.target && this.target.isGround && this.t > 0.6) {
+        // 地面 / 水面目標：撞擊引信（接觸車體或船體即引爆）
+        const T = this.target;
+        const dHit = Math.min(T.distTo(this.pos), T.distTo(prev), T.distTo(prev.clone().add(this.pos).scale(0.5)));
+        this.closest = Math.min(this.closest, dHit);
+        if (dHit < d.fuse * 0.5) { this.detonate(world, dHit); return; }
+      } else if (this.target && this.t > 0.6) {
         const T = this.target;
         const rel0 = Vec3.sub(T.pos, prev);
         const vrel = Vec3.sub(T.vel, this.vel);
@@ -185,11 +219,12 @@
       // ---- 其他終止條件 ----
       const ground = FL.terrain.surface(this.pos.x, this.pos.z);
       if (this.pos.y < ground) { this.pos.y = ground; this.detonate(world, Infinity, true); return; }
-      if (this.t > d.life || (this.t > d.ignite + d.burn + 2 && V < 180)) { this.detonate(world, Infinity); return; }
+      if (this.t > d.life || (this.t > d.ignite + d.burn + 2 && V < (d.minV || 180))) { this.detonate(world, Infinity); return; }
     }
 
     detonate(world, dist, ground) {
       this.alive = false;
+      if (ground && this.target && this.target.isGround) dist = this.target.distTo(this.pos);
       this.result = dist < this.d.lethal ? 'hit' : 'miss';
       if (world) world.onMissileDetonate(this, dist, ground);
     }

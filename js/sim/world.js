@@ -13,13 +13,14 @@
       this.bullets = [];
       this.flares = [];
       this.decoys = [];
+      this.ground = [];           // 地面 / 海上單位
       this.fx = new FL.Effects();
       this.time = 0;
       this.messages = [];
       this.soundQ = [];
       this.player = null;
       this.avionics = null;
-      this.stats = { kills: 0, missiles: 0, missileHits: 0, rounds: 0, gunHits: 0, maxG: 1, flight: 0, landing: null };
+      this.stats = { kills: 0, groundKills: 0, missiles: 0, missileHits: 0, rounds: 0, gunHits: 0, maxG: 1, flight: 0, landing: null };
       this.mission = null;
       this.over = null;
       this.weather = FL.weather.WEATHER;
@@ -78,6 +79,24 @@
       return m;
     }
 
+    // 地面 / 艦艇發射防空飛彈：近乎垂直的升空後轉向目標
+    launchSAM(unit, type, target) {
+      const st = { pos: unit.t.launch || [0, unit.t.h, 0], fired: false };
+      const m = new FL.Missile(type, unit, target, st.pos);
+      const to = Vec3.sub(target.pos, m.pos).normalize();
+      const dir = to.clone(); dir.y = Math.max(dir.y, 0) + 1.2; dir.normalize();
+      m.vel = dir.scale(45);
+      m.q = FL.Quat.lookRotation(m.vel.clone().normalize(), new Vec3(0, 1, 0));
+      this.missiles.push(m);
+      this.fx.launchDust(unit.base.clone().add(new Vec3(0, 1, 0)), unit.t.domain === 'sea');
+      this.sound('launch', { pos: m.pos.clone(), own: false });
+      if (target === this.player) {
+        this.msg((unit.t.domain === 'sea' ? '艦對空飛彈發射！' : '地對空飛彈發射！') + ' ' + type, 'alert', 4);
+        this.sound('launchWarn');
+      }
+      return m;
+    }
+
     dispense(ac, kind) {
       if (!ac.alive) return;
       const back = ac.q.forward().scale(-1);
@@ -118,6 +137,14 @@
             if (a === this.player) ac.chaffBreak = true;
           }
         }
+        // 地面 / 艦艇雷達：干擾絲 + 側向飛行（都卜勒 notch）可中斷鎖定
+        for (const u of this.ground) {
+          if (!u.alive || !u.radar || u.radar.target !== ac) continue;
+          if (Math.random() < (notch(u.pos) ? 0.5 : 0.1)) {
+            u.radar.target = null; u.breakT = u.time + rand(2.5, 4.5);
+            if (ac === this.player) this.msg('雷達鎖定被干擾', 'ok', 2);
+          }
+        }
       }
       if (ac === this.player) this.sound('cm');
     }
@@ -148,6 +175,15 @@
     findSeekerTarget(m) {
       const fwd = m.vel.clone().normalize();
       let best = null, bd = Infinity;
+      if (m.d.seeker === 'EO') {
+        for (const u of this.ground) {
+          if (!u.alive || u.side === m.owner.side) continue;
+          const los = Vec3.sub(u.pos, m.pos), R = los.len();
+          if (R > m.d.range || FL.angleBetween(los, fwd) > 8 * DEG) continue;
+          if (R < bd) { bd = R; best = u; }
+        }
+        return best;
+      }
       for (const a of this.aircraft) {
         if (!a.alive || a.side === m.owner.side) continue;
         const los = Vec3.sub(a.pos, m.pos);
@@ -174,6 +210,22 @@
       this.sound('boom', { pos: m.pos.clone(), size: 0.6 });
       if (m.dud) { if (m.target === this.player) this.msg('訓練飛彈引爆（無傷害）', 'dim', 2.5); return; }
       let hitAny = false;
+      for (const u of this.ground) {
+        if (!u.alive || (u === m.owner && m.t < 3)) continue;
+        const d = u.distTo(m.pos);
+        if (d > m.d.lethal) continue;
+        const dmg = d < 2 ? m.d.dmg : m.d.dmg * (1 - (d - 2) / (m.d.lethal - 2)) * 0.85 + 10;
+        hitAny = true;
+        if (u.damage(dmg, m.type)) this.onGroundKill(u, m.owner, m.type);
+        else if (m.owner === this.player) this.msg(m.type + ' 命中 ' + u.t.tag + '（受損 ' + Math.round((1 - u.hp / u.t.hp) * 100) + '%）', 'ok', 3);
+      }
+      if ((m.target && m.target.isGround) || m.d.ag) {
+        if (m.owner === this.player) {
+          if (hitAny) this.stats.missileHits++;
+          else if (m.target) this.msg(m.type + ' 未命中', 'dim', 2);
+        }
+        return;
+      }
       for (const a of this.aircraft) {
         if (!a.alive) continue;
         const d = a === m.target ? dist : a.pos.dist(m.pos);
@@ -234,6 +286,20 @@
       if (victim === this.player) this.msg('你被 ' + (killer ? killer.callsign : '') + ' 擊落', 'alert', 6);
     }
 
+    onGroundKill(u, killer, weapon) {
+      u.killer = killer;
+      const sea = u.t.domain === 'sea';
+      if (sea) { this.fx.explosion(u.pos, null, u.t.len > 60 ? 1.6 : 1.1); this.fx.waterSplash(u.pos); }
+      else this.fx.groundImpact(u.pos, u.t.mesh === 'g_truck' ? 0.8 : 1.0);
+      this.sound('boom', { pos: u.pos.clone(), size: sea ? 1.6 : 1.1 });
+      if (killer === this.player) {
+        this.stats.kills++; this.stats.groundKills++;
+        this.msg((sea ? '擊沉 ' : '摧毀 ') + u.t.name + '（' + weapon + '）', 'ok', 4);
+        this.sound('splash');
+      }
+    }
+    groundTargets(side) { return this.ground.filter(u => u.alive && u.side !== side); }
+
     updateGun(ac, dt) {
       const g = ac.t.gun;
       ac.gunSpin = ac.gunSpin || 0;
@@ -263,7 +329,7 @@
       for (let i = B.length - 1; i >= 0; i--) {
         const b = B[i];
         FL.weapons.stepBullet(b, dt);
-        let dead = b.t > 3.2;
+        let dead = b.t > (b.life || 3.2);
         if (!dead) {
           for (const a of this.aircraft) {
             if (a === b.owner || a.crashed) continue;
@@ -287,6 +353,20 @@
               dead = true;
               break;
             }
+          }
+        }
+        if (!dead && this.ground.length) {
+          for (const u of this.ground) {
+            if (u === b.owner || !u.alive || b.aaa) continue;
+            const dx = u.pos.x - b.pos.x, dz = u.pos.z - b.pos.z, R = u.t.len / 2 + 12;
+            if (dx * dx + dz * dz > R * R || Math.abs(u.pos.y - b.pos.y) > u.t.h + 12) continue;
+            const hit = u.segHit(b.prev, b.pos);
+            if (!hit) continue;
+            this.fx.hitSparks(hit, new Vec3());
+            if (b.owner === this.player) { this.stats.gunHits++; this.sound('hit'); }
+            if (u.damage(b.dmg, b.owner.t.gun.name, true)) this.onGroundKill(u, b.owner, b.owner.t.gun.name);
+            dead = true;
+            break;
           }
         }
         if (!dead) {
@@ -420,9 +500,17 @@
           this.fx.missileFlame(tail);
         }
       }
+      for (const u of this.ground) u.update(dt, this);
       this.updateBullets(dt);
       this.updateCM(dt);
       this.checkCollisions();
+      if (this.player && this.player.alive && this.ground.length) {
+        const p = this.player;
+        for (const u of this.ground) {
+          if (u.gone || Math.abs(u.pos.x - p.pos.x) > u.t.len || Math.abs(u.pos.z - p.pos.z) > u.t.len) continue;
+          if (u.distTo(p.pos) < 1.5) { this.fx.explosion(p.pos, null, 1.2); p.damage(500, '撞上' + u.t.tag); this.msg('撞上' + u.t.tag + '！', 'alert', 5); }
+        }
+      }
       if (this.player) {
         const p = this.player;
         if (p.alive) { this.stats.flight += dt; this.stats.maxG = Math.max(this.stats.maxG, p.nz); }

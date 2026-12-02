@@ -17,7 +17,8 @@
     cam: { pos: new Vec3(0, 500, 3000), q: new Quat(), fov: 60 * DEG, near: 1.5 },
     camRel: null, flybyPos: null, orbitDist: 40,
     touchUI: false, settings: {}, mission: null, world: null, demo: null,
-    overT: null, lastCM: 0, allowPortrait: false, touchLook: null, frameEma: 1 / 60, dynT: 0, tutI: -1, msgTop: 0
+    overT: null, lastCM: 0, allowPortrait: false, touchLook: null, frameEma: 1 / 60, dynT: 0, tutI: -1, msgTop: 0, tutBottom: 0,
+    pursuit: null, scope: false, scopeView: null, scopeDir: null, scopeFov: null, lastDt: 1 / 60
   };
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -104,10 +105,12 @@
     R.addMesh('f16roc', FL.eggs.f16rocMesh());
     R.addMesh('idf', FL.eggs.idfMesh());
     R.addMesh('chute', FL.eggs.chuteMesh());
-    const md = { 'AIM-9X': [0.88, 0.88, 0.86], 'AIM-120C': [0.9, 0.9, 0.88], 'R-73': [0.78, 0.8, 0.74], 'R-77': [0.76, 0.78, 0.74] };
+    for (const [k, f] of Object.entries(FL.models2.MESHES)) R.addMesh(k, f());
+    const md = { 'AIM-9X': [0.88, 0.88, 0.86], 'AIM-120C': [0.9, 0.9, 0.88], 'R-73': [0.78, 0.8, 0.74], 'R-77': [0.76, 0.78, 0.74],
+      'R-60': [0.8, 0.8, 0.76], 'AGM-65': [0.62, 0.64, 0.58], 'SA-8': [0.86, 0.86, 0.82], 'SA-N-7': [0.88, 0.88, 0.86] };
     for (const k in FL.MISSILES) {
       const d = FL.MISSILES[k];
-      R.addMesh(k, FL.models.missile(d.len, d.dia, d.fin, [...md[k], 0.4]));
+      R.addMesh(k, FL.models.missile(d.len, d.dia, d.fin, [...(md[k] || [0.85, 0.85, 0.85]), 0.4]));
     }
     game.input.attachLook($('#gl'));
     applySettings();
@@ -204,6 +207,7 @@
     game.mission = def;
     game.input.syncThrottle(w.player.ctl.throttle);
     game.view = 'cockpit'; game.padlock = false; game.zoom = false;
+    game.pursuit = null; game.scope = false; game.scopeView = null; game.scopeDir = null;
     game.input.look.yaw = 0; game.input.look.pitch = 0;
     game.camRel = null; game.flybyPos = null;
     game.overT = null;
@@ -223,6 +227,7 @@
   }
 
   function endMission() {
+    game.pursuit = null; game.scopeView = null;
     game.state = 'menu';
     game.world = null;
     document.body.classList.remove('playing');
@@ -247,12 +252,13 @@
     const rows = [
       ['任務', game.mission.title],
       ['飛行時間', mm + ':' + String(ss).padStart(2, '0')],
-      ['擊落', String(S.kills)],
+      ['擊落', String(S.kills - (S.groundKills || 0))],
       ['飛彈 發射 / 命中', S.missiles + ' / ' + S.missileHits],
       ['機砲 發射 / 命中', S.rounds + ' / ' + S.gunHits],
       ['最大 G', S.maxG.toFixed(1) + ' G'],
       ['剩餘燃油', Math.round(w.player.fuel * 2.20462).toLocaleString() + ' lb']
     ];
+    if (S.groundKills) rows.splice(3, 0, ['摧毀地面 / 海上目標', String(S.groundKills)]);
     if (S.landing) rows.push(['落地', S.landing.fpm + ' fpm（' + S.landing.grade + '）']);
     if (S.santa) rows.push(['彩蛋', '擊落聖誕老人 ✓']);
     if (S.ufo) rows.push(['彩蛋', '擊落 UFO ✓']);
@@ -286,19 +292,26 @@
     if (c.view) cycleView();
     if (c.padlock) { game.padlock = !game.padlock; if (game.padlock) game.view = 'cockpit'; w.msg(game.padlock ? '鎖定視角：追蹤目標' : '鎖定視角：關閉', 'dim', 1.5); }
     if (c.zoom) game.zoom = !game.zoom;
+    if (c.scope) { game.scope = !game.scope; w.msg(game.scope ? '瞄準鏡：開啟（點擊子畫面鎖定 / 切換目標）' : '瞄準鏡：關閉', 'dim', 2); w.sound('click'); }
+    if (c.pursuit) togglePursuit(w);
     if (c.next && w.tutorial) w.tutorialNext = true;
     if (I.wheel) {
       if (game.view === 'orbit' || game.view === 'chase') game.orbitDist = clamp(game.orbitDist * (1 + I.wheel * 0.1), 12, 400);
       else game.zoom = I.wheel < 0;
       I.wheel = 0;
     }
-    if (!P.alive) { P.trigger = false; return; }
+    if (!P.alive) { P.trigger = false; if (game.pursuit) endPursuit(''); return; }
     P.ctl.pitch = inp.pitch; P.ctl.roll = inp.roll; P.ctl.yaw = inp.yaw;
     // 輔助操控：放開滾轉輸入時，從任何坡度（含倒飛）以最短方向自動改平
     if (game.settings.assist && !P.onGround && Math.abs(inp.roll) < 0.06) {
       P.ctl.roll = clamp(-P.data.roll * 1.4, -0.7, 0.7);
     }
     P.ctl.throttle = inp.throttle;
+    // 自動追擊：接手駕駛桿與油門；駕駛桿動超過一半即解除
+    if (game.pursuit) {
+      if (Math.abs(inp.pitch) > 0.5 || Math.abs(inp.roll) > 0.5) endPursuit('手動操控：解除自動追擊');
+      else if (!game.pursuit.update(dt)) { const r = game.pursuit.endReason; game.pursuit = null; P.boost = 1; if (r) w.msg(r, 'dim', 3); }
+    }
     if (c.gear) {
       if (P.onGround) w.msg('地面上無法收起落架', 'warn', 2);
       else { P.ctl.gear = !P.ctl.gear; w.sound('gear'); w.msg(P.ctl.gear ? '起落架放下' : '起落架收起', 'dim', 1.5); }
@@ -318,11 +331,34 @@
     }
   }
 
+  /* ---------- 噴氣鎖定飛行（自動追擊） ---------- */
+  function togglePursuit(w) {
+    const P = w.player, av = w.avionics;
+    if (game.pursuit) { endPursuit('解除自動追擊'); return; }
+    if (!P.alive) return;
+    if (P.onGround) { w.msg('地面上無法使用自動追擊', 'warn', 2); return; }
+    const t = FL.Pursuit.pick(w, P);
+    if (!t) { w.msg('前方沒有可追擊的目標（先用 T 鎖定或把機頭轉向敵機）', 'dim', 3); w.sound('click'); return; }
+    if (t.isGround ? av.ag.target !== t : av.radar.target !== t) av.designate(t);
+    game.pursuit = new FL.Pursuit(w, P, t);
+    w.msg('噴氣鎖定飛行：自動追擊 ' + (t.isGround ? t.t.name : t.callsign) + '（動駕駛桿即解除）', 'ok', 3.5);
+    vib(25);
+  }
+  function endPursuit(msg) {
+    const w = game.world;
+    if (!game.pursuit) return;
+    game.pursuit.end('');
+    game.pursuit = null;
+    if (w && w.player) w.player.boost = 1;
+    if (msg && w) { w.msg(msg, 'dim', 2.5); w.sound('unlock'); }
+  }
+
+  function viewTarget(w) { const av = w.avionics; return (av.isAG && av.ag.target) || av.radar.target || av.ag.target || null; }
   function cycleView() {
     let i = VIEWS.indexOf(game.view);
     for (let k = 0; k < VIEWS.length; k++) {
       i = (i + 1) % VIEWS.length;
-      if (VIEWS[i] === 'target' && !(game.world && game.world.avionics.radar.target)) continue;
+      if (VIEWS[i] === 'target' && !(game.world && viewTarget(game.world))) continue;
       break;
     }
     game.view = VIEWS[i];
@@ -380,7 +416,7 @@
       const wide = window.innerWidth > 860;
       if (wide) cam.q = cam.q.mul(Quat.axisAngle(new Vec3(0, 1, 0), 0.3)).mul(Quat.axisAngle(new Vec3(1, 0, 0), 0.04));
       cam.fov = 50 * DEG;
-    } else if (view === 'chase' || P.crashed || view === 'target' && !w.avionics.radar.target) {
+    } else if (view === 'chase' || P.crashed || view === 'target' && !viewTarget(w)) {
       const fwd = P.crashed ? new Vec3(0, 0, -1) : P.q.forward(), up = P.crashed ? new Vec3(0, 1, 0) : P.q.up();
       const d = game.orbitDist * (P.t.mesh === 'f16' ? 0.75 : 1);
       let rel = fwd.clone().scale(-d).addScaled(up, d * 0.18);
@@ -394,7 +430,7 @@
       const upB = Vec3.lerp(new Vec3(0, 1, 0), up, 0.7).normalize();
       cam.q = Quat.lookRotation(Vec3.sub(lookAt, cam.pos).normalize(), upB);
     } else if (view === 'target') {
-      const T = w.avionics.radar.target;
+      const T = viewTarget(w);
       const dir = Vec3.sub(T.pos, P.pos).normalize();
       const rel = dir.clone().scale(-game.orbitDist * 0.9).add(new Vec3(0, 6, 0));
       game.camRel = game.camRel ? Vec3.lerp(game.camRel, rel, 1 - Math.exp(-4 * dt)) : rel;
@@ -420,6 +456,7 @@
     void target;
     const gy = FL.terrain.surface(cam.pos.x, cam.pos.z) + 2;
     if (cam.pos.y < gy) cam.pos.y = gy;
+    if (game.camOverride) Object.assign(cam, game.camOverride);   // 除錯 / 截圖用
   }
 
   function nearestHostile(w) {
@@ -434,13 +471,31 @@
 
   /* ---------- 渲染 ---------- */
   const IDQ = new Quat();
+  const AX = { x: new Vec3(1, 0, 0), y: new Vec3(0, 1, 0), z: new Vec3(0, 0, 1) };
   function render() {
     const R = game.renderer;
     const w = game.world || (game.demo && game.demo.world);
     const time = w ? w.time : game.time;
+    const inGame = game.state === 'playing' || game.state === 'debrief';
     R.begin(game.cam, time, weatherState());
+    drawScene(w, { hideSelf: game.view === 'cockpit' && inGame, budget: R.qName === 'low' ? 3 : 5, snow: true });
+    game.scopeView = null;
+    if (game.scope && inGame && game.world && game.world.player) renderScope(game.world, time);
+  }
+
+  // 旋翼 / 螺旋槳 / 雷達天線等旋轉部件
+  function drawParts(R, obj, tint, k) {
+    if (obj.phase === undefined) obj.phase = Math.random() * 6.283;
+    for (const pt of obj.t.parts) {
+      const q = obj.q.mul(Quat.axisAngle(AX[pt.axis], (game.time * pt.rate * k + obj.phase) % 6.2832));
+      R.drawObject(pt.mesh, q, obj.toWorld(pt.pos), 1, tint);
+    }
+  }
+
+  function drawScene(w, o) {
+    const R = game.renderer;
     R.drawSky();
-    R.drawTerrain(game.frame, game.renderer.qName === 'low' ? 3 : 5);
+    R.drawTerrain(game.frame, o.budget);
     R.beginObjects();
     R.drawObject('buildings', IDQ, new Vec3(0, FL.terrain.AIRPORT.elev, 0));
     // 停機坪上的 F-16
@@ -451,18 +506,25 @@
       const P = w.player;
       for (const a of w.aircraft) {
         if (a.crashed) continue;
-        if (a === P && game.view === 'cockpit' && (game.state === 'playing' || game.state === 'debrief')) continue;
+        if (a === P && o.hideSelf) continue;
         const tint = a.alive ? (a.hp < 40 ? [0.7, 0.68, 0.66] : [1, 1, 1]) : [0.3, 0.28, 0.27];
         R.drawObject(a.t.mesh, a.q, a.pos, a.t.meshScale || 1, a.isSanta && a.alive ? [1, 1, 1] : tint);
         for (const s of a.loadout) if (!s.fired) R.drawObject(s.type, a.q, a.toWorld(s.pos), 1);
+        if (a.t.parts) drawParts(R, a, tint, a.alive ? 1 : 0.35);
+      }
+      for (const u of w.ground) {
+        if (u.gone) continue;
+        const tint = u.alive ? (u.hp < u.t.hp * 0.5 ? [0.72, 0.7, 0.68] : [1, 1, 1]) : [0.24, 0.22, 0.21];
+        R.drawObject(u.t.mesh, u.q, u.base, 1, tint);
+        if (u.t.parts && u.alive) drawParts(R, u, tint, 1);
       }
       for (const m of w.missiles) R.drawObject(m.type, m.q, m.pos, 1);
       if (w.chutes) for (const c of w.chutes) if (c.phase === 'chute') R.drawObject('chute', Quat.fromEuler(c.hdg, 0, 0), c.pos, 1);
       R.endObjects();
-      // 後燃器火焰
+      // 後燃器火焰（噴氣加速時更長、更亮）
       for (const a of w.aircraft) {
         if (a.crashed || !a.alive) continue;
-        if (a === P && game.view === 'cockpit') continue;
+        if (a === P && o.hideSelf) continue;
         if (a.isHero) {
           // 噴射背包火焰（往下後方噴）
           const qf = a.q.mul(Quat.axisAngle(new Vec3(1, 0, 0), 53 * DEG)), sc = a.t.meshScale;
@@ -472,13 +534,14 @@
           }
           continue;
         }
-        if (a.easter) continue;
+        if (a.easter || a.scripted) continue;
         const e = a.eng;
         const flick = 0.9 + Math.random() * 0.2;
+        const bst = a.boost > 1.03 ? a.boost - 1 : 0;
         if (e.ab > 0.02) {
           for (const en of a.t.engines) {
-            const L = a.t.flameL * (0.45 + 0.55 * e.ab) * flick;
-            R.drawGlow('flame', a.q, a.toWorld(en), a.t.flameR, a.t.flameR, L, [1, 1, 1], 0.9 + e.ab * 0.6);
+            const L = a.t.flameL * (0.45 + 0.55 * e.ab) * flick * (1 + bst * 1.1);
+            R.drawGlow('flame', a.q, a.toWorld(en), a.t.flameR * (1 + bst * 0.25), a.t.flameR * (1 + bst * 0.25), L, bst ? [0.85, 0.92, 1.1] : [1, 1, 1], 0.9 + e.ab * 0.6 + bst * 0.8);
           }
         } else if (e.core > 0.85) {
           for (const en of a.t.engines) R.drawGlow('flame', a.q, a.toWorld(en), a.t.flameR * 0.8, a.t.flameR * 0.8, 0.9, [1, 0.55, 0.3], 0.25);
@@ -495,7 +558,7 @@
       for (const b of w.bullets) {
         if (!b.tracer) continue;
         const vl = b.vel.len();
-        parts.push({ p: b.pos, size: 0.45, col: [1.0, 0.75, 0.4, 1], add: true, dir: b.vel.clone().scale(1 / vl), len: Math.min(vl * 0.03, 30) });
+        parts.push({ p: b.pos, size: b.aaa ? 0.6 : 0.45, col: b.aaa ? [1.0, 0.55, 0.3, 1] : [1.0, 0.75, 0.4, 1], add: true, dir: b.vel.clone().scale(1 / vl), len: Math.min(vl * 0.03, 30) });
       }
       for (const f of w.flares) {
         if (f.isGift) { parts.push({ p: f.pos, size: 0.9, col: f.col, add: false }); parts.push({ p: f.pos, size: 1.6, col: [1, 0.9, 0.5, 0.35], add: true }); }
@@ -516,8 +579,91 @@
       if (w.chutes) for (const c of w.chutes) if (c.phase === 'seat') parts.push({ p: c.pos, size: 0.8, col: [0.2, 0.2, 0.2, 1], add: false });
     }
     runwayLights(parts);
-    snowfall(parts);
+    if (o.snow) snowfall(parts);
     R.drawParticles(parts);
+  }
+
+  /* ---------- 瞄準鏡（子畫面） ---------- */
+  function scopeRect() {
+    const W = window.innerWidth, H = window.innerHeight, sf = game.safe || { t: 0, r: 0, b: 0, l: 0 };
+    if (game.touchUI) {
+      const w = Math.round(clamp(W * 0.29, 170, 330)), h = Math.round(w * 0.62);
+      return { x: Math.round(sf.l + 62), y: Math.round(Math.max(sf.t + 8, game.tutBottom ? game.tutBottom + 8 : 0)), w, h: Math.min(h, Math.round(H * 0.42)) };
+    }
+    const w = Math.round(clamp(W * 0.27, 220, 430)), h = Math.round(w * 0.62);
+    return { x: W - w - 16, y: 16, w, h };
+  }
+  // 候選目標：前方 75° 內的敵機（80 km）與地面目標（45 km），依離機頭角度排序
+  function scopeCandidates(w) {
+    const P = w.player, fwd = P.q.forward(), out = [];
+    for (const a of w.aircraft) {
+      if (!a.alive || a.side === P.side) continue;
+      const los = Vec3.sub(a.pos, P.pos), R = los.len(), ang = FL.angleBetween(los, fwd);
+      if (R < 80000 && ang < 75 * DEG) out.push({ t: a, ang });
+    }
+    for (const u of w.groundTargets(P.side)) {
+      const los = Vec3.sub(u.pos, P.pos), R = los.len(), ang = FL.angleBetween(los, fwd);
+      if (R < 45000 && ang < 75 * DEG) out.push({ t: u, ang });
+    }
+    return out.sort((a, b) => a.ang - b.ang).map(o => o.t);
+  }
+  function scopeTarget(w) {
+    const av = w.avionics, P = w.player;
+    const ok = t => t && t.alive !== false && !t.crashed && !t.gone && t.pos.dist(P.pos) < 90000;
+    for (const t of [game.pursuit && game.pursuit.target, av.isAG && av.ag.target, av.radar.target, av.ag.target, av.seeker.target]) if (ok(t)) return t;
+    // 自動：沿用上一個（仍在前方 80° 內），否則選最接近機頭的
+    const prev = game.scopeAuto;
+    if (ok(prev) && FL.angleBetween(Vec3.sub(prev.pos, P.pos), P.q.forward()) < 80 * DEG) return prev;
+    const c = scopeCandidates(w).filter(t => FL.angleBetween(Vec3.sub(t.pos, P.pos), P.q.forward()) < 40 * DEG);
+    game.scopeAuto = c[0] || null;
+    return game.scopeAuto;
+  }
+  function renderScope(w, time) {
+    const R = game.renderer, P = w.player, dt = game.lastDt;
+    const rect = scopeRect();
+    const tgt = scopeTarget(w);
+    const eye = P.crashed ? P.pos.clone().add(new Vec3(0, 4, 0)) : P.toWorld(P.t.eye);
+    let dir, dist = 0, fov;
+    if (tgt) {
+      dir = Vec3.sub(tgt.pos, eye); dist = dir.len(); dir.scale(1 / dist);
+      let size;
+      if (tgt.isGround) {
+        // 從這個角度看到的寬度：船艏 / 船艉對著你時只看得到船寬
+        const f = tgt.q.forward(), c = Math.abs(dir.x * f.x + dir.z * f.z) / Math.max(Math.hypot(dir.x, dir.z), 1e-3);
+        size = Math.max(tgt.t.len * Math.sqrt(Math.max(0, 1 - c * c)), tgt.t.r * 2.2, tgt.t.h);
+      } else size = (tgt.t.span || 12) * (tgt.t.meshScale || 1);
+      fov = clamp(2 * Math.atan(Math.max(size * 2.4, 20) / 2 / dist), 0.22 * DEG, 20 * DEG);
+    } else { dir = P.q.forward(); fov = 6 * DEG; }
+    // 視角縮放平滑（切換目標時有拉近 / 拉遠的過程）
+    game.scopeFov = game.scopeFov ? Math.exp(approach(Math.log(game.scopeFov), Math.log(fov), 5, dt)) : fov;
+    const d = dir;
+    const up = Math.abs(d.y) > 0.97 ? P.q.up() : new Vec3(0, 1, 0);
+    const cam = { pos: eye, q: Quat.lookRotation(d, up), fov: game.scopeFov, near: tgt ? clamp(dist * 0.12, 1, 1500) : 1, far: Math.max(R.q.viewR * 1.6, dist * 1.6) };
+    const saved = R.saveView();
+    R.fogFar = Math.max(R.q.viewR, dist * 1.35); R.fogMul = 0.25; R.lodMul = clamp(game.cam.fov / game.scopeFov, 1, 6);
+    R.begin(cam, time, weatherState(), rect);
+    drawScene(w, { hideSelf: true, budget: 1.5, snow: false });
+    R.endInset();
+    R.restoreView(saved);
+    const av = w.avionics;
+    game.scopeView = { rect, target: tgt, zoom: (game.touchUI ? 62 : 58) * DEG / game.scopeFov, locked: !!tgt && (tgt === av.radar.target || tgt === av.ag.target),
+      pursuit: !!(game.pursuit && game.pursuit.target === tgt) };
+  }
+  // 點擊子畫面：鎖定目前目標；已鎖定則切換到下一個目標
+  function scopeTap() {
+    const w = game.world, v = game.scopeView;
+    if (!w || !v || game.state !== 'playing' || game.paused) return;
+    const av = w.avionics;
+    let t = v.target;
+    if (!t || v.locked) {
+      const list = scopeCandidates(w);
+      if (!list.length) { w.msg('瞄準鏡：前方沒有目標', 'dim', 2); return; }
+      t = list[(list.indexOf(v.target) + 1) % list.length];
+    }
+    av.designate(t);
+    game.scopeAuto = t;
+    if (game.pursuit) { game.pursuit.target = t; game.pursuit.flags = {}; game.pursuit.state = 'chase'; }
+    vib(15);
   }
 
   // 聖誕模式／12 月：低空飄雪
@@ -589,6 +735,7 @@
     requestAnimationFrame(loop);
     const dt = Math.min((now - game.last) / 1000, 0.1);
     game.last = now;
+    game.lastDt = Math.max(dt, 1 / 240);
     game.time += dt;
     game.frame++;
     const w = game.world;
@@ -625,9 +772,15 @@
     }
     updateCamera(dt);
     render();
+    // 觸控版：瞄準鏡在左上，訊息往下排
+    const sv = game.scopeView;
+    game.msgTop = Math.max(game.tutBottom || 0, game.touchUI && sv ? sv.rect.y + sv.rect.h : 0);
+    updateScopeHit(sv);
+    updateToggleButtons();
     if ((game.state === 'playing' || game.state === 'debrief') && w) {
       game.hud.draw({ world: w, renderer: game.renderer, cam: game.cam, view: game.view, time: game.time, hudOn: game.hudOn, lookingAway: game.lookingAway, touchUI: game.touchUI,
-        tutPoint: w.tutorial && game.state === 'playing' ? w.tutorial.point : null, msgTop: game.msgTop, safe: game.safe });
+        tutPoint: w.tutorial && game.state === 'playing' ? w.tutorial.point : null, msgTop: game.msgTop, safe: game.safe,
+        scopeView: game.scopeView, pursuit: game.pursuit });
       audioFrame(w);
       // 雲中白化
       const cd = FL.weather.inCloud(game.cam.pos, w.time);
@@ -640,6 +793,26 @@
       $('#cloudfx').style.opacity = '0';
     }
     game.input.endFrame();
+  }
+
+  // 瞄準鏡子畫面上的點擊區
+  let scopeHitRect = '';
+  function updateScopeHit(sv) {
+    const el = $('#scope-hit');
+    const on = !!(sv && game.state === 'playing');
+    if (el.hidden === on) el.hidden = !on;
+    if (!on) return;
+    const k = sv.rect.x + ',' + sv.rect.y + ',' + sv.rect.w + ',' + sv.rect.h;
+    if (k === scopeHitRect) return;
+    scopeHitRect = k;
+    Object.assign(el.style, { left: sv.rect.x + 'px', top: sv.rect.y + 'px', width: sv.rect.w + 'px', height: sv.rect.h + 'px' });
+  }
+  let togBtns = null;
+  function updateToggleButtons() {
+    if (!game.touchUI) return;
+    if (!togBtns) togBtns = { k: document.querySelector('#touch [data-key="KeyK"]'), x: document.querySelector('#touch [data-key="KeyX"]') };
+    if (togBtns.k) togBtns.k.classList.toggle('on', !!game.pursuit);
+    if (togBtns.x) togBtns.x.classList.toggle('on', !!game.scope);
   }
 
   function audioFrame(w) {
@@ -731,7 +904,7 @@
     const T = w && w.tutorial;
     if (!T || game.state !== 'playing') {
       if (el.classList.contains('show')) { el.classList.remove('show'); setHint(null); }
-      game.msgTop = 0;
+      game.tutBottom = 0;
       return;
     }
     el.classList.add('show');
@@ -749,7 +922,7 @@
     }
     const pg = $('#tut-prog');
     if (pg.textContent !== (T.progress || '')) pg.textContent = T.progress || '';
-    game.msgTop = el.getBoundingClientRect().bottom;
+    game.tutBottom = el.getBoundingClientRect().bottom;
   }
   function setHint(key) {
     $$('#touch .hint').forEach(b => b.classList.remove('hint'));
@@ -841,6 +1014,9 @@
   }
 
   function setupButtons() {
+    const sh = $('#scope-hit');
+    sh.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); scopeTap(); });
+    sh.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); e.stopPropagation(); }, { passive: false });
     document.addEventListener('click', e => {
       const b = e.target.closest('[data-act]');
       if (!b) return;
