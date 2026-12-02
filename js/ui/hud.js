@@ -47,6 +47,8 @@
       g.lineCap = 'round'; g.lineJoin = 'round';
 
       this.anchors = {};
+      const glitch = world.hudGlitchUntil && world.hudGlitchUntil > world.time;
+      if (glitch) { g.save(); g.translate((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 8); }
       if (game.hudOn) {
         if (game.view === 'cockpit' && !game.lookingAway) this.conformal();
         else this.external();
@@ -54,6 +56,16 @@
         this.mfd();
         this.rwr();
         this.status();
+      }
+      if (glitch) {
+        g.restore();
+        g.globalAlpha = 1; g.shadowBlur = 0;
+        for (let i = 0; i < 9; i++) {
+          g.fillStyle = Math.random() < 0.5 ? 'rgba(116,255,152,0.18)' : 'rgba(0,0,0,0.35)';
+          g.fillRect(0, Math.random() * H, W, 2 + Math.random() * 14);
+        }
+        g.fillStyle = '#7dffb0'; g.font = `bold ${Math.round(18 * this.s)}px "B612", monospace`; g.textAlign = 'center';
+        if (Math.random() < 0.7) g.fillText('HUD ERR ▒▒ 0x' + Math.floor(Math.random() * 65535).toString(16).toUpperCase(), W / 2, H * 0.22);
       }
       this.messages();
       this.warnings();
@@ -570,13 +582,14 @@
         if (!p || p.x < 0 || p.y < 0 || p.x > this.W || p.y > this.H) continue;
         const hostile = a.side !== P.side;
         g.globalAlpha = a.alive ? 0.85 : 0.35; g.shadowBlur = 0;
-        g.strokeStyle = a.isSanta ? '#ffd35a' : hostile ? '#ff6b5e' : '#7fc8ff'; g.fillStyle = g.strokeStyle;
+        g.strokeStyle = a.isSanta ? '#ffd35a' : a.isUFO ? '#7dffb0' : a.isHero ? '#ffb46b' : hostile ? '#ff6b5e' : '#7fc8ff'; g.fillStyle = g.strokeStyle;
         g.lineWidth = 1.4 * s;
         const r = 9 * s;
         if (this.av.radar.target === a) continue;
         g.beginPath(); g.moveTo(p.x, p.y - r); g.lineTo(p.x + r, p.y); g.lineTo(p.x, p.y + r); g.lineTo(p.x - r, p.y); g.closePath(); g.stroke();
         g.font = `${Math.round(11 * s)}px "B612", monospace`; g.textAlign = 'center'; g.textBaseline = 'top';
-        g.fillText((a.isSanta ? 'SANTA ' : '') + (this.metric ? (rng / 1000).toFixed(1) + 'km' : (rng / 1852).toFixed(1) + 'nm'), p.x, p.y + r + 3 * s);
+        const tag = a.isSanta ? 'SANTA ' : a.isUFO ? 'UFO ' : a.isHero ? '阿伯 ' : a.isROC ? a.t.short + ' ' : '';
+        g.fillText(tag + (this.metric ? (rng / 1000).toFixed(1) + 'km' : (rng / 1852).toFixed(1) + 'nm'), p.x, p.y + r + 3 * s);
       }
       // 飛彈
       for (const m of this.world.missiles) {

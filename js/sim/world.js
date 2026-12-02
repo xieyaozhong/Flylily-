@@ -179,6 +179,12 @@
         const d = a === m.target ? dist : a.pos.dist(m.pos);
         if (d > m.d.lethal) continue;
         if (a === m.owner && m.t < 2) continue;
+        if (a.isUFO && a.shield > 0) {
+          a.shield = 0;
+          this.fx.shieldHit(m.pos, a.vel);
+          if (m.owner === this.player) this.msg(m.type + ' 打在 UFO 的護盾上——護盾閃爍後消失了！', 'warn', 4);
+          continue;
+        }
         const dmg = d < 6 ? m.d.dmg : m.d.dmg * (1 - (d - 6) / (m.d.lethal - 6)) * 0.9 + 15;
         const wasAlive = a.alive;
         a.damage(dmg, m.type);
@@ -196,6 +202,16 @@
 
     onKill(victim, killer, weapon) {
       victim.killer = killer;
+      if (victim.isUFO) {
+        this.fx.alienBlast(victim.pos, victim.vel);
+        this.sound('boom', { pos: victim.pos.clone(), size: 1.0 });
+        if (killer === this.player) {
+          this.stats.kills++; this.stats.ufo = true;
+          this.msg('你擊落了一架 UFO！希望外星人不會回來報仇……', 'ok', 7);
+          this.sound('splash');
+        }
+        return;
+      }
       if (victim.isSanta) {
         this.fx.confetti(victim.pos, victim.vel);
         for (let i = 0; i < 6; i++) this.dispenseGift(victim);
@@ -254,8 +270,15 @@
             const dx = a.pos.x - b.pos.x, dy = a.pos.y - b.pos.y, dz = a.pos.z - b.pos.z;
             if (dx * dx + dy * dy + dz * dz > 2500) continue;
             const hit = FL.weapons.segSphere(b.prev, b.pos, a.pos, a.t.radius * 0.6);
+            if (hit && a.isUFO && a.shield > 0) {
+              a.shield--;
+              this.fx.shieldHit(hit, a.vel);
+              if (a.shield <= 0 && b.owner === this.player) this.msg('UFO 護盾崩潰！繼續射擊！', 'ok', 3);
+              dead = true;
+              break;
+            }
             if (hit) {
-              if (b.snow) this.fx.snowPuff(hit, a.vel); else this.fx.hitSparks(hit, a.vel);
+              if (b.snow) this.fx.snowPuff(hit, a.vel); else if (a.isHero) this.fx.shieldHit(hit, a.vel); else this.fx.hitSparks(hit, a.vel);
               const wasAlive = a.alive;
               if (a.alive) a.damage(b.dmg, b.owner.t.gun.name);
               if (b.owner === this.player) { this.stats.gunHits++; this.sound('hit'); }
@@ -334,6 +357,14 @@
             break;
           case 'liftoff': if (isP) this.msg('離地', 'dim', 2); break;
           case 'crash':
+            if (ac.isUFO) { this.fx.alienBlast(ac.pos, null); this.msg('UFO 殘骸墜地……現場已被不明人士封鎖', 'dim', 5); break; }
+            if (ac.isROC) {
+              if (FL.terrain.height(ac.pos.x, ac.pos.z) < 0) { this.fx.waterSplash(ac.pos); this.fx.explosion(ac.pos, null, 0.8); }
+              else this.fx.groundImpact(ac.pos, 1.2);
+              this.sound('boom', { pos: ac.pos.clone(), size: 1.3 });
+              this.msg(ac.callsign + ' 墜毀，飛行員已跳傘', 'dim', 4);
+              break;
+            }
             if (ac.isSanta) { this.fx.confetti(ac.pos, null); this.msg('聖誕老人平安迫降，禮物散落一地', 'dim', 5); break; }
             if (FL.terrain.height(ac.pos.x, ac.pos.z) < 0) { this.fx.waterSplash(ac.pos); this.fx.explosion(ac.pos, null, 0.8); }
             else this.fx.groundImpact(ac.pos, 1.3);

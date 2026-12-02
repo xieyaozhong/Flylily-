@@ -138,6 +138,18 @@
       }
       this.spawn({ p: pos.clone(), v: v0.clone(), life: 0.35, s0: 4, s1: 26, c0: [1, 0.95, 0.85, 1], c1: [1, 0.8, 0.5, 0], add: true, important: true });
     }
+    alienBlast(pos, vel) {
+      const v0 = vel ? vel.clone().scale(0.2) : new Vec3();
+      for (let i = 0; i < 70; i++) {
+        const c = Math.random() < 0.6 ? [0.3, 1, 0.6, 1] : [0.5, 0.9, 1, 1];
+        const d = new Vec3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().scale(rand(20, 90));
+        this.spawn({ p: pos.clone(), v: d.add(v0), life: rand(0.8, 2.2), s0: rand(0.8, 2), s1: 0.2, c0: c, c1: [0.2, 0.6, 1, 0], add: true, drag: 1.2, flicker: true, important: true });
+      }
+      this.spawn({ p: pos.clone(), v: v0.clone(), life: 0.5, s0: 10, s1: 60, c0: [0.7, 1, 0.8, 1], c1: [0.2, 0.8, 1, 0], add: true, important: true });
+    }
+    shieldHit(pos, vel) {
+      for (let i = 0; i < 4; i++) this.spawn({ p: pos.clone(), v: vel.clone().scale(0.9).add(new Vec3(rand(-20, 20), rand(-20, 20), rand(-20, 20))), life: rand(0.15, 0.35), s0: 1.2, s1: 0.2, c0: [0.4, 1, 0.8, 1], add: true });
+    }
     snowPuff(pos, vel) {
       for (let i = 0; i < 6; i++) this.spawn({ p: pos.clone(), v: vel.clone().scale(0.8).add(new Vec3(rand(-5, 5), rand(-5, 5), rand(-5, 5))), life: rand(0.4, 0.9), s0: 0.6, s1: 2.2, c0: [1, 1, 1, 0.85], c1: [1, 1, 1, 0], drag: 2 });
     }
