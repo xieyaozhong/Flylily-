@@ -71,24 +71,36 @@
 
     addMesh(name, data) {
       const gl = this.gl;
-      this.meshes.set(name, { buf: G().buffer(gl, data), count: data.length / 10 });
+      let r2 = 0;
+      for (let i = 0; i < data.length; i += 10) r2 = Math.max(r2, data[i] * data[i] + data[i + 1] * data[i + 1] + data[i + 2] * data[i + 2]);
+      this.meshes.set(name, { buf: G().buffer(gl, data), count: data.length / 10, r: Math.sqrt(r2) + 1 });
     }
 
     /* ---------- 每幀開始 ---------- */
-    begin(cam, time, weather) {
+    // vp（選用）：只畫在畫面上的一個矩形（CSS 像素，左上為原點），用於瞄準鏡子畫面
+    begin(cam, time, weather, vp) {
       const gl = this.gl;
-      this.resize();
+      if (!vp) this.resize();
       this.cam = cam;
       this.time = time;
       this.weather = weather;
-      const aspect = this.canvas.width / this.canvas.height;
-      Mat4.perspective(this.proj, cam.fov, aspect, cam.near || 1.5, this.q.viewR * 1.6);
+      this.vp = vp || null;
+      let px = 0, py = 0, pw = this.canvas.width, ph = this.canvas.height;
+      if (vp) {
+        const kx = this.canvas.width / Math.max(1, this.canvas.clientWidth), ky = this.canvas.height / Math.max(1, this.canvas.clientHeight);
+        px = Math.round(vp.x * kx); pw = Math.max(1, Math.round(vp.w * kx)); ph = Math.max(1, Math.round(vp.h * ky));
+        py = this.canvas.height - Math.round(vp.y * ky) - ph;
+      }
+      const aspect = pw / ph;
+      Mat4.perspective(this.proj, cam.fov, aspect, cam.near || 1.5, cam.far || this.q.viewR * 1.6);
       Mat4.viewRot(this.view, cam.q);
       Mat4.mul(this.viewProj, this.proj, this.view);
       // 天空用：反矩陣（只含旋轉 + 投影）
       this.invViewProj = invert(this.viewProj);
       this.planes = Mat4.frustumPlanes(this.viewProj);
-      gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+      gl.viewport(px, py, pw, ph);
+      if (vp) { gl.enable(gl.SCISSOR_TEST); gl.scissor(px, py, pw, ph); }
+      else gl.disable(gl.SCISSOR_TEST);
       gl.clearColor(0.6, 0.7, 0.8, 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST);
@@ -97,12 +109,28 @@
       gl.depthMask(true);
     }
 
+    // 子畫面結束：恢復整個畫面
+    endInset() {
+      const gl = this.gl;
+      gl.disable(gl.SCISSOR_TEST);
+      gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+      this.vp = null; this.fogFar = 0; this.fogMul = 1; this.lodMul = 1;
+    }
+    saveView() {
+      return { proj: Float32Array.from(this.proj), view: Float32Array.from(this.view), viewProj: Float32Array.from(this.viewProj),
+        invViewProj: this.invViewProj, planes: this.planes, cam: this.cam, vp: this.vp };
+    }
+    restoreView(s) {
+      this.proj.set(s.proj); this.view.set(s.view); this.viewProj.set(s.viewProj);
+      this.invViewProj = s.invViewProj; this.planes = s.planes; this.cam = s.cam; this.vp = s.vp;
+    }
+
     _common(p) {
       const gl = this.gl, W = this.weather;
       gl.uniform3f(p.u.uSunDir, W.sunDir.x, W.sunDir.y, W.sunDir.z);
       gl.uniform1f(p.u.uCamY, this.cam.pos.y);
-      gl.uniform1f(p.u.uFogFar, this.q.viewR);
-      gl.uniform1f(p.u.uFogDensity, W.fogDensity || 0.00007);
+      gl.uniform1f(p.u.uFogFar, this.fogFar || this.q.viewR);
+      gl.uniform1f(p.u.uFogDensity, (W.fogDensity || 0.00007) * (this.fogMul || 1));
       if (p.u.uViewProj) gl.uniformMatrix4fv(p.u.uViewProj, false, this.viewProj);
     }
 
@@ -181,7 +209,7 @@
           const b = this.bounds.get(ci + ',' + cj) || { minY: -60, maxY: 3600 };
           if (!this._aabbVisible(x0 - cp.x, b.minY - cp.y, z0 - cp.z, x0 + C - cp.x, b.maxY - cp.y, z0 + C - cp.z)) continue;
           const dv = Math.max(0, cp.y - b.maxY, b.minY - cp.y);
-          const d = Math.sqrt(dh * dh + dv * dv);
+          const d = Math.sqrt(dh * dh + dv * dv) / (this.lodMul || 1);
           let N = d < 2200 * ls ? 128 : d < 6500 * ls ? 64 : d < 15000 * ls ? 32 : d < 30000 * ls ? 16 : 8;
           N = Math.min(N, this.q.maxLod);
           list.push({ ci, cj, N, d });
@@ -253,7 +281,7 @@
       const gl = this.gl, p = this.p.obj, mesh = this.meshes.get(name);
       if (!mesh) return;
       const dx = pos.x - this.cam.pos.x, dy = pos.y - this.cam.pos.y, dz = pos.z - this.cam.pos.z;
-      const r = 30 * scale;
+      const r = (mesh.r || 30) * scale;
       for (const pl of this.planes) if (pl[0] * dx + pl[1] * dy + pl[2] * dz + pl[3] < -r) return;
       gl.uniformMatrix4fv(p.u.uModel, false, this._model(q, pos, scale, scale, scale));
       gl.uniform3f(p.u.uTint, tint[0], tint[1], tint[2]);
@@ -395,15 +423,15 @@
     project(p) {
       const r = Mat4.project(this.viewProj, p.x - this.cam.pos.x, p.y - this.cam.pos.y, p.z - this.cam.pos.z);
       if (r[3] <= 0.01) return null;
-      const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
-      return { x: (r[0] / r[3] * 0.5 + 0.5) * w, y: (1 - (r[1] / r[3] * 0.5 + 0.5)) * h, z: r[3] };
+      const v = this.vp || { x: 0, y: 0, w: this.canvas.clientWidth, h: this.canvas.clientHeight };
+      return { x: v.x + (r[0] / r[3] * 0.5 + 0.5) * v.w, y: v.y + (1 - (r[1] / r[3] * 0.5 + 0.5)) * v.h, z: r[3] };
     }
     // 方向 → 螢幕（無限遠）
     projectDir(d) {
       const r = Mat4.project(this.viewProj, d.x * 1000, d.y * 1000, d.z * 1000);
       if (r[3] <= 0.0001) return null;
-      const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
-      return { x: (r[0] / r[3] * 0.5 + 0.5) * w, y: (1 - (r[1] / r[3] * 0.5 + 0.5)) * h };
+      const v = this.vp || { x: 0, y: 0, w: this.canvas.clientWidth, h: this.canvas.clientHeight };
+      return { x: v.x + (r[0] / r[3] * 0.5 + 0.5) * v.w, y: v.y + (1 - (r[1] / r[3] * 0.5 + 0.5)) * v.h };
     }
   }
 

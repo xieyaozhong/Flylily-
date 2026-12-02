@@ -18,6 +18,8 @@
   const F16_MIX = [['AIM-9X', 'tip'], ['AIM-9X', 'tip'], ['AIM-120C', 'wing'], ['AIM-120C', 'wing']];
   const RED_BFM = [['R-73', 'tip'], ['R-73', 'tip']];
   const RED_BVR = [['R-73', 'tip'], ['R-73', 'tip'], ['R-77', 'wing'], ['R-77', 'wing']];
+  const F16_FREE = [['AIM-9X', 'tip'], ['AIM-9X', 'tip'], ['AIM-120C', 'wing'], ['AIM-120C', 'wing'], ['AGM-65', 'wing'], ['AGM-65', 'wing']];
+  const MIG21_LD = [['R-60', 'tip'], ['R-60', 'tip'], ['R-60', 'wing'], ['R-60', 'wing']];
 
   function spawnPlayer(world, pos, hdg, speed, ld, onGround) {
     const p = new FL.Aircraft('F16', { side: 'blue', callsign: 'VIPER 1', player: true });
@@ -64,10 +66,23 @@
   const MISSIONS = [
     {
       id: 'free', title: '自由飛行', tag: '熟悉操控',
-      desc: '在海灣上空 3,000 公尺以 F-16C 自由飛行，無敵機。可練習機動、熟悉 HUD，或回基地降落（跑道 36/18，就在正前方約 12 公里）。',
+      desc: '以 F-16C 自由飛行，沒有會攻擊你的敵人。基地跑道 36/18 就在正前方約 12 公里。附近有練習用目標：海灣上空盤旋的偵察無人機、海上的貨輪、跑道西南方的卡車。試試自動追擊（K）、瞄準鏡（X）與 AGM-65。',
       setup(world) {
-        spawnPlayer(world, new Vec3(0, 3000, 14000), 0, 230, F16_MIX);
+        spawnPlayer(world, new Vec3(0, 3000, 14000), 0, 230, F16_FREE);
         world.msg('自由飛行：基地位於正北方 12 km', 'info', 6);
+        // 練習目標（不會反擊）
+        if (FL.types2) {
+          const u = FL.types2.spawnUAV(world, new Vec3(-4000, 2200, -9000), { r: 2600, speed: 52, callsign: '練習無人機' });
+          void u;
+        }
+        if (FL.ground) {
+          const rnd = FL.ground.seeded(7);
+          const p = FL.ground.findSpot(-7000, 2600, 900, 'land', rnd);
+          for (let i = 0; i < 3; i++) FL.ground.spawn(world, 'TRUCK', p.x + i * 14, p.z + i * 9, 1.1, { passive: true, callsign: '練習卡車 ' + (i + 1) });
+          const sp = FL.ground.findSpot(-7000, -13000, 1500, 'sea', rnd, 80);
+          FL.ground.spawn(world, 'CARGO', sp.x, sp.z, 1.4, { passive: true, speed: 5, route: [sp, new Vec3(sp.x + 6000, 0, sp.z - 2500)], loop: false, callsign: '練習貨輪' });
+        }
+        world.msg('練習目標：無人機（海灣上空）、貨輪（海上）、卡車（跑道西南方）', 'dim', 7);
       },
       update(world, dt) { checkPlayerDead(world, this); santaHook(world, this, dt, 'free'); if (FL.eggs) FL.eggs.hook(world, this, dt, 'free'); }
     },
@@ -159,8 +174,9 @@
         for (let i = 0; i < n; i++) {
           const a = rand(0, Math.PI * 2), d = rand(14000, 26000);
           const pos = new Vec3(p.pos.x + Math.sin(a) * d, Math.max(3000, p.pos.y + rand(-1500, 1500)), p.pos.z - Math.cos(a) * d);
-          const type = Math.random() < 0.5 ? 'SU27' : 'MIG29';
-          const e = spawnEnemy(world, type, pos, a + Math.PI, 240, this.wave > 2 ? RED_BVR : RED_BFM, 'BANDIT ' + this.wave + '-' + (i + 1));
+          const r = Math.random();
+          const type = this.wave > 1 && r < 0.25 ? 'MIG21' : r < 0.62 ? 'SU27' : 'MIG29';
+          const e = spawnEnemy(world, type, pos, a + Math.PI, 240, type === 'MIG21' ? MIG21_LD : this.wave > 2 ? RED_BVR : RED_BFM, 'BANDIT ' + this.wave + '-' + (i + 1));
           world.ai.get(e).patrolAlt = pos.y;
         }
         world.msg('第 ' + this.wave + ' 波：' + n + ' 架敵機', 'alert', 5);
@@ -190,5 +206,5 @@
   ];
 
   FL.MISSIONS = MISSIONS;
-  FL.missionUtil = { loadout };
+  FL.missionUtil = { loadout, spawnPlayer, spawnEnemy, enemiesLeft, checkPlayerDead, santaHook, MIG21_LD, F16_BVR, F16_MIX };
 })(window.FL);

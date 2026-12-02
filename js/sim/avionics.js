@@ -9,20 +9,23 @@
       ac.radar = this.radar = { target: null, contacts: [], rangeKm: 40, mode: 'RWS' };
       const types = [];
       for (const s of ac.loadout) if (!types.includes(s.type)) types.push(s.type);
-      types.sort((a, b) => (FL.MISSILES[a].seeker === 'IR') - (FL.MISSILES[b].seeker === 'IR'));
+      const ord = { ARH: 0, IR: 1, EO: 2 };
+      types.sort((a, b) => ord[FL.MISSILES[a].seeker] - ord[FL.MISSILES[b].seeker]);
       this.weapons = [...types, 'GUN'];
       this.sel = 0;
       this.seeker = { state: 'off', target: null };
+      this.ag = { target: null, state: 'off' };   // 空對地：光電尋標鎖定的地面目標
       this.rwr = [];
       this.missileWarn = null;
       this.lastSide = 1;
     }
     get weapon() { return this.weapons[this.sel]; }
+    get isAG() { const w = this.weapon; return w !== 'GUN' && !!FL.MISSILES[w].ag; }
     count(type) {
       if (type === 'GUN') return this.ac.gunRounds;
       return this.ac.loadout.filter(s => s.type === type && !s.fired).length;
     }
-    cycle() { this.sel = (this.sel + 1) % this.weapons.length; this.world.sound('click'); }
+    cycle() { this.sel = (this.sel + 1) % this.weapons.length; this.world.sound('click'); if (this.isAG && !this.ag.target) this.world.msg('空對地模式：按 T 鎖定地面目標', 'dim', 2.5); }
     select(type) { const i = this.weapons.indexOf(type); if (i >= 0) { this.sel = i; this.world.sound('click'); } }
 
     hostiles() { return this.world.aircraft.filter(a => a.side !== this.ac.side && a.alive); }
@@ -74,8 +77,37 @@
         } else { S.target = null; S.state = 'search'; }
       } else { S.state = 'off'; S.target = null; }
 
+      // 空對地（AGM-65）：光電尋標頭
+      const A = this.ag;
+      if (A.target && (!A.target.alive || A.target.pos.dist(ac.pos) > 60000)) { A.target = null; this.world.msg('地面目標已失效', 'dim', 2); }
+      if (this.isAG) {
+        const d = FL.MISSILES[w];
+        if (!A.target) {
+          // 自動截獲：機頭前方 6° 內最近的地面目標
+          let best = null, ba = 6 * DEG;
+          for (const u of this.world.groundTargets(ac.side)) {
+            const los = Vec3.sub(u.pos, ac.pos);
+            if (los.len() > d.range * 1.3) continue;
+            const a = FL.angleBetween(los, fwd);
+            if (a < ba) { ba = a; best = u; }
+          }
+          if (best) A.target = best;
+        }
+        if (A.target) {
+          const los = Vec3.sub(A.target.pos, ac.pos);
+          A.state = FL.angleBetween(los, fwd) < (d.lockCone || d.gimbal * 0.6) * DEG && los.len() < d.range * 1.15 ? 'lock' : 'track';
+        } else A.state = 'search';
+      } else A.state = A.target ? 'track' : 'off';
+
       // RWR
       this.rwr = [];
+      for (const u of this.world.ground) {
+        if (!u.alive || !u.radar || u.side === ac.side) continue;
+        const los = Vec3.sub(ac.pos, u.pos), d = los.len();
+        if (d > u.t.radar.range * 1.4) continue;
+        const rel = ac.q.invRotate(los.clone().scale(-1));
+        this.rwr.push({ ac: u, brg: Math.atan2(rel.x, -rel.z), d: Math.min(d, 100000), locked: u.radar.target === ac, sym: u.t.radar.sym, ground: true });
+      }
       for (const a of this.world.aircraft) {
         if (a.side === ac.side || !a.alive || !a.radar) continue;
         const los = Vec3.sub(ac.pos, a.pos);
@@ -86,7 +118,7 @@
         const rel = ac.q.invRotate(los.clone().scale(-1));
         const brg = Math.atan2(rel.x, -rel.z);
         const locked = a.radar && a.radar.target === ac;
-        this.rwr.push({ ac: a, brg, d, locked, sym: a.t.short === 'Su-27' ? '27' : a.t.short === 'MiG-29' ? '29' : 'U' });
+        this.rwr.push({ ac: a, brg, d, locked, sym: a.t.rwr || 'U' });
       }
       // 飛彈警告
       let warn = null, best = Infinity;
@@ -107,6 +139,7 @@
 
     // 鎖定 / 切換目標
     lock() {
+      if (this.isAG) return this.lockGround();
       const R = this.radar;
       if (!R.contacts.length) { this.world.msg('雷達無目標', 'dim'); return; }
       const list = R.contacts.slice().sort((a, b) => a.ang - b.ang || a.R - b.R);
@@ -120,7 +153,38 @@
       this.world.msg('鎖定 ' + R.target.callsign, 'ok');
       this.world.sound('lock');
     }
-    unlock() { if (this.radar.target) { this.radar.target = null; this.world.sound('unlock'); } }
+    unlock() {
+      if (this.isAG && this.ag.target) { this.ag.target = null; this.world.sound('unlock'); return; }
+      if (this.radar.target) { this.radar.target = null; this.world.sound('unlock'); }
+    }
+    // 地面目標：依離機頭的角度循環選擇（前方 45°、40 km 內）
+    lockGround() {
+      const ac = this.ac, fwd = ac.q.forward();
+      const list = this.world.groundTargets(ac.side).map(u => {
+        const los = Vec3.sub(u.pos, ac.pos);
+        return { u, R: los.len(), ang: FL.angleBetween(los, fwd) };
+      }).filter(c => c.R < 40000 && c.ang < 45 * DEG).sort((a, b) => a.ang - b.ang);
+      if (!list.length) { this.world.msg('前方沒有地面目標', 'dim'); return; }
+      const cur = list.findIndex(c => c.u === this.ag.target);
+      const next = list[(cur + 1) % list.length].u;
+      this.ag.target = next;
+      this.world.msg('鎖定地面目標：' + next.t.name, 'ok');
+      this.world.sound('lock');
+    }
+    // 由瞄準鏡等外部指定目標（空中 → 雷達鎖定；地面 → 光電鎖定，必要時切換到空對地武器）
+    designate(t) {
+      if (!t || !t.alive) return;
+      if (t.isGround) {
+        this.ag.target = t;
+        if (!this.isAG) { const w = this.weapons.find(x => x !== 'GUN' && FL.MISSILES[x].ag); if (w) this.sel = this.weapons.indexOf(w); }
+        this.world.msg('鎖定地面目標：' + t.t.name, 'ok');
+      } else {
+        this.radar.target = t;
+        if (this.isAG) { const i = this.weapons.findIndex(x => x === 'GUN' || !FL.MISSILES[x].ag); if (i >= 0) this.sel = i; }
+        this.world.msg('鎖定 ' + t.callsign, 'ok');
+      }
+      this.world.sound('lock');
+    }
 
     fire() {
       const w = this.weapon;
@@ -133,7 +197,14 @@
       this.lastSide = Math.sign(st.pos[0]);
       const d = FL.MISSILES[w];
       let target = null;
-      if (d.seeker === 'IR') target = this.seeker.state === 'lock' ? this.seeker.target : null;
+      if (d.ag) {
+        if (this.ag.state !== 'lock') {
+          this.world.msg(this.ag.target ? w + '：目標超出尋標範圍（機頭對準目標）' : w + ' 未鎖定：按 T 鎖定地面目標', 'warn', 2.5);
+          this.world.sound('click');
+          return;
+        }
+        target = this.ag.target;
+      } else if (d.seeker === 'IR') target = this.seeker.state === 'lock' ? this.seeker.target : null;
       else target = this.radar.target;
       if (target) {
         const rng = target.pos.dist(ac.pos);

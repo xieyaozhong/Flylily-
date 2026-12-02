@@ -150,6 +150,7 @@
           break;
         }
         case 'hit': this._burst(0.05, 3000, 0.15); break;
+        case 'flak': this._burst(0.09, 700, 0.3 * att, 'noise', delay); break;
         case 'hitme': this._burst(0.12, 1500, 0.5); this._burst(0.2, 300, 0.4); break;
         case 'cm': this._burst(0.08, 2000, 0.2); break;
         case 'click': this._beep(2200, 0.02, 0.05); break;

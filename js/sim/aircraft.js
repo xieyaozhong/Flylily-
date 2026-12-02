@@ -26,7 +26,7 @@
       gun: { name: 'M61A1 20mm', rate: 100, mv: 1030, rounds: 511, dmg: 9, pos: [-0.95, 0.35, -3.0], disp: 0.0016, mass: 0.26 },
       stations: {
         tip: [[4.92, 0.0, 1.5], [-4.92, 0.0, 1.5]],
-        wing: [[3.85, -0.35, 1.2], [-3.85, -0.35, 1.2], [2.55, -0.45, 0.6], [-2.55, -0.45, 0.6]]
+        wing: [[3.85, -0.35, 1.2], [-3.85, -0.35, 1.2], [2.55, -0.45, 0.6], [-2.55, -0.45, 0.6], [1.6, -0.62, 0.3], [-1.6, -0.62, 0.3]]
       }
     },
     SU27: {
@@ -39,7 +39,7 @@
       gMax: 9, gMin: -3, rollMax: 230, pitchMax: 30, yawMax: 22,
       gearH: 2.3, belly: 1.2, tailStrike: 15,
       eye: [0, 1.45, -6.4], engines: [[-1.5, -0.2, 10.4], [1.5, -0.2, 10.4]], flameR: 0.5, flameL: 4.6,
-      radius: 8, irSig: 1.45, rcs: 10,
+      radius: 8, irSig: 1.45, rcs: 10, rwr: '27',
       gun: { name: 'GSh-30-1 30mm', rate: 25, mv: 860, rounds: 150, dmg: 22, pos: [1.25, 0.3, -5.2], disp: 0.0022, mass: 0.83 },
       stations: {
         tip: [[7.35, -0.15, 3.3], [-7.35, -0.15, 3.3]],
@@ -56,12 +56,27 @@
       gMax: 9, gMin: -3, rollMax: 240, pitchMax: 32, yawMax: 24,
       gearH: 2.0, belly: 1.0, tailStrike: 15,
       eye: [0, 1.25, -5.0], engines: [[-1.25, -0.18, 8.2], [1.25, -0.18, 8.2]], flameR: 0.44, flameL: 4.2,
-      radius: 7, irSig: 1.25, rcs: 5,
+      radius: 7, irSig: 1.25, rcs: 5, rwr: '29',
       gun: { name: 'GSh-30-1 30mm', rate: 25, mv: 860, rounds: 150, dmg: 22, pos: [1.1, 0.3, -4.2], disp: 0.0022, mass: 0.83 },
       stations: {
         tip: [[5.5, -0.25, 2.2], [-5.5, -0.25, 2.2]],
         wing: [[4.0, -0.45, 1.0], [-4.0, -0.45, 1.0], [2.8, -0.5, 0.3], [-2.8, -0.5, 0.3]]
       }
+    },
+    // 1970 年代的輕型攔截機：三角翼、推力小、誘導阻力大（轉彎掉速快）
+    MIG21: {
+      name: 'MiG-21bis 魚窩', mesh: 'mig21', short: 'MiG-21', rwr: '21',
+      empty: 5460, fuelMax: 2280, S: 23.0, span: 7.15,
+      thrMil: 40200, thrAB: 69600, idle: 0.05,
+      sfcMil: 2.6e-5, sfcAB: 9.5e-5,
+      clA: 0.06, clMax: 1.35, aStall: 28, aLimit: 22, aNeg: -12,
+      cd0: 0.0205, k: 0.19, cdGear: 0.02, cdBrake: 0.04, clFlap: 0.1,
+      gMax: 8.5, gMin: -3, rollMax: 200, pitchMax: 26, yawMax: 20,
+      gearH: 1.9, belly: 0.9, tailStrike: 15,
+      eye: [0, 1.0, -3.4], engines: [[0, 0, 7.2]], flameR: 0.42, flameL: 3.8,
+      radius: 6, irSig: 1.0, rcs: 3,
+      gun: { name: 'GSh-23L 23mm', rate: 57, mv: 715, rounds: 200, dmg: 12, pos: [0, -0.7, -2.5], disp: 0.0024, mass: 0.32 },
+      stations: { tip: [[2.75, -0.35, 1.6], [-2.75, -0.35, 1.6]], wing: [[1.75, -0.45, 0.6], [-1.75, -0.45, 0.6]] }
     }
   };
 
@@ -187,8 +202,10 @@
       const Tmil = t.thrMil * milFrac * ramMil * lapse;
       const Tab = e.ab > 0 ? Math.max(t.thrAB * ramAB - t.thrMil * ramMil, 0) * lapse * e.ab : 0;
       const dmg = this.hp < 40 ? 0.55 : 1;
-      e.thrust = (Tmil + Tab) * dmg;
-      e.flow = t.sfcMil * Tmil + t.sfcAB * Tab + 0.04;
+      // 噴氣加速（自動追擊時的額外推力）：推力倍增，油耗也跟著增加
+      const boost = this.boost || 1;
+      e.thrust = (Tmil + Tab) * dmg * boost;
+      e.flow = (t.sfcMil * Tmil + t.sfcAB * Tab) * (1 + (boost - 1) * 0.6) + 0.04;
       return e.thrust;
     }
 
@@ -400,6 +417,7 @@
     damage(amount, cause) {
       if (!this.alive) return;
       if (this.invulnerable) { this.lastHitT = this.time; return; }
+      amount /= this.t.armor || 1;   // 大型機（轟炸機）、裝甲直升機較耐打
       this.hp -= amount;
       this.lastHitT = this.time;
       this.events.push({ type: 'hit', amount, cause });
