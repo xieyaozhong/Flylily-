@@ -129,6 +129,11 @@
           s0: rand(0.12, 0.3), s1: 0.1, c0: c, c1: [c[0], c[1], c[2], 0], drag: 2.5, g: 0.6 });
       }
     }
+    // 尼格霍格的冥火球尾跡
+    fireTrail(pos, vel) {
+      this.spawn({ p: pos.clone(), v: vel.clone().scale(0.1), life: rand(0.4, 0.8), s0: 9, s1: 18, c0: [1, 0.7, 0.4, 0.8], c1: [0.55, 0.15, 0.85, 0], add: true, flicker: true });
+      this.spawn({ p: pos.clone(), v: new Vec3(rand(-2, 2), rand(1, 4), rand(-2, 2)), life: rand(2, 3.5), s0: 6, s1: 20, c0: [0.12, 0.1, 0.14, 0.5], c1: [0.2, 0.2, 0.22, 0], drag: 0.8 });
+    }
     // 巨鷹王的大羽毛（受傷、灑羽毛、被擊落）
     featherBurst(pos, vel, n) {
       const cols = [[0.36, 0.25, 0.15, 1], [0.56, 0.41, 0.23, 1], [0.18, 0.13, 0.09, 1], [0.88, 0.64, 0.27, 1]];

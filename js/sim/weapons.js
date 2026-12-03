@@ -191,7 +191,7 @@
       if (this.vel.lenSq() > 1) this.q = Quat.lookRotation(this.vel.clone().normalize(), new Vec3(0, 1, 0));
 
       // ---- 近炸引信 ----
-      if (this.target && this.target.isGround && this.t > 0.6) {
+      if (this.target && (this.target.isGround || this.target.hitCaps) && this.t > 0.6) {
         // 地面 / 水面目標：撞擊引信（接觸車體或船體即引爆）
         const T = this.target;
         const dHit = Math.min(T.distTo(this.pos), T.distTo(prev), T.distTo(prev.clone().add(this.pos).scale(0.5)));

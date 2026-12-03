@@ -108,6 +108,7 @@
     for (const [k, f] of Object.entries(FL.models2.MESHES)) R.addMesh(k, f());
     for (const [k, f] of Object.entries(FL.models3.MESHES)) R.addMesh(k, f());
     for (const [k, f] of Object.entries(FL.models4.MESHES)) R.addMesh(k, f());
+    for (const [k, f] of Object.entries(FL.models5.MESHES)) R.addMesh(k, f());
     const md = { 'AIM-9X': [0.88, 0.88, 0.86], 'AIM-120C': [0.9, 0.9, 0.88], 'R-73': [0.78, 0.8, 0.74], 'R-77': [0.76, 0.78, 0.74],
       'R-60': [0.8, 0.8, 0.76], 'AGM-65': [0.62, 0.64, 0.58], 'SA-8': [0.86, 0.86, 0.82], 'SA-N-7': [0.88, 0.88, 0.86] };
     for (const k in FL.MISSILES) {
@@ -272,6 +273,7 @@
     if (S.ufo) rows.push(['彩蛋', '擊落 UFO ✓']);
     if (w.birds && w.birds.kills) rows.push(['擊落鳥類', String(w.birds.kills)]);
     if (S.eagle) rows.push(['隱藏 Boss', '擊敗巨鷹王' + (S.eagle > 1 ? ' ×' + S.eagle : '') + ' ✓']);
+    if (S.dragon) rows.push(['真・最終 Boss', '擊敗尼格霍格 ✓']);
     $('#d-stats').innerHTML = rows.map(r => '<tr><td>' + r[0] + '</td><td>' + String(r[1]).replace(/[<>&]/g, '') + '</td></tr>').join('');
     $('#d-cont').style.display = win && w.player.alive && !game.mission.tutorial ? '' : 'none';
     const nx = nextMissionOf(game.mission);
@@ -616,6 +618,7 @@
       if (w.chutes) for (const c of w.chutes) if (c.phase === 'seat') parts.push({ p: c.pos, size: 0.8, col: [0.2, 0.2, 0.2, 1], add: false });
       for (const u of w.ground) if (u.glow && !u.gone) u.glow(parts);
       for (const a of w.aircraft) if (a.glow && !a.crashed) a.glow(parts);
+      for (const sh of w.bossShots) if (sh.kind === 'fire') { parts.push({ p: sh.pos, size: 22, col: [0.7, 0.25, 1, 0.55], add: true }); parts.push({ p: sh.pos, size: 10, col: [1, 0.85, 0.55, 0.95], add: true }); }
       for (const sh of w.bossShots) if (sh.kind === 'water') { parts.push({ p: sh.pos, size: 9, col: [0.45, 0.85, 1, 0.7], add: true }); parts.push({ p: sh.pos, size: 4, col: [0.95, 1, 1, 0.95], add: true }); }
       if (w.supply) for (const d of w.supply.drops) if (Math.floor(game.time * 2.5) % 2) parts.push({ p: d.pos.clone().add(new Vec3(0, 1.4, 0)), size: 2.6, col: [0.6, 1, 0.65, 1], add: true });
     }

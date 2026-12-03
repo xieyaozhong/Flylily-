@@ -168,6 +168,15 @@
           if (n) n.f.frequency.exponentialRampToValueAtTime(1400, n.t0 + 1.2);
           break;
         }
+        case 'firebreath': {
+          // 冥火吐息：低沉的轟鳴 + 嘶嘶噪音
+          const a2 = 1 / (1 + dist / 2500);
+          const n = this._burst(3.4, 900, 0.55 * a2, 'noise', delay, 1);
+          if (n) { n.f.frequency.setValueAtTime(400, n.t0); n.f.frequency.exponentialRampToValueAtTime(1500, n.t0 + 0.6); n.f.frequency.exponentialRampToValueAtTime(300, n.t0 + 3.3); }
+          const o = this._burst(3.2, 55, 0.35 * a2, 'sawtooth', delay);
+          if (o) o.src.frequency.exponentialRampToValueAtTime(38, o.t0 + 3.1);
+          break;
+        }
         case 'wingbeat': { const a2 = 1 / (1 + dist / 800); const b = this._burst(0.55, 220, 0.6 * a2, 'noise', delay, 2); if (b) b.f.frequency.exponentialRampToValueAtTime(70, b.t0 + 0.5); break; }
         case 'thud': { const a2 = 1 / (1 + dist / 2000); this._burst(0.7, 95, 0.95 * a2, 'noise', delay, 3); break; }
         case 'pickup': this._beep(880, 0.09, 0.06, 0, 'sine'); this._beep(1320, 0.09, 0.06, 0.09, 'sine'); this._beep(1760, 0.16, 0.06, 0.18, 'sine'); break;
