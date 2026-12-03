@@ -115,6 +115,34 @@
       this.spawn({ p: pos.clone(), v: new Vec3(rand(-0.5, 0.5), rand(0.3, 1.2), rand(-0.5, 0.5)), life: rand(1.5, 2.5), s0: 0.6, s1: 2.6,
         c0: [0.55, 0.5, 0.42, 0.32], c1: [0.6, 0.56, 0.5, 0], drag: 1.2 });
     }
+    // 空投補給箱的綠色信號煙與閃光
+    supplySmoke(pos, landed) {
+      this.spawn({ p: pos.clone(), v: new Vec3(rand(-0.5, 0.5), landed ? rand(2, 4) : rand(-1, 1), rand(-0.5, 0.5)), life: rand(3.5, 5.5), s0: 1.0, s1: landed ? 12 : 6,
+        c0: [0.4, 0.95, 0.5, 0.42], c1: [0.65, 0.92, 0.7, 0], drag: 0.8, fadeIn: 0.2 });
+      if (Math.random() < 0.35) this.spawn({ p: pos.clone().add(new Vec3(0, 1.5, 0)), life: 0.08, s0: 3, s1: 3, c0: [0.7, 1, 0.75, 1], add: true });
+    }
+    // 鳥擊羽毛
+    feathers(pos, vel, kind) {
+      const c = kind === 'eagle' ? [0.45, 0.33, 0.2, 1] : kind === 'goose' ? [0.6, 0.55, 0.48, 1] : [0.95, 0.95, 0.95, 1];
+      for (let i = 0; i < 26; i++) {
+        this.spawn({ p: pos.clone(), v: vel.clone().scale(rand(0.02, 0.15)).add(new Vec3(rand(-6, 6), rand(-3, 6), rand(-6, 6))), life: rand(1.5, 3.5),
+          s0: rand(0.12, 0.3), s1: 0.1, c0: c, c1: [c[0], c[1], c[2], 0], drag: 2.5, g: 0.6 });
+      }
+    }
+    // 巨石飛行揚塵、水彈水花尾跡
+    rockTrail(pos) {
+      this.spawn({ p: pos.clone().add(new Vec3(rand(-2, 2), rand(-2, 2), rand(-2, 2))), life: rand(1.2, 2), s0: 3, s1: 9, c0: [0.45, 0.4, 0.35, 0.5], c1: [0.55, 0.5, 0.45, 0], drag: 1 });
+      if (Math.random() < 0.3) this.spawn({ p: pos.clone(), life: 0.4, s0: 1.5, s1: 0.5, c0: [1, 0.5, 0.15, 0.9], add: true });
+    }
+    waterTrail(pos, vel) {
+      this.spawn({ p: pos.clone(), life: 0.25, s0: 7, s1: 5, c0: [0.5, 0.85, 1.0, 0.8], add: true });
+      this.spawn({ p: pos.clone().add(new Vec3(rand(-1.5, 1.5), rand(-1.5, 1.5), rand(-1.5, 1.5))), v: vel.clone().scale(0.05), life: rand(0.8, 1.4), s0: 2, s1: 6,
+        c0: [0.85, 0.94, 1, 0.55], c1: [0.9, 0.95, 1, 0], drag: 1, g: 2 });
+    }
+    // 熔岩火星
+    ember(pos) {
+      this.spawn({ p: pos.clone(), v: new Vec3(rand(-3, 3), rand(3, 9), rand(-3, 3)), life: rand(1, 2.2), s0: rand(0.5, 1.2), s1: 0.1, c0: [1, 0.6, 0.15, 1], c1: [1, 0.25, 0.05, 0], add: true, flicker: true, drag: 0.5 });
+    }
     // 船隻航跡白浪
     wake(pos, k = 1) {
       this.spawn({ p: pos.clone(), v: new Vec3(rand(-0.6, 0.6), 0, rand(-0.6, 0.6)), life: rand(7, 11) * k, s0: 2.5 * k, s1: 14 * k,

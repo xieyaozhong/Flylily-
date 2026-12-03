@@ -63,6 +63,7 @@
       const P = this.ac, T = this.target, w = this.world;
       this.t += dt;
       if (!P.alive) return this.end('');
+      if (T && T.hidden) return this.end('目標潛入水中，自動追擊結束');
       if (!T || !T.alive || T.crashed) return this.end(T && T.isGround ? '目標已摧毀，自動追擊結束' : '目標已消失，自動追擊結束');
       const ap = this.ap;
       P.ctl.speedbrake = false;
@@ -165,6 +166,9 @@
         if (wd && av.ag.target === T && av.ag.state === 'lock' && R < wd.range * 0.85) this.once('rng', av.weapon + ' 已鎖定且在射程內 — 發射！', 'ok', 3);
         else if (!wd && R < 1500) this.once('gunrng', '進入機砲掃射距離 — 開火！', 'ok', 3);
       }
+      // 太低時不再往下壓（避免與地形迴避互相拉扯）
+      const floorY = clamp((260 - P.data.agl) / 700, -0.42, 0.3);
+      if (aim.y < floorY) { aim.y = floorY; aim.normalize(); }
       ap.flyDir(aim, 0.6, 0.3);
       // 太近或太低：拉起脫離（用機砲掃射時可以更靠近）
       const minR = wd ? 1300 : 620, minAgl = wd ? 220 : 110;

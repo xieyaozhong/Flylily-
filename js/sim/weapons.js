@@ -112,7 +112,8 @@
       // ---- 尋標 / 導引資料 ----
       let tp = null, tv = null;
       const tgt = this.target;
-      if (tgt && tgt.alive !== false && !tgt.crashed) {
+      if (tgt && tgt.hidden) { this.mode = 'lost'; this.target = null; }
+      if (tgt && tgt.alive !== false && !tgt.crashed && !tgt.hidden) {
         if (d.seeker === 'EO') {
           // 光電尋標：只要目標在尋標視野內就持續追蹤（地面目標不會投放熱焰彈）
           if (this.canSee(tgt, d.range * 1.5)) { this.mode = 'track'; this.known = { pos: tgt.pos.clone(), vel: tgt.vel.clone() }; }
