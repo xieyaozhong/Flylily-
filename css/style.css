@@ -94,6 +94,9 @@ h3.sec { font: 700 15px var(--zh); color: var(--dim); margin: 0 0 10px; }
 #b-rules th { text-align: left; white-space: nowrap; vertical-align: top; padding: 5px 10px 5px 0; color: #fff; font-weight: 700; }
 #b-rules td { padding: 5px 0; color: var(--dim); line-height: 1.45; }
 #b-rules tr + tr th, #b-rules tr + tr td { border-top: 1px solid var(--line); }
+#b-rules .save-note { margin: 10px 0 0; padding: 10px 12px; border: 1px solid rgba(255, 206, 84, 0.55); border-radius: 10px; background: rgba(255, 206, 84, 0.1); font-size: 13px; line-height: 1.55; color: var(--dim); }
+#b-rules .save-note b { display: block; color: var(--yellow); margin-bottom: 2px; }
+#b-rules .save-note a { color: var(--yellow); white-space: nowrap; }
 #b-rules .lvrule { font-size: 12px; color: var(--dim); margin: 8px 0 2px; line-height: 1.5; }
 @media (max-width: 700px) { #b-rules th { white-space: normal; width: 34%; } }
 .specs { display: grid; gap: 6px; margin: 16px 0 20px; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }

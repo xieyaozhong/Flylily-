@@ -115,6 +115,11 @@
     }
     game.input.attachLook($('#gl'));
     applySettings();
+    // 測試存檔：?save=boss（或 #boss）
+    try {
+      const q = new URLSearchParams(location.search).get('save') || location.hash.replace('#', '');
+      FL.testSave = q && FL.theater && FL.theater.SAVES[q] ? q : null;
+    } catch (e) { FL.testSave = null; }
     buildMenu();
     setupEasterEgg();
     setupTouch();
@@ -252,7 +257,7 @@
     const mm = Math.floor(S.flight / 60), ss = Math.floor(S.flight % 60);
     const rows = [
       ['任務', game.mission.title],
-      ...(w.theater ? [['分數', w.theater.score.toLocaleString()], ['戰況等級', w.theater.level + ' / 6'], ['基地耐久', w.theater.base + '%'], ['剩餘備用機', String(w.theater.lives)]] : []),
+      ...(w.theater ? [['分數', w.theater.score.toLocaleString()], ['戰況等級', w.theater.level + ' / 6'], ['基地耐久', w.theater.base + '%'], ['剩餘備用機', String(w.theater.lives)], ...(w.theater.save ? [['開局', FL.theater.SAVES[w.theater.save].title]] : [])] : []),
       ['飛行時間', mm + ':' + String(ss).padStart(2, '0')],
       ['擊落', String(S.kills - (S.groundKills || 0))],
       ['飛彈 發射 / 命中', S.missiles + ' / ' + S.missileHits],
@@ -986,7 +991,7 @@
   }
   function buildMenu() {
     const box = $('#missions');
-    selMission = store.get('flylily-tut-done') ? FL.MISSIONS.find(m => !m.tutorial) : FL.MISSIONS[0];
+    selMission = store.get('flylily-tut-done') || FL.testSave ? FL.MISSIONS.find(m => !m.tutorial) : FL.MISSIONS[0];
     buildMissionList();
     box.addEventListener('click', e => {
       const b = e.target.closest('.mission'); if (!b) return;
@@ -1047,8 +1052,10 @@
     const rb = $('#b-rules');
     if (rb) {
       const esc = (t) => String(t).replace(/[<>&]/g, '');
-      rb.innerHTML = m.rules ? '<details><summary>敵人出發條件（' + m.rules.length + ' 種）</summary><table>' +
-        m.rules.map(r => '<tr><th>' + esc(r[0]) + '</th><td>' + esc(r[1]) + '</td></tr>').join('') + '</table><p class="lvrule">' + esc(m.levelRule || '') + '</p></details>' : '';
+      const sv = m.id === 'theater' && FL.testSave && FL.theater.SAVES[FL.testSave];
+      rb.innerHTML = (sv ? '<div class="save-note"><b>已載入' + esc(sv.title) + '</b>' + esc(sv.note) + ' <a href="./">改回正常開局</a></div>' : '') +
+        (m.rules ? '<details><summary>敵人出發條件（' + m.rules.length + ' 種）</summary><table>' +
+        m.rules.map(r => '<tr><th>' + esc(r[0]) + '</th><td>' + esc(r[1]) + '</td></tr>').join('') + '</table><p class="lvrule">' + esc(m.levelRule || '') + '</p></details>' : '');
     }
   }
   function hideAll() { $$('.screen').forEach(s => s.classList.remove('show')); }
