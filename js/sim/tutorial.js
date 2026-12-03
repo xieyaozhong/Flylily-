@@ -257,14 +257,81 @@
       progress(w) { return this.tm.alive ? '飛彈距離 ' + (this.tm.pos.dist(w.player.pos) / 1000).toFixed(1) + ' km' : ''; }
     },
     {
+      title: '呼叫空投補給', key: 'KeyN', point: 'supplyBtn',
+      enter(w) {
+        w.tutorialSupply = true;
+        const P = w.player;
+        if (!P.loadout.some(s => s.fired) && P.loadout[0]) P.loadout[0].fired = true;
+        w.supply.cooldown = 0; w.supply.drops.length = 0;
+      },
+      text: {
+        k: '剛剛用掉了飛彈。按 <kbd>N</kbd> 呼叫<b>空投補給</b>：補給箱會出現在<b>正前方約 3 km、同樣的高度</b>，掛著降落傘、冒綠色煙。',
+        t: '剛剛用掉了飛彈。點畫面下方綠色的「<b>呼叫補給</b>」：補給箱會出現在<b>正前方約 3 km、同樣的高度</b>，掛著降落傘、冒綠色煙。',
+        g: '剛剛用掉了飛彈。呼叫<b>空投補給</b>（鍵盤 N）：補給箱會出現在正前方約 3 km。'
+      },
+      check(w) { return w.supply.drops.length > 0; }
+    },
+    {
+      title: '接補給箱', point: 'crate',
+      enter(w) { this.p0 = w.supply.picks || 0; },
+      text: '<b>保持航向直直飛</b>，從補給箱旁邊 <b>120 m</b> 內飛過就會拿到（綠色標記就是它）。飛彈、機砲、熱焰彈會補滿，油料與機體也會補一些。',
+      check(w) {
+        if ((w.supply.picks || 0) > this.p0) return true;
+        if (!w.supply.drops.length) return 'retry';
+        return false;
+      },
+      retryTo: 16,
+      retryMsg: '沒接到——再呼叫一次，這次保持航向直直飛過去',
+      progress(w) { const d = w.supply.drops[0]; return d ? '補給箱距離 ' + (d.pos.dist(w.player.pos) / 1000).toFixed(2) + ' km' : ''; }
+    },
+    {
+      title: '自動降落', key: 'KeyJ', point: 'landBtn',
+      enter(w) {
+        // 教官把你帶回基地南方的進場航線上
+        w.tutorialLand = true;
+        const P = w.player;
+        P.place(new Vec3(-250, 520, -9000), Math.PI, 0, 0, 115);
+        P.ctl.gear = false; P.gearPos = 0; P.ctl.throttle = 0.6; P.hp = 75;
+        if (w.ui && w.ui.syncThrottle) w.ui.syncThrottle(0.6);
+        w.msg('教官把你帶到基地北方 7 km 的海面上：正前方就是跑道', 'info', 4);
+      },
+      text: {
+        k: '機體受了點傷，回基地整備吧。按 <kbd>J</kbd> 開啟<b>自動降落</b>：自動駕駛會放起落架、減速、對準跑道、觸地、煞車停妥。<br>（想自己飛也可以：按 <kbd>G</kbd> 放起落架，跟著畫面下方的「進場」提示飛。）',
+        t: '機體受了點傷，回基地整備吧。點畫面下方藍色的「<b>自動降落</b>」：自動駕駛會放起落架、減速、對準跑道、觸地、煞車停妥。<br>（想自己飛也可以：點「起落架」後跟著「進場」提示飛。）',
+        g: '機體受了點傷，回基地整備吧。開啟<b>自動降落</b>（鍵盤 J），自動駕駛會帶你降落停妥。'
+      },
+      check(w) { return w.autolandActive || w.player.ctl.gear; }
+    },
+    {
+      title: '降落', respawnTo: 18,
+      text: '自動駕駛正在進場：看上方的狀態列。<b>動駕駛桿就會解除</b>改回手動。觸地後油門在一半以下會<b>自動煞車</b>停下。',
+      check(w) {
+        const P = w.player;
+        return P.onGround && (P.data.gs || 0) < 3 && FL.terrain.onPavement(P.pos.x, P.pos.z);
+      },
+      progress(w) {
+        const P = w.player;
+        if (P.onGround) return '滑行減速中…';
+        const d = Math.hypot(P.pos.x - 0, P.pos.z + 1200);
+        return '距離跑道 ' + (d / 1000).toFixed(1) + ' km · 高度 ' + Math.round(P.data.agl || 0) + ' m';
+      }
+    },
+    {
+      title: '地勤整備', point: 'status',
+      enter(w) { this.g0 = w.supply.groundDone || 0; },
+      text: '停在跑道（或滑行道、停機坪、友軍航艦甲板）上，油門在一半以下，<b>地勤約 5 秒</b>就會補滿飛彈、機砲、油料並修好機體——看畫面下方的整備進度條。',
+      check(w) { return (w.supply.groundDone || 0) > this.g0; },
+      progress(w) { return w.supply.groundT > 0 ? '整備中 ' + Math.round(w.supply.groundT / 5 * 100) + '%' : (w.player.ctl.throttle > 0.6 ? '把油門收到一半以下' : ''); }
+    },
+    {
       title: '教學完成', manual: true, last: true,
-      text: '恭喜！你學會了飛行、鎖定、飛彈、機砲和反制。<br>接下來進入<b>戰區作戰</b>：所有敵人都在同一個戰區，會依戰況陸續出動。'
+      text: '恭喜！你學會了飛行、鎖定、飛彈、機砲、反制，還有<b>空投補給</b>與<b>降落整備</b>。<br>戰鬥中彈藥不夠就呼叫補給；受傷或想全部補滿就用「自動降落」回基地或友軍航艦。<br>接下來進入<b>戰區作戰</b>：所有敵人都在同一個戰區，會依戰況陸續出動。'
     }
   ];
 
   const TUTORIAL = {
     id: 'tutorial', title: '新手教學', tag: '一步步學會飛行與空戰',
-    desc: '跟著提示操作：認識 HUD、滾轉、爬升、轉彎、後燃器，再用雷達鎖定靶機、發射飛彈、用機砲射擊，最後學會用熱焰彈甩開飛彈。教學中不會被擊落，墜機也會自動重來。',
+    desc: '跟著提示操作：認識 HUD、滾轉、爬升、轉彎、後燃器，再用雷達鎖定靶機、發射飛彈、用機砲射擊、用熱焰彈甩開飛彈，最後學會呼叫空投補給、自動降落與地勤整備。教學中不會被擊落，墜機也會自動重來。',
     tutorial: true,
     setup(world) {
       const P = new FL.Aircraft('F16', { side: 'blue', callsign: 'VIPER 1', player: true });
@@ -275,6 +342,7 @@
       world.setPlayer(P);
       world.gEffects = false;
       world.settings.maws = true;
+      world.tutorialSupply = false; world.tutorialLand = false;
       this.steps = STEPS.filter(s => !s.touchOnly || (world.ui && world.ui.touch));
       this.i = -1;
       this.next(world);
@@ -304,6 +372,8 @@
       P.place(new Vec3(P.pos.x, Math.max(4000, FL.terrain.surface(P.pos.x, P.pos.z) + 3000), P.pos.z), hdg, 0, 0, 220);
       P.ctl.gear = false; P.gearPos = 0;
       world.msg('別擔心——教學中墜機會自動重來', 'warn', 4);
+      const cur = this.steps[this.i];
+      if (cur && cur.respawnTo !== undefined) { this.goto(world, cur.respawnTo); return; }
       this.i--; this.next(world);
     },
     update(world, dt) {
@@ -326,6 +396,15 @@
         if (s === STEPS[13]) world.avionics.select('GUN');
         if (s === STEPS[14]) { removeDrone(world, this.drone2); this.goto(world, 15); return; }
         if (s === STEPS[15] && this.tm) this.tm.alive = false;
+        if (s === STEPS[16]) { this.goto(world, 18); return; }
+        if (s === STEPS[17]) { world.supply.drops.length = 0; FL.supply.rearm(world.player, 'drop'); }
+        if (s === STEPS[19]) {
+          const P = world.player, A = FL.terrain.AIRPORT;
+          P.place(new Vec3(0, A.elev + P.t.gearH, 600), 0, 0, 0, 0, true);
+          P.ctl.gear = true; P.gearPos = 1; P.onGround = true; P.ctl.throttle = 0; P.ctl.brake = true;
+          if (world.ui && world.ui.syncThrottle) world.ui.syncThrottle(0);
+        }
+        if (s === STEPS[20]) FL.supply.rearm(world.player, 'ground');
         this.next(world);
         return;
       }

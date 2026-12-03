@@ -18,7 +18,7 @@
     camRel: null, flybyPos: null, orbitDist: 40,
     touchUI: false, settings: {}, mission: null, world: null, demo: null,
     overT: null, lastCM: 0, allowPortrait: false, touchLook: null, frameEma: 1 / 60, dynT: 0, tutI: -1, msgTop: 0, tutBottom: 0,
-    pursuit: null, scope: false, scopeView: null, scopeDir: null, scopeFov: null, lastDt: 1 / 60
+    pursuit: null, autoland: null, scope: false, scopeView: null, scopeDir: null, scopeFov: null, lastDt: 1 / 60
   };
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
@@ -207,7 +207,7 @@
     }
     const w = new FL.World({ difficulty: game.settings.difficulty, gEffects: game.settings.gEffects, maws: game.settings.maws });
     w.fx.setMax(game.renderer.q.particles);
-    w.ui = { touch: game.touchUI, pad: game.input.lastDevice === 'gp' };
+    w.ui = { touch: game.touchUI, pad: game.input.lastDevice === 'gp', syncThrottle: (v) => game.input.syncThrottle(v) };
     const M = Object.create(def);
     w.mission = M;
     M.setup(w);
@@ -215,7 +215,7 @@
     game.mission = def;
     game.input.syncThrottle(w.player.ctl.throttle);
     game.view = 'cockpit'; game.padlock = false; game.zoom = false;
-    game.pursuit = null; game.scope = false; game.scopeView = null; game.scopeDir = null;
+    game.pursuit = null; game.autoland = null; game.scope = false; game.scopeView = null; game.scopeDir = null;
     game.input.look.yaw = 0; game.input.look.pitch = 0;
     game.camRel = null; game.flybyPos = null;
     game.overT = null;
@@ -235,7 +235,7 @@
   }
 
   function endMission() {
-    game.pursuit = null; game.scopeView = null;
+    game.pursuit = null; game.autoland = null; game.scopeView = null;
     game.state = 'menu';
     game.world = null;
     document.body.classList.remove('playing');
@@ -306,6 +306,7 @@
     if (c.zoom) game.zoom = !game.zoom;
     if (c.scope) { game.scope = !game.scope; w.msg(game.scope ? '瞄準鏡：開啟（點擊子畫面鎖定 / 切換目標）' : '瞄準鏡：關閉', 'dim', 2); w.sound('click'); }
     if (c.pursuit) togglePursuit(w);
+    if (c.autoland) toggleAutoland(w);
     if (c.supply && w.supply) w.supply.call();
     if (c.next && w.tutorial) w.tutorialNext = true;
     if (I.wheel) {
@@ -313,7 +314,7 @@
       else game.zoom = I.wheel < 0;
       I.wheel = 0;
     }
-    if (!P.alive) { P.trigger = false; if (game.pursuit) endPursuit(''); return; }
+    if (!P.alive) { P.trigger = false; if (game.pursuit) endPursuit(''); game.autoland = null; return; }
     P.ctl.pitch = inp.pitch; P.ctl.roll = inp.roll; P.ctl.yaw = inp.yaw;
     // 輔助操控：放開滾轉輸入時，從任何坡度（含倒飛）以最短方向自動改平
     if (game.settings.assist && !P.onGround && Math.abs(inp.roll) < 0.06) {
@@ -324,6 +325,13 @@
     if (game.pursuit) {
       if (Math.abs(inp.pitch) > 0.5 || Math.abs(inp.roll) > 0.5) endPursuit('手動操控：解除自動追擊');
       else if (!game.pursuit.update(dt)) { const r = game.pursuit.endReason; game.pursuit = null; P.boost = 1; if (r) w.msg(r, 'dim', 3); }
+    }
+    // 自動降落：接手駕駛桿與油門；駕駛桿動超過一半即解除
+    w.autolandActive = !!game.autoland;
+    if (game.autoland) {
+      if (Math.abs(inp.pitch) > 0.5 || Math.abs(inp.roll) > 0.5) endAutoland('手動操控：解除自動降落');
+      else if (!game.autoland.update(dt)) { const r = game.autoland.endReason; game.autoland = null; if (r) w.msg(r, 'ok', 4); }
+      game.input.syncThrottle(P.ctl.throttle);
     }
     if (c.gear) {
       if (P.onGround) w.msg('地面上無法收起落架', 'warn', 2);
@@ -350,6 +358,7 @@
     if (game.pursuit) { endPursuit('解除自動追擊'); return; }
     if (!P.alive) return;
     if (P.onGround) { w.msg('地面上無法使用自動追擊', 'warn', 2); return; }
+    if (game.autoland) endAutoland('');
     const t = FL.Pursuit.pick(w, P);
     if (!t) { w.msg('前方沒有可追擊的目標（先用 T 鎖定或把機頭轉向敵機）', 'dim', 3); w.sound('click'); return; }
     if (t.isGround ? av.ag.target !== t : av.radar.target !== t) av.designate(t);
@@ -357,6 +366,26 @@
     w.msg('噴氣鎖定飛行：自動追擊 ' + (t.isGround ? t.t.name : t.callsign) + '（動駕駛桿即解除）', 'ok', 3.5);
     vib(25);
   }
+  /* ---------- 自動降落 ---------- */
+  function toggleAutoland(w) {
+    const P = w.player;
+    if (game.autoland) { endAutoland('解除自動降落'); return; }
+    if (!P.alive) return;
+    if (P.onGround) { w.msg('已經在地面上了', 'dim', 2); return; }
+    if (game.pursuit) endPursuit('');
+    const al = new FL.AutoLand(w, P);
+    if (!al.spot) { w.msg('附近沒有可降落的地點', 'warn', 2.5); return; }
+    game.autoland = al;
+    vib(25);
+  }
+  function endAutoland(msg) {
+    const w = game.world;
+    if (!game.autoland) return;
+    game.autoland = null;
+    if (w && w.player) { w.player.ctl.speedbrake = false; game.input.syncThrottle(w.player.ctl.throttle); }
+    if (msg && w) { w.msg(msg, 'dim', 2.5); w.sound('unlock'); }
+  }
+
   function endPursuit(msg) {
     const w = game.world;
     if (!game.pursuit) return;
@@ -818,7 +847,7 @@
     render();
     // 備用機升空（換了一架玩家飛機）：回座艙視角、結束自動追擊
     if (w && w.player && game.lastPlayer !== w.player) {
-      if (game.lastPlayer && game.state === 'playing') { game.view = 'cockpit'; game.padlock = false; endPursuit(''); game.scopeAuto = null; if (game.input.syncThrottle) game.input.syncThrottle(w.player.ctl.throttle); }
+      if (game.lastPlayer && game.state === 'playing') { game.view = 'cockpit'; game.padlock = false; endPursuit(''); game.autoland = null; game.scopeAuto = null; if (game.input.syncThrottle) game.input.syncThrottle(w.player.ctl.throttle); }
       game.lastPlayer = w.player;
     }
     // 觸控版：瞄準鏡在左上，訊息往下排
@@ -829,7 +858,7 @@
     if ((game.state === 'playing' || game.state === 'debrief') && w) {
       game.hud.draw({ world: w, renderer: game.renderer, cam: game.cam, view: game.view, time: game.time, hudOn: game.hudOn, lookingAway: game.lookingAway, touchUI: game.touchUI,
         tutPoint: w.tutorial && game.state === 'playing' ? w.tutorial.point : null, msgTop: game.msgTop, safe: game.safe,
-        scopeView: game.scopeView, pursuit: game.pursuit });
+        scopeView: game.scopeView, pursuit: game.pursuit, autoland: game.autoland });
       audioFrame(w);
       // 雲中白化
       const cd = FL.weather.inCloud(game.cam.pos, w.time);
@@ -863,9 +892,18 @@
     if (togBtns.k) togBtns.k.classList.toggle('on', !!game.pursuit);
     if (togBtns.x) togBtns.x.classList.toggle('on', !!game.scope);
     if (!togBtns.s) togBtns.s = $('#t-supply');
+    if (!togBtns.l) togBtns.l = $('#t-land');
     const w = game.world, P = w && w.player;
-    const show = !!(game.state === 'playing' && !game.paused && w && w.supply && P && w.supply.canCall && w.supply.needs(P));
+    const playing = !!(game.state === 'playing' && !game.paused && w && P);
+    const show = playing && !!(w.supply && w.supply.canCall && (w.supply.needs(P) || w.tutorialSupply));
     if (togBtns.s.classList.contains('show') !== show) togBtns.s.classList.toggle('show', show);
+    // 自動降落：需要補給、放下起落架、教學降落步驟時出現；進行中可再按解除
+    const showL = playing && P.alive && (!!game.autoland || (!P.onGround && (w.tutorialLand || P.ctl.gear || (w.supply && w.supply.needs(P)))));
+    if (togBtns.l.classList.contains('show') !== showL) togBtns.l.classList.toggle('show', showL);
+    togBtns.l.classList.toggle('on', !!game.autoland);
+    const lt = game.autoland ? '✋ 解除自動降落' : '🛬 自動降落';
+    if (togBtns.l.textContent !== lt) togBtns.l.textContent = lt;
+    togBtns.l.classList.toggle('stack', show && showL);
   }
 
   function audioFrame(w) {
