@@ -20,7 +20,7 @@
   const km = (a, b) => (Math.hypot(a.x - b.x, a.z - b.z) / 1000).toFixed(0);
 
   const SCORE = { SU27: 100, MIG29: 100, MIG21: 80, MI24: 60, UAV: 40, TU95: 250, TANK: 60, TRUCK: 30, SAM: 120, AAA: 90, FRIGATE: 300, PATROL: 120, CARGO: 50,
-    UFO: 300, MONSTER: 1500, GIANT: 2500 };
+    UFO: 300, MONSTER: 1500, GIANT: 2500, EAGLE: 800 };
   // 戰況等級：時間（秒）或分數，先達到者升級
   const LEVELS = [null, { t: 0, s: 0 }, { t: 150, s: 300 }, { t: 360, s: 900 }, { t: 600, s: 1800 }, { t: 840, s: 2800 }, { t: 1200, s: 4200 }];
   const LV_NAME = ['', '偵察', '巡邏', '交戰', '空襲', '海怪', '決戰'];
@@ -35,7 +35,8 @@
     ['敵方艦隊（護衛艦 + 2 巡邏艇）', '戰況 3 起駛入海灣；全數擊沉 6 分鐘後重新集結'],
     ['Tu-95 轟炸機 × 2（MiG-21 護航）', '戰況 4 起，每 6 分鐘一波從北方 80 km 來襲；飛抵基地 8 km 內投彈，基地耐久 −30%'],
     ['深海巨怪（Boss）', '戰況 5；出現在海灣追擊兩艘我方貨輪，每艘被拖入海底基地耐久 −15%'],
-    ['熔岩巨人（最終 Boss）', '戰況 6，或擊敗深海巨怪後；從東南山區走向基地，走到就基地全毀。擊倒它即戰區勝利']
+    ['熔岩巨人（最終 Boss）', '戰況 6，或擊敗深海巨怪後；從東南山區走向基地，走到就基地全毀。擊倒它即戰區勝利'],
+    ['巨鷹王（隱藏 Boss）', '任何時候累計擊落 20 隻鳥（機砲、飛彈爆炸、鳥擊都算）就會現身；擊敗後再擊落 30 隻鳥會再出現']
   ];
   const LEVEL_RULE = '戰況等級依時間或分數升級（先到者）：2 級 2.5 分鐘 / 300 分、3 級 6 分鐘 / 900 分、4 級 10 分鐘 / 1,800 分、5 級 14 分鐘 / 2,800 分、6 級 20 分鐘 / 4,200 分（新手難度時間 ×1.35、王牌 ×0.75）。';
 
@@ -75,7 +76,7 @@
     },
 
     addScore(v) {
-      const key = v.isUFO ? 'UFO' : v.isBoss ? (v instanceof BS.Giant ? 'GIANT' : 'MONSTER') : v.typeKey;
+      const key = v.isUFO ? 'UFO' : v.isEagle ? 'EAGLE' : v.isBoss ? (v instanceof BS.Giant ? 'GIANT' : 'MONSTER') : v.typeKey;
       let pts = SCORE[key] || 0;
       if (v.side === 'blue') pts = -100;
       if (v.isSanta) pts = 0;
@@ -122,7 +123,7 @@
     spawnWave() {
       const w = this.w, P = w.player;
       this.waves++;
-      const bossUp = (this.monster && this.monster.alive) || (this.giant && this.giant.alive);
+      const bossUp = (this.monster && this.monster.alive) || (this.giant && this.giant.alive) || (FL.eagle && FL.eagle.active(w));
       let n = [0, 1, 1, 2, 2, 3, 4][this.level];
       if (bossUp) n = Math.min(n, 2);
       const a0 = rand(-1.6, 1.0), dist = rand(19000, 27000);

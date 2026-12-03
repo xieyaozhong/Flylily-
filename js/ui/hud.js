@@ -600,7 +600,7 @@
 
     // Boss 血條
     bossBar() {
-      const B = this.world.ground.find(u => u.isBoss && !u.gone);
+      const B = this.world.ground.find(u => u.isBoss && !u.gone) || this.world.aircraft.find(a => a.isBoss && !a.crashed);
       if (!B) return;
       const g = this.g, s = this.s;
       const w = Math.min(this.W * 0.42, 420 * s), h = 9 * s;
@@ -611,7 +611,7 @@
       g.font = `700 ${Math.round(13 * s)}px "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif`;
       g.textAlign = 'left'; g.textBaseline = 'bottom';
       g.fillStyle = '#ffd7c2';
-      const st = !B.alive ? '已擊敗' : B.hidden ? '潛水中（無法鎖定）' : B.state === 'diving' ? '即將潛水' : B.state === 'rising' ? '浮出中' : B.hpFrac < 0.45 ? '狂暴' : '';
+      const st = B.stateLabel !== undefined ? B.stateLabel : !B.alive ? '已擊敗' : B.hidden ? '潛水中（無法鎖定）' : B.state === 'diving' ? '即將潛水' : B.state === 'rising' ? '浮出中' : B.hpFrac < 0.45 ? '狂暴' : '';
       g.fillText(B.t.name + (st ? '  ·  ' + st : ''), x, y - 2 * s);
       g.textAlign = 'right';
       g.fillText(Math.ceil(B.hpFrac * 100) + '%', x + w, y - 2 * s);

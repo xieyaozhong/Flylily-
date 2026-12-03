@@ -12,8 +12,12 @@
   const KINDS = {
     gull: { name: '海鷗', speed: 10.5, vmax: 15, flapHz: 4.2, glide: [1.5, 4], flapDur: [0.8, 2], span: 1.3, dmg: 7, flock: [6, 13] },
     eagle: { name: '老鷹', speed: 12.5, vmax: 18, flapHz: 2.2, glide: [6, 14], flapDur: [0.6, 1.4], span: 1.95, dmg: 13, flock: [1, 3] },
-    goose: { name: '野雁', speed: 18, vmax: 22, flapHz: 3.1, glide: [0, 0], flapDur: [99, 99], span: 1.6, dmg: 10, flock: [7, 15] }
+    goose: { name: '野雁', speed: 18, vmax: 22, flapHz: 3.1, glide: [0, 0], flapDur: [99, 99], span: 1.6, dmg: 10, flock: [7, 15] },
+    // 巨鷹召喚的猛禽：會主動衝向玩家
+    raptor: { name: '猛禽', mesh: 'eagle', scale: 1.25, tint: [0.62, 0.55, 0.55], speed: 34, vmax: 46, flapHz: 3.4, glide: [0, 0], flapDur: [99, 99], span: 1.9, dmg: 9, flock: [5, 8] }
   };
+  const EAGLE_AT = 20;        // 擊落這麼多隻鳥會引來巨鷹王
+  const HIT_R = { gull: 2.0, eagle: 2.4, goose: 2.2, raptor: 2.6 };   // 機砲對鳥的命中半徑（含彈幕散布）
 
   class Birds {
     constructor(world) {
@@ -23,6 +27,7 @@
       const q = world.settings && world.settings.quality;
       this.max = q === 'high' ? 75 : q === 'med' ? 52 : 30;
       this.strikes = 0;
+      this.kills = 0; this.nextEagle = EAGLE_AT; this.falling = []; this.killMsgT = -9; this.killBatch = 0;
     }
     get count() { let n = 0; for (const f of this.flocks) n += f.birds.length; return n; }
     *all() { for (const f of this.flocks) for (const b of f.birds) yield b; }
@@ -31,7 +36,7 @@
       const K = KINDS[kind];
       const n = opts.n || Math.round(rand(K.flock[0], K.flock[1]));
       const f = { kind, K, c: center.clone(), hdg: opts.hdg !== undefined ? opts.hdg : rand(0, Math.PI * 2), alt: center.y, t: 0, birds: [],
-        R: opts.R || rand(70, 160), turn: rand(-0.15, 0.15) };
+        R: opts.R || rand(70, 160), turn: rand(-0.15, 0.15), attack: !!opts.attack, life: opts.life || 0 };
       for (let i = 0; i < n; i++) {
         const b = { kind, f, i, pos: null, vel: new Vec3(), hdg: f.hdg, pitch: 0, bank: 0, phase: rand(0, 1), glideT: rand(0, 3), flapping: Math.random() < 0.5,
           off: new Vec3(rand(-22, 22), rand(-6, 6), rand(-22, 22)), ang: rand(0, Math.PI * 2), fleeT: 0, fleeDir: null, w: rand(0.3, 0.8) };
@@ -95,6 +100,13 @@
           const ahead = FL.terrain.height(f.c.x + Math.sin(f.hdg) * 300, f.c.z - Math.cos(f.hdg) * 300);
           f.hdg += (ahead > 40 ? 0.35 : f.turn) * dt;
           f.c.x += Math.sin(f.hdg) * K.speed * 0.7 * dt; f.c.z -= Math.cos(f.hdg) * K.speed * 0.7 * dt;
+        } else if (f.attack) {
+          // 猛禽群：朝玩家衝過去
+          const tgt = P.alive ? P.pos.clone().addScaled(P.vel, 1.2) : f.c;
+          const to = Vec3.sub(tgt, f.c), dl = to.len();
+          if (dl > 1) f.c.addScaled(to, Math.min(1, K.speed * dt / dl));
+          f.hdg = Math.atan2(to.x, -to.z);
+          if (f.life && f.t > f.life) f.attack = false;
         } else if (f.kind === 'goose') {
           f.c.x += Math.sin(f.hdg) * K.speed * dt; f.c.z -= Math.cos(f.hdg) * K.speed * dt;
           const g = FL.terrain.surface(f.c.x, f.c.z);
@@ -110,7 +122,7 @@
           if (f.kind === 'eagle') b.ang += K.speed / (f.R * (1 + b.i * 0.25)) * dt * (b.i % 2 ? 1 : 1);
           // 驚飛：戰機正朝自己飛來
           const rel = Vec3.sub(b.pos, P.pos), d2 = rel.lenSq();
-          if (b.fleeT <= 0 && d2 < 220 * 220 && P.alive) {
+          if (b.fleeT <= 0 && d2 < 220 * 220 && P.alive && !f.attack) {
             const v = P.vel.len();
             if (v > 5 && rel.dot(P.vel) > 0) {
               const along = rel.dot(P.vel) / v, lat = Math.sqrt(Math.max(0, d2 - along * along));
@@ -122,8 +134,14 @@
               }
             }
           }
-          let vDes;
+          let vDes, aBoost = 1;
           if (b.fleeT > 0) { b.fleeT -= dt; vDes = b.fleeDir.clone().scale(K.vmax * 1.2); }
+          else if (f.attack && P.alive && d2 < 700 * 700) {
+            // 猛禽：瞄準戰機前方的攔截點撲過去
+            const tgo = Math.sqrt(d2) / Math.max(60, P.vel.len());
+            vDes = Vec3.sub(P.pos.clone().addScaled(P.vel, tgo), b.pos).normalize().scale(K.vmax);
+            aBoost = 4; b.flapping = true;
+          }
           else {
             const tgt = this.target(b);
             vDes = Vec3.sub(tgt, b.pos).scale(0.6);
@@ -131,7 +149,7 @@
             else vDes.add(new Vec3(Math.sin(f.hdg), 0, -Math.cos(f.hdg)).scale(K.speed * (f.kind === 'gull' ? 0.7 : 1)));
             const vl = vDes.len(); if (vl > K.vmax) vDes.scale(K.vmax / vl); else if (vl < K.speed * 0.6) vDes.scale(K.speed * 0.6 / Math.max(vl, 0.01));
           }
-          const dv = Vec3.sub(vDes, b.vel), dl = dv.len(), aMax = (b.fleeT > 0 ? 14 : 5) * dt;
+          const dv = Vec3.sub(vDes, b.vel), dl = dv.len(), aMax = (b.fleeT > 0 ? 14 : 5) * aBoost * dt;
           if (dl > aMax) dv.scale(aMax / dl);
           b.vel.add(dv);
           b.pos.addScaled(b.vel, dt);
@@ -148,7 +166,7 @@
             b.flapping = !b.flapping;
             b.glideT = b.flapping ? rand(K.flapDur[0], K.flapDur[1]) : rand(K.glide[0], K.glide[1]);
           }
-          const flap = b.flapping || b.fleeT > 0 || b.vel.y > 1.5 || f.kind === 'goose';
+          const flap = b.flapping || b.fleeT > 0 || b.vel.y > 1.5 || f.kind === 'goose' || f.kind === 'raptor';
           b.phase = (b.phase + (flap ? K.flapHz * (b.fleeT > 0 ? 1.5 : 1) : 0) * dt) % 1;
           b.frame = flap ? Math.floor(b.phase * 4) % 4 : 4;
           // 鳥擊
@@ -158,6 +176,66 @@
           }
         }
       }
+      // 被擊落的鳥往下掉
+      for (let i = this.falling.length - 1; i >= 0; i--) {
+        const d = this.falling[i];
+        d.t += dt;
+        d.vel.y -= 9.8 * dt; d.vel.scale(Math.exp(-0.6 * dt));
+        d.pos.addScaled(d.vel, dt);
+        d.q = d.q.mul(FL.Quat.axisAngle(d.spin, 7 * dt));
+        const g = FL.terrain.surface(d.pos.x, d.pos.z);
+        if (d.pos.y < g + 0.3 || d.t > 30) {
+          if (d.pos.y < g + 0.3 && FL.terrain.height(d.pos.x, d.pos.z) < 0 && w.fx.waterSplash) w.fx.waterSplash(d.pos);
+          this.falling.splice(i, 1);
+        }
+      }
+      // 擊落計數訊息（合併連續擊落）
+      if (this.killBatch && w.time - this.killMsgT > 1.2) {
+        const goal = isFinite(this.nextEagle) && FL.eagle ? '（' + this.kills + ' / ' + this.nextEagle + '）' : '（累計 ' + this.kills + '）';
+        w.msg('擊落 ' + this.killBatch + ' 隻鳥' + goal, 'dim', 2);
+        this.killBatch = 0; this.killMsgT = w.time;
+      }
+    }
+
+    // 子彈線段命中測試：回傳被打中的鳥
+    hitTest(a, b) {
+      const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
+      for (const f of this.flocks) {
+        if (Math.abs(f.c.x - mx) > 260 || Math.abs(f.c.z - mz) > 260) continue;
+        for (const bd of f.birds) {
+          if (Math.abs(bd.pos.y - b.y) > 40) continue;
+          if (FL.weapons.segSphere(a, b, bd.pos, HIT_R[bd.kind] || 1.4)) return bd;
+        }
+      }
+      return null;
+    }
+    // 爆炸範圍內的鳥全部擊落
+    blast(pos, r, byPlayer) {
+      let n = 0;
+      for (const f of this.flocks) {
+        if (Math.abs(f.c.x - pos.x) > r + 200 || Math.abs(f.c.z - pos.z) > r + 200) continue;
+        for (const bd of f.birds.slice()) if (bd.pos.dist(pos) < r) { this.kill(bd, byPlayer, 'blast'); n++; }
+      }
+      return n;
+    }
+    // 擊落一隻鳥：羽毛、往下掉、計數（玩家擊落才算）
+    kill(b, byPlayer, how) {
+      const f = b.f, i = f.birds.indexOf(b);
+      if (i < 0) return;
+      f.birds.splice(i, 1);
+      const w = this.world;
+      w.fx.feathers(b.pos, b.vel, b.kind === 'raptor' ? 'eagle' : b.kind);
+      this.falling.push({ kind: b.kind, pos: b.pos.clone(), vel: b.vel.clone().add(new Vec3(rand(-3, 3), rand(0, 3), rand(-3, 3))),
+        q: FL.Quat.fromEuler(b.hdg, b.pitch, b.bank), spin: new Vec3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(), t: 0 });
+      // 其他鳥受驚
+      for (const o of f.birds) if (!f.attack && o.pos.dist(b.pos) < 60) { o.fleeDir = Vec3.sub(o.pos, b.pos).normalize().add(new Vec3(0, rand(0, 0.6), 0)).normalize(); o.fleeT = rand(2, 3); }
+      if (!byPlayer) return;
+      this.kills++; this.killBatch++;
+      const left = this.nextEagle - this.kills;
+      if (FL.eagle && !FL.eagle.active(w)) {
+        if (left === Math.round(EAGLE_AT * 0.6) || left === 5) { w.msg(left === 5 ? '天空傳來刺耳的鷹嘯……（再 5 隻）' : '鳥群開始騷動，遠方有巨大的影子在盤旋……', 'warn', 4); w.sound('screech', { pos: w.player.pos.clone().add(new Vec3(0, 600, -2000)) }); }
+        if (left <= 0) FL.eagle.spawn(w);
+      }
     }
 
     strike(b, at) {
@@ -165,7 +243,10 @@
       const k = clamp((P.data.V / 200) ** 2, 0.25, 2.5);
       const dmg = Math.round(K.dmg * k);
       this.strikes++;
-      w.fx.feathers(at, P.vel, b.kind);
+      this.kills++; this.killBatch++;
+      w.fx.feathers(at, P.vel, b.kind === 'raptor' ? 'eagle' : b.kind);
+      this.falling.push({ kind: b.kind, pos: at.clone(), vel: P.vel.clone().scale(0.3), q: FL.Quat.fromEuler(b.hdg, 0, 0), spin: new Vec3(1, 0.3, 0.5).normalize(), t: 0 });
+      if (FL.eagle && !FL.eagle.active(w) && this.kills >= this.nextEagle) FL.eagle.spawn(w);
       w.sound('birdstrike');
       if (P.invulnerable) { w.msg('鳥擊！撞上一隻' + K.name, 'warn', 2.5); return; }
       P.damage(dmg, '鳥擊');
@@ -175,4 +256,5 @@
 
   FL.Birds = Birds;
   FL.BIRD_KINDS = KINDS;
+  FL.BIRD_EAGLE_AT = EAGLE_AT;
 })(window.FL);

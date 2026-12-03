@@ -264,6 +264,8 @@
     if (S.landing) rows.push(['落地', S.landing.fpm + ' fpm（' + S.landing.grade + '）']);
     if (S.santa) rows.push(['彩蛋', '擊落聖誕老人 ✓']);
     if (S.ufo) rows.push(['彩蛋', '擊落 UFO ✓']);
+    if (w.birds && w.birds.kills) rows.push(['擊落鳥類', String(w.birds.kills)]);
+    if (S.eagle) rows.push(['隱藏 Boss', '擊敗巨鷹王' + (S.eagle > 1 ? ' ×' + S.eagle : '') + ' ✓']);
     $('#d-stats').innerHTML = rows.map(r => '<tr><td>' + r[0] + '</td><td>' + String(r[1]).replace(/[<>&]/g, '') + '</td></tr>').join('');
     $('#d-cont').style.display = win && w.player.alive && !game.mission.tutorial ? '' : 'none';
     const nx = nextMissionOf(game.mission);
@@ -512,6 +514,7 @@
         if (a.crashed) continue;
         if (a === P && o.hideSelf) continue;
         const tint = a.alive ? (a.hp < 40 ? [0.7, 0.68, 0.66] : [1, 1, 1]) : [0.3, 0.28, 0.27];
+        if (a.draw) { a.draw(R, a.alive ? [1, 1, 1] : [0.45, 0.42, 0.4]); continue; }
         R.drawObject(a.t.mesh, a.q, a.pos, a.t.meshScale || 1, a.isSanta && a.alive ? [1, 1, 1] : tint);
         for (const s of a.loadout) if (!s.fired) R.drawObject(s.type, a.q, a.toWorld(s.pos), 1);
         if (a.t.parts) drawParts(R, a, tint, a.alive ? 1 : 0.35);
@@ -536,10 +539,16 @@
           for (const b of f.birds) {
             const dx = b.pos.x - cp.x, dy = b.pos.y - cp.y, dz = b.pos.z - cp.z;
             if (dx * dx + dy * dy + dz * dz > 2600 * 2600) continue;
-            R.drawObject('bird_' + b.kind + (b.frame === undefined ? 4 : b.frame), Quat.fromEuler(b.hdg, b.pitch, b.bank), b.pos, 1);
+            R.drawObject('bird_' + (f.K.mesh || b.kind) + (b.frame === undefined ? 4 : b.frame), Quat.fromEuler(b.hdg, b.pitch, b.bank), b.pos, f.K.scale || 1, f.K.tint);
           }
         }
+        for (const d of w.birds.falling) {
+          if (d.pos.dist(cp) > 2000) continue;
+          const K = FL.BIRD_KINDS[d.kind];
+          R.drawObject('bird_' + (K.mesh || d.kind) + '4', d.q, d.pos, K.scale || 1, [0.55, 0.5, 0.48]);
+        }
       }
+      for (const f of w.flares) if (f.isFeather) R.drawObject('feather_big', Quat.fromEuler(f.t * 3 + f.ph, f.t * 2.1, f.t * 4.3 + f.ph), f.pos, 1);
       if (w.chutes) for (const c of w.chutes) if (c.phase === 'chute') R.drawObject('chute', Quat.fromEuler(c.hdg, 0, 0), c.pos, 1);
       R.endObjects();
       // 後燃器火焰（噴氣加速時更長、更亮）
@@ -582,6 +591,7 @@
         parts.push({ p: b.pos, size: b.aaa ? 0.6 : 0.45, col: b.aaa ? [1.0, 0.55, 0.3, 1] : [1.0, 0.75, 0.4, 1], add: true, dir: b.vel.clone().scale(1 / vl), len: Math.min(vl * 0.03, 30) });
       }
       for (const f of w.flares) {
+        if (f.isFeather) { parts.push({ p: f.pos, size: 3 + Math.random(), col: [1, 0.85, 0.55, 0.55], add: true }); continue; }
         if (f.isGift) { parts.push({ p: f.pos, size: 0.9, col: f.col, add: false }); parts.push({ p: f.pos, size: 1.6, col: [1, 0.9, 0.5, 0.35], add: true }); }
         else parts.push({ p: f.pos, size: 5 + Math.random() * 2, col: [1, 0.92, 0.75, 0.9], add: true });
       }
@@ -599,6 +609,7 @@
       }
       if (w.chutes) for (const c of w.chutes) if (c.phase === 'seat') parts.push({ p: c.pos, size: 0.8, col: [0.2, 0.2, 0.2, 1], add: false });
       for (const u of w.ground) if (u.glow && !u.gone) u.glow(parts);
+      for (const a of w.aircraft) if (a.glow && !a.crashed) a.glow(parts);
       for (const sh of w.bossShots) if (sh.kind === 'water') { parts.push({ p: sh.pos, size: 9, col: [0.45, 0.85, 1, 0.7], add: true }); parts.push({ p: sh.pos, size: 4, col: [0.95, 1, 1, 0.95], add: true }); }
       if (w.supply) for (const d of w.supply.drops) if (Math.floor(game.time * 2.5) % 2) parts.push({ p: d.pos.clone().add(new Vec3(0, 1.4, 0)), size: 2.6, col: [0.6, 1, 0.65, 1], add: true });
     }

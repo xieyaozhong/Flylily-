@@ -129,6 +129,21 @@
           s0: rand(0.12, 0.3), s1: 0.1, c0: c, c1: [c[0], c[1], c[2], 0], drag: 2.5, g: 0.6 });
       }
     }
+    // 巨鷹王的大羽毛（受傷、灑羽毛、被擊落）
+    featherBurst(pos, vel, n) {
+      const cols = [[0.36, 0.25, 0.15, 1], [0.56, 0.41, 0.23, 1], [0.18, 0.13, 0.09, 1], [0.88, 0.64, 0.27, 1]];
+      for (let i = 0; i < n; i++) {
+        const c = cols[i % 4];
+        this.spawn({ p: pos.clone().add(new Vec3(rand(-12, 12), rand(-5, 5), rand(-12, 12))), v: vel.clone().scale(rand(0.05, 0.3)).add(new Vec3(rand(-12, 12), rand(-4, 10), rand(-12, 12))),
+          life: rand(4, 8), s0: rand(1.2, 2.6), s1: rand(0.8, 1.6), c0: c, c1: [c[0], c[1], c[2], 0], drag: 1.6, g: 0.25 });
+      }
+    }
+    featherPuff(pos, vel) {
+      for (let i = 0; i < 3; i++) {
+        const c = Math.random() < 0.5 ? [0.36, 0.25, 0.15, 1] : [0.56, 0.41, 0.23, 1];
+        this.spawn({ p: pos.clone(), v: vel.clone().scale(0.6).add(new Vec3(rand(-8, 8), rand(-4, 6), rand(-8, 8))), life: rand(1.5, 3), s0: rand(0.6, 1.2), s1: 0.5, c0: c, c1: [c[0], c[1], c[2], 0], drag: 2, g: 0.3 });
+      }
+    }
     // 巨石飛行揚塵、水彈水花尾跡
     rockTrail(pos) {
       this.spawn({ p: pos.clone().add(new Vec3(rand(-2, 2), rand(-2, 2), rand(-2, 2))), life: rand(1.2, 2), s0: 3, s1: 9, c0: [0.45, 0.4, 0.35, 0.5], c1: [0.55, 0.5, 0.45, 0], drag: 1 });
