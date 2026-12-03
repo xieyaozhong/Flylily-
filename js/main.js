@@ -106,6 +106,7 @@
     R.addMesh('idf', FL.eggs.idfMesh());
     R.addMesh('chute', FL.eggs.chuteMesh());
     for (const [k, f] of Object.entries(FL.models2.MESHES)) R.addMesh(k, f());
+    for (const [k, f] of Object.entries(FL.models3.MESHES)) R.addMesh(k, f());
     const md = { 'AIM-9X': [0.88, 0.88, 0.86], 'AIM-120C': [0.9, 0.9, 0.88], 'R-73': [0.78, 0.8, 0.74], 'R-77': [0.76, 0.78, 0.74],
       'R-60': [0.8, 0.8, 0.76], 'AGM-65': [0.62, 0.64, 0.58], 'SA-8': [0.86, 0.86, 0.82], 'SA-N-7': [0.88, 0.88, 0.86] };
     for (const k in FL.MISSILES) {
@@ -294,6 +295,7 @@
     if (c.zoom) game.zoom = !game.zoom;
     if (c.scope) { game.scope = !game.scope; w.msg(game.scope ? '瞄準鏡：開啟（點擊子畫面鎖定 / 切換目標）' : '瞄準鏡：關閉', 'dim', 2); w.sound('click'); }
     if (c.pursuit) togglePursuit(w);
+    if (c.supply && w.supply) w.supply.call();
     if (c.next && w.tutorial) w.tutorialNext = true;
     if (I.wheel) {
       if (game.view === 'orbit' || game.view === 'chase') game.orbitDist = clamp(game.orbitDist * (1 + I.wheel * 0.1), 12, 400);
@@ -387,7 +389,8 @@
     if (view === 'cockpit' && !P.crashed) {
       const eye = P.toWorld(P.t.eye);
       // 機身震動（高動壓 / 開砲）
-      const shake = (Math.min(P.data.qbar / 60000, 1) * 0.004 + (P.firing ? 0.006 : 0) + (P.onGround ? Math.min(P.data.gs / 80, 1) * 0.003 : 0));
+      const shake = (Math.min(P.data.qbar / 60000, 1) * 0.004 + (P.firing ? 0.006 : 0) + (P.onGround ? Math.min(P.data.gs / 80, 1) * 0.003 : 0)) + (w.shake || 0) * 0.02;
+      if (w.shake) w.shake = Math.max(0, w.shake - dt * 1.5);
       let q;
       const tgt = game.padlock && (w.avionics.radar.target || nearestHostile(w));
       if (tgt) {
@@ -514,11 +517,28 @@
       }
       for (const u of w.ground) {
         if (u.gone) continue;
+        if (u.draw) { u.draw(R, [1, 1, 1]); continue; }
         const tint = u.alive ? (u.hp < u.t.hp * 0.5 ? [0.72, 0.7, 0.68] : [1, 1, 1]) : [0.24, 0.22, 0.21];
         R.drawObject(u.t.mesh, u.q, u.base, 1, tint);
         if (u.t.parts && u.alive) drawParts(R, u, tint, 1);
       }
       for (const m of w.missiles) R.drawObject(m.type, m.q, m.pos, 1);
+      for (const sh of w.bossShots) if (sh.kind === 'rock') R.drawObject('boulder', sh.q, sh.pos, sh.r / 4);
+      if (w.supply) for (const d of w.supply.drops) {
+        R.drawObject('crate', Quat.fromEuler(game.time * 0.2, 0, 0), d.pos, 1);
+        if (!d.landed) R.drawObject('chute', Quat.fromEuler(game.time * 0.2, 0, 0), d.pos.clone().add(new Vec3(0, 0.6, 0)), 1.3);
+      }
+      if (w.birds) {
+        const cp = R.cam.pos;
+        for (const f of w.birds.flocks) {
+          if (Math.abs(f.c.x - cp.x) > 4000 || Math.abs(f.c.z - cp.z) > 4000) continue;
+          for (const b of f.birds) {
+            const dx = b.pos.x - cp.x, dy = b.pos.y - cp.y, dz = b.pos.z - cp.z;
+            if (dx * dx + dy * dy + dz * dz > 2600 * 2600) continue;
+            R.drawObject('bird_' + b.kind + (b.frame === undefined ? 4 : b.frame), Quat.fromEuler(b.hdg, b.pitch, b.bank), b.pos, 1);
+          }
+        }
+      }
       if (w.chutes) for (const c of w.chutes) if (c.phase === 'chute') R.drawObject('chute', Quat.fromEuler(c.hdg, 0, 0), c.pos, 1);
       R.endObjects();
       // 後燃器火焰（噴氣加速時更長、更亮）
@@ -577,6 +597,9 @@
         parts.push({ p: a.toWorld([0, -1.6, 0]), size: 7 + Math.sin(game.time * 4), col: [0.3, 1, 0.6, 0.55], add: true });
       }
       if (w.chutes) for (const c of w.chutes) if (c.phase === 'seat') parts.push({ p: c.pos, size: 0.8, col: [0.2, 0.2, 0.2, 1], add: false });
+      for (const u of w.ground) if (u.glow && !u.gone) u.glow(parts);
+      for (const sh of w.bossShots) if (sh.kind === 'water') { parts.push({ p: sh.pos, size: 9, col: [0.45, 0.85, 1, 0.7], add: true }); parts.push({ p: sh.pos, size: 4, col: [0.95, 1, 1, 0.95], add: true }); }
+      if (w.supply) for (const d of w.supply.drops) if (Math.floor(game.time * 2.5) % 2) parts.push({ p: d.pos.clone().add(new Vec3(0, 1.4, 0)), size: 2.6, col: [0.6, 1, 0.65, 1], add: true });
     }
     runwayLights(parts);
     if (o.snow) snowfall(parts);
@@ -813,6 +836,10 @@
     if (!togBtns) togBtns = { k: document.querySelector('#touch [data-key="KeyK"]'), x: document.querySelector('#touch [data-key="KeyX"]') };
     if (togBtns.k) togBtns.k.classList.toggle('on', !!game.pursuit);
     if (togBtns.x) togBtns.x.classList.toggle('on', !!game.scope);
+    if (!togBtns.s) togBtns.s = $('#t-supply');
+    const w = game.world, P = w && w.player;
+    const show = !!(game.state === 'playing' && !game.paused && w && w.supply && P && w.supply.canCall && w.supply.needs(P));
+    if (togBtns.s.classList.contains('show') !== show) togBtns.s.classList.toggle('show', show);
   }
 
   function audioFrame(w) {

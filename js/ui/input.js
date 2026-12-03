@@ -213,6 +213,7 @@
       c.zoom = c.zoom || this.hit('KeyZ');
       c.pursuit = c.pursuit || this.hit('KeyK');
       c.scope = c.scope || this.hit('KeyX');
+      c.supply = c.supply || this.hit('KeyN');
       c.pause = c.pause || this.hit('KeyP', 'Escape');
       c.help = this.hit('KeyH', 'F1');
       c.mute = this.hit('KeyM');

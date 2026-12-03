@@ -151,6 +151,17 @@
         }
         case 'hit': this._burst(0.05, 3000, 0.15); break;
         case 'flak': this._burst(0.09, 700, 0.3 * att, 'noise', delay); break;
+        case 'roar': {
+          const a2 = 1 / (1 + dist / 2500);
+          const b = this._burst(2.6, 380, 0.9 * a2, 'noise', delay, 5);
+          if (b) b.f.frequency.exponentialRampToValueAtTime(110, b.t0 + 2.4);
+          const o = this._burst(2.2, 75, 0.55 * a2, 'sawtooth', delay);
+          if (o) o.src.frequency.exponentialRampToValueAtTime(42, o.t0 + 2.0);
+          break;
+        }
+        case 'thud': { const a2 = 1 / (1 + dist / 2000); this._burst(0.7, 95, 0.95 * a2, 'noise', delay, 3); break; }
+        case 'pickup': this._beep(880, 0.09, 0.06, 0, 'sine'); this._beep(1320, 0.09, 0.06, 0.09, 'sine'); this._beep(1760, 0.16, 0.06, 0.18, 'sine'); break;
+        case 'birdstrike': this._burst(0.12, 1400, 0.6); this._burst(0.35, 380, 0.5); break;
         case 'hitme': this._burst(0.12, 1500, 0.5); this._burst(0.2, 300, 0.4); break;
         case 'cm': this._burst(0.08, 2000, 0.2); break;
         case 'click': this._beep(2200, 0.02, 0.05); break;

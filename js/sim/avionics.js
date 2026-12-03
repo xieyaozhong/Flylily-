@@ -79,7 +79,10 @@
 
       // 空對地（AGM-65）：光電尋標頭
       const A = this.ag;
-      if (A.target && (!A.target.alive || A.target.pos.dist(ac.pos) > 60000)) { A.target = null; this.world.msg('地面目標已失效', 'dim', 2); }
+      if (A.target && (!A.target.alive || A.target.hidden || A.target.pos.dist(ac.pos) > 60000)) {
+        this.world.msg(A.target.alive && A.target.hidden ? '目標潛入水中，失去鎖定' : '地面目標已失效', 'dim', 2);
+        A.target = null;
+      }
       if (this.isAG) {
         const d = FL.MISSILES[w];
         if (!A.target) {

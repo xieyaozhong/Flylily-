@@ -69,6 +69,7 @@
       }
       if (game.hudOn && game.scopeView) this.scopeOverlay(game.scopeView);
       if (game.hudOn && game.pursuit) this.pursuitInfo(game.pursuit);
+      if (game.hudOn) { this.bossBar(); this.supplyMarkers(); this.threatMarkers(); this.rearmBar(); }
       this.messages();
       this.warnings();
       if (game.tutPoint) this.pointer(game.tutPoint);
@@ -556,6 +557,99 @@
         g.setLineDash([]);
         g.globalAlpha = 1;
       }
+    }
+
+    // Boss 血條
+    bossBar() {
+      const B = this.world.ground.find(u => u.isBoss && !u.gone);
+      if (!B) return;
+      const g = this.g, s = this.s;
+      const w = Math.min(this.W * 0.42, 420 * s), h = 9 * s;
+      let y = this.game.touchUI ? this.safe.t + 40 * s : 22 * s;
+      if (this.game.pursuit) y += 30 * s;
+      const x = this.W / 2 - w / 2;
+      g.save(); g.globalAlpha = 1; g.shadowBlur = 0;
+      g.font = `700 ${Math.round(13 * s)}px "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif`;
+      g.textAlign = 'left'; g.textBaseline = 'bottom';
+      g.fillStyle = '#ffd7c2';
+      const st = !B.alive ? '已擊敗' : B.hidden ? '潛水中（無法鎖定）' : B.state === 'diving' ? '即將潛水' : B.state === 'rising' ? '浮出中' : B.hpFrac < 0.45 ? '狂暴' : '';
+      g.fillText(B.t.name + (st ? '  ·  ' + st : ''), x, y - 2 * s);
+      g.textAlign = 'right';
+      g.fillText(Math.ceil(B.hpFrac * 100) + '%', x + w, y - 2 * s);
+      g.fillStyle = 'rgba(20,6,4,0.7)'; g.fillRect(x, y, w, h);
+      const col = B.hpFrac < 0.45 ? '#ff5a2a' : '#ff9a3a';
+      g.fillStyle = B.hidden ? 'rgba(255,154,58,0.35)' : col; g.fillRect(x + 1, y + 1, (w - 2) * B.hpFrac, h - 2);
+      g.strokeStyle = 'rgba(255,200,170,0.8)'; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+      g.restore();
+    }
+    // 空投補給箱位置
+    supplyMarkers() {
+      const S = this.world.supply;
+      if (!S || !S.drops.length) return;
+      const g = this.g, s = this.s, P = this.P;
+      for (const d of S.drops) {
+        const R = d.pos.dist(P.pos), p = this.R.project(d.pos);
+        g.save(); g.shadowBlur = 0; g.globalAlpha = 0.95;
+        g.strokeStyle = '#7dff9a'; g.fillStyle = '#7dff9a'; g.lineWidth = 2 * s;
+        g.font = `700 ${Math.round(12 * s)}px "PingFang TC", "Noto Sans TC", sans-serif`; g.textAlign = 'center';
+        const txt = '補給 ' + (this.metric ? (R / 1000).toFixed(1) + ' km' : (R / 1852).toFixed(1) + ' nm');
+        if (p && p.x > 20 && p.y > 20 && p.x < this.W - 20 && p.y < this.H - 20) {
+          const b = 11 * s;
+          g.strokeRect(p.x - b, p.y - b, b * 2, b * 2);
+          this.line(p.x, p.y - b, p.x, p.y - b * 1.8);
+          g.textBaseline = 'bottom'; g.fillText(txt, p.x, p.y - b * 2);
+        } else {
+          const rel = P.q.invRotate(Vec3.sub(d.pos, P.pos));
+          const a = Math.atan2(-rel.y, rel.x), cx = this.W / 2, cy = this.H / 2, rr = Math.min(this.W, this.H) * 0.38;
+          const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
+          g.translate(x, y); g.rotate(a);
+          g.beginPath(); g.moveTo(12 * s, 0); g.lineTo(-6 * s, -8 * s); g.lineTo(-6 * s, 8 * s); g.closePath(); g.fill();
+          g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+          g.textBaseline = 'top'; g.fillText(txt, x, y + 12 * s);
+        }
+        g.restore();
+      }
+    }
+    // 來襲的巨石 / 水彈：在畫面上標記，畫面外顯示方向
+    threatMarkers() {
+      const B = this.world.bossShots;
+      if (!B || !B.length) return;
+      const g = this.g, s = this.s, P = this.P;
+      for (const sh of B) {
+        if (sh.target !== P) continue;
+        const R = sh.pos.dist(P.pos);
+        if (R > 6000) continue;
+        const p = this.R.project(sh.pos);
+        g.save(); g.shadowBlur = 0; g.globalAlpha = this.blink || R < 1500 ? 1 : 0.6;
+        g.strokeStyle = '#ff7a3a'; g.fillStyle = '#ff7a3a'; g.lineWidth = 2 * s;
+        if (p && p.x > 10 && p.y > 10 && p.x < this.W - 10 && p.y < this.H - 10) {
+          const r = 14 * s;
+          g.beginPath(); g.moveTo(p.x, p.y - r); g.lineTo(p.x + r, p.y); g.lineTo(p.x, p.y + r); g.lineTo(p.x - r, p.y); g.closePath(); g.stroke();
+          g.font = `700 ${Math.round(11 * s)}px "PingFang TC", "Noto Sans TC", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'top';
+          g.fillText((sh.kind === 'rock' ? '巨石 ' : '水彈 ') + (R / 1000).toFixed(1), p.x, p.y + r + 2 * s);
+        } else {
+          const rel = P.q.invRotate(Vec3.sub(sh.pos, P.pos));
+          const a = Math.atan2(-rel.y, rel.x), cx = this.W / 2, cy = this.H / 2, rr = Math.min(this.W, this.H) * 0.3;
+          g.translate(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); g.rotate(a);
+          g.beginPath(); g.moveTo(14 * s, 0); g.lineTo(-6 * s, -9 * s); g.lineTo(-6 * s, 9 * s); g.closePath(); g.fill();
+        }
+        g.restore();
+      }
+    }
+    // 地勤整備進度
+    rearmBar() {
+      const S = this.world.supply;
+      if (!S || S.groundT <= 0) return;
+      const g = this.g, s = this.s, k = Math.min(1, S.groundT / FL.supply.GROUND_T);
+      const w = 240 * s, h = 12 * s, x = this.W / 2 - w / 2, y = this.H * 0.62;
+      g.save(); g.shadowBlur = 0; g.globalAlpha = 1;
+      g.fillStyle = 'rgba(6,14,8,0.72)'; g.fillRect(x - 10 * s, y - 26 * s, w + 20 * s, h + 36 * s);
+      g.font = `700 ${Math.round(13 * s)}px "PingFang TC", "Noto Sans TC", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'bottom';
+      g.fillStyle = '#c8ffd4';
+      g.fillText('地勤整備中：' + (k < 0.4 ? '掛載飛彈' : k < 0.75 ? '加油' : '檢修機體') + '  ' + Math.round(k * 100) + '%', this.W / 2, y - 4 * s);
+      g.fillStyle = 'rgba(120,255,160,0.2)'; g.fillRect(x, y, w, h);
+      g.fillStyle = '#7dff9a'; g.fillRect(x, y, w * k, h);
+      g.restore();
     }
 
     // 瞄準鏡子畫面外框與資訊

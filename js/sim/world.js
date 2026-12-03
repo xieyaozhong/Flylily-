@@ -13,7 +13,11 @@
       this.bullets = [];
       this.flares = [];
       this.decoys = [];
-      this.ground = [];           // 地面 / 海上單位
+      this.ground = [];           // 地面 / 海上單位（含 Boss）
+      this.bossShots = [];        // Boss 投射物（巨石、水彈）
+      this.shake = 0;             // 鏡頭震動（巨人腳步等）
+      this.birds = FL.Birds ? new FL.Birds(this) : null;
+      this.supply = FL.Supply ? new FL.Supply(this) : null;
       this.fx = new FL.Effects();
       this.time = 0;
       this.messages = [];
@@ -216,8 +220,8 @@
         if (d > m.d.lethal) continue;
         const dmg = d < 2 ? m.d.dmg : m.d.dmg * (1 - (d - 2) / (m.d.lethal - 2)) * 0.85 + 10;
         hitAny = true;
-        if (u.damage(dmg, m.type)) this.onGroundKill(u, m.owner, m.type);
-        else if (m.owner === this.player) this.msg(m.type + ' 命中 ' + u.t.tag + '（受損 ' + Math.round((1 - u.hp / u.t.hp) * 100) + '%）', 'ok', 3);
+        if (u.damage(dmg, m.type, false, m.pos)) this.onGroundKill(u, m.owner, m.type);
+        else if (m.owner === this.player && !u.isBoss) this.msg(m.type + ' 命中 ' + u.t.tag + '（受損 ' + Math.round((1 - u.hp / u.t.hp) * 100) + '%）', 'ok', 3);
       }
       if ((m.target && m.target.isGround) || m.d.ag) {
         if (m.owner === this.player) {
@@ -288,6 +292,13 @@
 
     onGroundKill(u, killer, weapon) {
       u.killer = killer;
+      if (u.isBoss) {
+        this.fx.explosion(u.pos, null, 2.5);
+        this.sound('roar', { pos: u.pos.clone() });
+        this.sound('boom', { pos: u.pos.clone(), size: 3 });
+        if (killer === this.player) { this.stats.kills++; this.stats.groundKills++; this.msg('擊敗 ' + u.t.name + '！（' + weapon + '）', 'ok', 5); this.sound('splash'); }
+        return;
+      }
       const sea = u.t.domain === 'sea';
       if (sea) { this.fx.explosion(u.pos, null, u.t.len > 60 ? 1.6 : 1.1); this.fx.waterSplash(u.pos); }
       else this.fx.groundImpact(u.pos, u.t.mesh === 'g_truck' ? 0.8 : 1.0);
@@ -298,7 +309,7 @@
         this.sound('splash');
       }
     }
-    groundTargets(side) { return this.ground.filter(u => u.alive && u.side !== side); }
+    groundTargets(side) { return this.ground.filter(u => u.alive && u.side !== side && !u.hidden); }
 
     updateGun(ac, dt) {
       const g = ac.t.gun;
@@ -364,7 +375,7 @@
             if (!hit) continue;
             this.fx.hitSparks(hit, new Vec3());
             if (b.owner === this.player) { this.stats.gunHits++; this.sound('hit'); }
-            if (u.damage(b.dmg, b.owner.t.gun.name, true)) this.onGroundKill(u, b.owner, b.owner.t.gun.name);
+            if (u.damage(b.dmg, b.owner.t.gun.name, true, hit)) this.onGroundKill(u, b.owner, b.owner.t.gun.name);
             dead = true;
             break;
           }
@@ -501,6 +512,9 @@
         }
       }
       for (const u of this.ground) u.update(dt, this);
+      if (this.bossShots.length) FL.bosses.updateShots(this, dt);
+      if (this.birds && this.player) this.birds.update(dt);
+      if (this.supply) this.supply.update(dt);
       this.updateBullets(dt);
       this.updateCM(dt);
       this.checkCollisions();
