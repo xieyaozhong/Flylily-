@@ -22,7 +22,7 @@
   const km = (a, b) => (Math.hypot(a.x - b.x, a.z - b.z) / 1000).toFixed(0);
 
   const SCORE = { SU27: 100, MIG29: 100, MIG21: 80, MI24: 60, UAV: 40, TU95: 250, TANK: 60, TRUCK: 30, SAM: 120, AAA: 90, FRIGATE: 300, PATROL: 120, CARGO: 50,
-    UFO: 300, MONSTER: 1500, GIANT: 2500, EAGLE: 800, CVR: 1000, TENTACLE: 60 };
+    UFO: 300, MONSTER: 1500, GIANT: 2500, EAGLE: 800, CVR: 1000, TENTACLE: 60, NIDHOGG: 5000 };
   // 戰況等級：時間（秒）或分數，先達到者升級
   const LEVELS = [null, { t: 0, s: 0 }, { t: 150, s: 300 }, { t: 360, s: 900 }, { t: 600, s: 1800 }, { t: 840, s: 2800 }, { t: 1200, s: 4200 }];
   const LV_NAME = ['', '偵察', '巡邏', '交戰', '空襲', '海怪', '決戰'];
@@ -40,13 +40,28 @@
     ['Tu-95 轟炸機 × 2（MiG-21 護航）', '戰況 4 起，每 6 分鐘一波從北方 80 km 來襲；飛抵基地 8 km 內投彈，基地耐久 −30%'],
     ['深海巨怪（Boss）', '戰況 5；出現在海灣追擊兩艘我方貨輪，每艘被拖入海底基地耐久 −15%。牠會攻擊所有船艦（包括敵方艦隊與兩邊的航艦），船艦的防空砲也會對牠開火'],
     ['巨怪觸手', '巨怪出現後，每 9–14 秒從海中竄出觸手：在低空（900 m 以下）飛越海面的飛機前方，或船艦旁邊；可以打斷（巨怪 −40）'],
-    ['熔岩巨人（最終 Boss）', '戰況 6，或擊敗深海巨怪後；從東南山區走向基地，走到就基地全毀。擊倒它即戰區勝利'],
+    ['熔岩巨人', '戰況 6，或擊敗深海巨怪後；從東南山區走向基地，走到就基地全毀'],
+    ['巨龍「尼格霍格」（真・最終 Boss）', '擊倒熔岩巨人約 6 秒後，從牠倒下的地方破土而出。擊敗牠才算戰區勝利；你離牠超過 8 km 時（或每 4 次攻擊一次）會飛去焚燒基地，每秒基地耐久 −3%'],
     ['巨鷹王（隱藏 Boss）', '任何時候累計擊落 20 隻鳥（機砲、飛彈爆炸、鳥擊都算）就會現身；擊敗後再擊落 30 隻鳥會再出現']
   ];
   const LEVEL_RULE = '戰況等級依時間或分數升級（先到者）：2 級 2.5 分鐘 / 300 分、3 級 6 分鐘 / 900 分、4 級 10 分鐘 / 1,800 分、5 級 14 分鐘 / 2,800 分、6 級 20 分鐘 / 4,200 分（新手難度時間 ×1.35、王牌 ×0.75）。';
 
   // 測試存檔：網址加 ?save=<key> 時，戰區作戰直接從存檔的戰況開始（main.js 設定 FL.testSave）
   const SAVES = {
+    dragon: {
+      title: '巨龍測試存檔',
+      note: '戰況 6、分數 9,000；熔岩巨人已經倒下，約 3 秒後巨龍「尼格霍格」從東南方山區破土而出。你在基地東南方 3,000 m 高空朝牠飛去，飛彈已補滿；其他敵機延後出動。',
+      apply(M, w) {
+        M.level = 6; M.t = LEVELS[6].t * M.pace; M.score = 9000;
+        M.capOn = true; M.capT = 0; M.fleetOn = true; M.fleetT = 0; M.raids = 1; M.raidT = 0; M.waveT = 240;
+        M.monster = { alive: false, gone: true, base: new Vec3(-3200, 0, -15800) };
+        M.giant = { alive: false, gone: true, base: new Vec3(5400, 0, 6000) };
+        M.dragonT = 3.01;
+        w.player.place(new Vec3(1500, 3000, 1500), Math.atan2(5400 - 1500, -(6000 - 1500)), 0, 0, 230);
+        w.player.ctl.throttle = 0.85;
+        w.msg('已載入巨龍測試存檔：熔岩巨人已倒下……', 'ok', 6);
+      }
+    },
     boss: {
       title: '雙 Boss 測試存檔',
       note: '戰況 6、分數 4,200；深海巨怪（約 8 秒後浮出水面）與熔岩巨人都已出現，敵方航艦也在北方外海。你在基地北方上空朝北飛：海怪在前方海灣追貨輪，巨人在後方東南山區走向基地，友軍航艦在左前方可降落整備。其他敵機要 1.5 分鐘以上才陸續出動。',
@@ -105,7 +120,7 @@
     },
 
     addScore(v) {
-      const key = v.isUFO ? 'UFO' : v.isEagle ? 'EAGLE' : v.isBoss ? (v instanceof BS.Giant ? 'GIANT' : 'MONSTER') : v.typeKey;
+      const key = v.isUFO ? 'UFO' : v.isEagle ? 'EAGLE' : v.isDragon ? 'NIDHOGG' : v.isBoss ? (v instanceof BS.Giant ? 'GIANT' : 'MONSTER') : v.typeKey;
       let pts = SCORE[key] || 0;
       if (v.side === 'blue') pts = -100;
       if (v.isSanta) pts = 0;
@@ -152,7 +167,7 @@
     spawnWave() {
       const w = this.w, P = w.player;
       this.waves++;
-      const bossUp = (this.monster && this.monster.alive) || (this.giant && this.giant.alive) || (FL.eagle && FL.eagle.active(w));
+      const bossUp = (this.monster && this.monster.alive) || (this.giant && this.giant.alive) || (FL.eagle && FL.eagle.active(w)) || (this.dragon && this.dragon.alive);
       let n = [0, 1, 1, 2, 2, 3, 4][this.level];
       if (bossUp) n = Math.min(n, 2);
       const a0 = rand(-1.6, 1.0), dist = rand(19000, 27000);
@@ -220,6 +235,9 @@
       w.ground.push(this.monster);
       w.msg('海灣出現巨大的海怪！牠正追著兩艘我方貨輪（方位 ' + brg(w.player.pos, mp) + '）', 'alert', 7);
       w.sound('roar', { pos: mp.clone() });
+    },
+    spawnDragon(at) {
+      this.dragon = FL.dragon.spawn(this.w, at || new Vec3(5400, 0, 6000));
     },
     spawnGiant() {
       const w = this.w;
@@ -323,11 +341,18 @@
           const d = G.dGoal || 1e9;
           for (const k of [6000, 4000, 2500]) if (d < k && !this['gw' + k]) { this['gw' + k] = true; w.msg('巨人距離基地 ' + (k / 1000) + ' km！', 'alert', 4); }
           if (d < 1300) { this.base = 0; w.over = { result: 'lose', reason: '熔岩巨人踏平了基地', t: w.time }; return; }
-        } else {
-          this.winT += dt;
-          if (this.winT - dt <= 0) w.msg('熔岩巨人倒下了！戰區肅清！', 'ok', 6);
-          if (this.winT > 7) { w.over = { result: 'win', reason: '戰區勝利：擊倒熔岩巨人，基地守住了（分數 ' + this.score.toLocaleString() + '）', t: w.time }; return; }
+        } else if (!this.dragon) {
+          // 巨人倒下 → 尼格霍格從同一個地方破土而出
+          this.dragonT = (this.dragonT || 0) + dt;
+          if (this.dragonT - dt <= 0) w.msg('熔岩巨人倒下了！……但大地還在震動', 'ok', 5);
+          if (this.dragonT > 3 && this.dragonT - dt <= 3) { w.msg('地底傳來啃咬樹根的聲音……', 'warn', 3); w.shake = Math.max(w.shake || 0, 0.8); }
+          if (this.dragonT > 6) this.spawnDragon(G.base);
         }
+      }
+      // 巨龍尼格霍格（真・最終 Boss）
+      if (this.dragon && !this.dragon.alive) {
+        this.winT += dt;
+        if (this.winT > 8) { w.over = { result: 'win', reason: '戰區勝利：擊敗巨龍尼格霍格，基地守住了（分數 ' + this.score.toLocaleString() + '）', t: w.time }; return; }
       }
       if (this.base <= 0) w.over = { result: 'lose', reason: '基地被摧毀', t: w.time };
     },
@@ -355,6 +380,7 @@
       const out = [], P = this.w.player;
       const raid = this.raid.filter(b => b.alive && !b.bombed);
       if (raid.length) out.push('轟炸機 ×' + raid.length + ' 距基地 ' + (Math.min(...raid.map(b => Math.hypot(b.pos.x, b.pos.z))) / 1000).toFixed(0) + ' km');
+      if (this.dragon && this.dragon.alive && P) out.push('尼格霍格 ' + km(P.pos, this.dragon.pos) + ' km');
       if (this.giant && this.giant.alive) out.push('巨人距基地 ' + ((this.giant.dGoal || Math.hypot(this.giant.base.x - BASE.x, this.giant.base.z - BASE.z)) / 1000).toFixed(1) + ' km');
       const ships = this.ships.filter(s => s.alive);
       if (this.monster && this.monster.alive && ships.length) out.push('貨輪 ' + ships.length + '/2');

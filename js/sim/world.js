@@ -234,7 +234,7 @@
       }
       for (const a of this.aircraft) {
         if (!a.alive) continue;
-        const d = a === m.target ? dist : a.pos.dist(m.pos);
+        const d = a === m.target ? dist : a.distTo ? a.distTo(m.pos) : a.pos.dist(m.pos);
         if (d > m.d.lethal) continue;
         if (a === m.owner && m.t < 2) continue;
         if (a.isUFO && a.shield > 0) {
@@ -245,7 +245,7 @@
         }
         const dmg = d < 6 ? m.d.dmg : m.d.dmg * (1 - (d - 6) / (m.d.lethal - 6)) * 0.9 + 15;
         const wasAlive = a.alive;
-        a.damage(dmg, m.type);
+        a.damage(dmg, m.type, m.pos);
         hitAny = true;
         if (wasAlive && !a.alive) this.onKill(a, m.owner, m.type);
         else if (a === this.player) this.msg('機體受損！', 'alert');
@@ -260,6 +260,15 @@
 
     onKill(victim, killer, weapon) {
       victim.killer = killer;
+      if (victim.isDragon) {
+        this.fx.explosion(victim.pos, victim.vel.clone().scale(0.3), 2.5);
+        for (let i = 0; i < 6; i++) this.fx.explosion(victim.pos.clone().add(new Vec3(rand(-60, 60), rand(-20, 20), rand(-60, 60))), null, 1.2);
+        this.sound('roar', { pos: victim.pos.clone() }); this.sound('boom', { pos: victim.pos.clone(), size: 1.5 });
+        this.shake = Math.max(this.shake || 0, 1.6);
+        if (killer === this.player) { this.stats.kills++; this.stats.dragon = (this.stats.dragon || 0) + 1; }
+        this.msg('尼格霍格發出最後的咆哮，從空中墜落！（' + weapon + '）', 'ok', 7);
+        return;
+      }
       if (victim.isEagle) {
         this.fx.featherBurst(victim.pos, victim.vel, 60);
         this.fx.explosion(victim.pos, victim.vel.clone().scale(0.3), 0.5);
@@ -359,9 +368,9 @@
         if (!dead) {
           for (const a of this.aircraft) {
             if (a === b.owner || a.crashed) continue;
-            const dx = a.pos.x - b.pos.x, dy = a.pos.y - b.pos.y, dz = a.pos.z - b.pos.z;
-            if (dx * dx + dy * dy + dz * dz > 2500) continue;
-            const hit = FL.weapons.segSphere(b.prev, b.pos, a.pos, a.t.radius * 0.6);
+            const dx = a.pos.x - b.pos.x, dy = a.pos.y - b.pos.y, dz = a.pos.z - b.pos.z, hr = a.hitR || 50;
+            if (dx * dx + dy * dy + dz * dz > hr * hr) continue;
+            const hit = a.segHit ? a.segHit(b.prev, b.pos) : FL.weapons.segSphere(b.prev, b.pos, a.pos, a.t.radius * 0.6);
             if (hit && a.isUFO && a.shield > 0) {
               a.shield--;
               this.fx.shieldHit(hit, a.vel);
@@ -372,7 +381,7 @@
             if (hit) {
               if (b.snow) this.fx.snowPuff(hit, a.vel); else if (a.isHero) this.fx.shieldHit(hit, a.vel); else if (a.isEagle) this.fx.featherPuff(hit, a.vel); else this.fx.hitSparks(hit, a.vel);
               const wasAlive = a.alive;
-              if (a.alive) a.damage(b.dmg, b.owner.t.gun.name);
+              if (a.alive) a.damage(b.dmg, b.owner.t.gun.name, hit, true);
               if (b.owner === this.player) { this.stats.gunHits++; this.sound('hit'); }
               if (a === this.player) this.sound(b.snow ? 'cm' : 'hitme');
               if (wasAlive && !a.alive) this.onKill(a, b.owner, b.owner.t.gun.name);
@@ -469,6 +478,13 @@
           case 'liftoff': if (isP) this.msg('離地', 'dim', 2); break;
           case 'crash':
             if (ac.isUFO) { this.fx.alienBlast(ac.pos, null); this.msg('UFO 殘骸墜地……現場已被不明人士封鎖', 'dim', 5); break; }
+            if (ac.isDragon) {
+              this.fx.groundImpact(ac.pos, 3); this.fx.explosion(ac.pos, null, 2);
+              if (FL.terrain.height(ac.pos.x, ac.pos.z) < 0) for (let i = 0; i < 6; i++) this.fx.waterSplash(ac.pos.clone().add(new Vec3(rand(-40, 40), 0, rand(-40, 40))));
+              this.sound('thud', { pos: ac.pos.clone() }); this.shake = Math.max(this.shake || 0, 1.4);
+              this.msg('巨龍的身軀重重摔落，大地為之震動', 'dim', 5);
+              break;
+            }
             if (ac.isEagle) {
               if (FL.terrain.height(ac.pos.x, ac.pos.z) < 0) this.fx.waterSplash(ac.pos); else this.fx.groundImpact(ac.pos, 1.0);
               this.fx.featherBurst(ac.pos, new Vec3(0, 8, 0), 40);
@@ -507,14 +523,17 @@
         for (let j = i + 1; j < A.length; j++) {
           const b = A[j]; if (b.crashed) continue;
           const r = (a.t.radius + b.t.radius) * 0.45;
-          if (a.pos.dist(b.pos) < r) {
+          if (a.pos.dist(b.pos) > Math.max(a.hitR || 0, b.hitR || 0, r) + 30) continue;
+          const dd = a.distTo ? a.distTo(b.pos) - b.t.radius * 0.35 : b.distTo ? b.distTo(a.pos) - a.t.radius * 0.35 : a.pos.dist(b.pos) - r;
+          if (dd < 0) {
             if (!a.alive || !b.alive) continue;            // 已被擊毀的殘骸不再重複相撞
             const boss = a.isBoss ? a : b.isBoss ? b : null;
             if (boss) { if (this.time - (boss.bumpT || -9) < 2) continue; boss.bumpT = this.time; }
             this.fx.explosion(a.pos, a.vel.clone().scale(0.3), 1.2);
             // 撞上巨鷹王：被翅膀撞開（重傷但不一定致命）；Boss 本身只受輕傷
-            const dmgTo = (x, o) => (x.isBoss ? 40 : o.isEagle ? 60 : 500);
-            a.damage(dmgTo(a, b), b.isEagle ? '撞上巨鷹王' : '空中相撞'); b.damage(dmgTo(b, a), a.isEagle ? '撞上巨鷹王' : '空中相撞');
+            const dmgTo = (x, o) => (x.isBoss ? 40 : o.isEagle || o.isDragon ? 60 : 500);
+            const cz = (o) => (o.isEagle ? '撞上巨鷹王' : o.isDragon ? '撞上尼格霍格' : '空中相撞');
+            a.damage(dmgTo(a, b), cz(b)); b.damage(dmgTo(b, a), cz(a));
             if (a === this.player || b === this.player) this.msg('空中相撞！', 'alert', 5);
           }
         }

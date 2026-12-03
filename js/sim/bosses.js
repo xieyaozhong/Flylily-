@@ -81,14 +81,14 @@
       aim = P.pos.clone().addScaled(P.vel, tof * lead);
       tof = clamp(from.dist(aim) / speed, 0.5, 16);
     }
-    const g = kind === 'rock' ? 3 : 1.5;
+    const g = kind === 'rock' ? 3 : kind === 'fire' ? 0.4 : 1.5;
     const vel = Vec3.sub(aim, from).scale(1 / tof);
     vel.y += 0.5 * g * tof;
-    const s = { kind, pos: from.clone(), prev: from.clone(), vel, g, r: kind === 'rock' ? 5 : 3.5, dmg: kind === 'rock' ? 30 : 18, t: 0, life: tof + 6,
+    const s = { kind, pos: from.clone(), prev: from.clone(), vel, g, r: kind === 'rock' ? 5 : kind === 'fire' ? 6 : 3.5, dmg: kind === 'rock' ? 30 : kind === 'fire' ? 22 : 18, t: 0, life: tof + 6,
       target: P, homing: opts.homing || 0, owner: opts.owner, spin: new Vec3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(), q: new Quat() };
     world.bossShots.push(s);
     if (P === world.player) {
-      if (world.time - (world._shotMsgT || -9) > 5) { world._shotMsgT = world.time; world.msg(kind === 'rock' ? '巨石飛來！注意閃避' : '水彈來襲！注意閃避', 'alert', 2); }
+      if (world.time - (world._shotMsgT || -9) > 5) { world._shotMsgT = world.time; world.msg(kind === 'rock' ? '巨石飛來！注意閃避' : kind === 'fire' ? '冥火球來襲！注意閃避' : '水彈來襲！注意閃避', 'alert', 2); }
       world.sound('whoosh', { pos: from.clone() });
     }
     return s;
@@ -112,7 +112,7 @@
       s.q = s.q.mul(Quat.axisAngle(s.spin, 2.5 * dt));
       // 尾跡
       s.fxT = (s.fxT || 0) - dt;
-      if (s.fxT <= 0) { s.fxT = 0.03; if (s.kind === 'rock') world.fx.rockTrail(s.pos); else world.fx.waterTrail(s.pos, s.vel); }
+      if (s.fxT <= 0) { s.fxT = 0.03; if (s.kind === 'rock') world.fx.rockTrail(s.pos); else if (s.kind === 'fire') world.fx.fireTrail(s.pos, s.vel); else world.fx.waterTrail(s.pos, s.vel); }
       if (P) s.closest = Math.min(s.closest || 1e9, s.pos.dist(P.pos));
       let dead = s.t > s.life;
       if (dead && world.shotLog) world.shotLog.push(s.closest);
@@ -129,11 +129,11 @@
       }
       if (!dead && P && P.alive && FL.weapons.segSphere(s.prev, s.pos, P.pos, s.r + (s.kind === 'rock' ? 8 : 7))) {
         dead = true;
-        world.fx.explosion(s.pos, P.vel.clone().scale(0.3), s.kind === 'rock' ? 0.9 : 0.5);
+        world.fx.explosion(s.pos, P.vel.clone().scale(0.3), s.kind === 'rock' ? 0.9 : s.kind === 'fire' ? 0.8 : 0.5);
         if (s.kind === 'water') world.fx.waterSplash(s.pos);
         world.sound('hitme');
-        P.damage(s.dmg, s.kind === 'rock' ? '巨石擊中' : '水彈擊中');
-        world.msg(s.kind === 'rock' ? '被巨石擊中！' : '被水彈擊中！', 'alert', 2.5);
+        P.damage(s.dmg, s.kind === 'rock' ? '巨石擊中' : s.kind === 'fire' ? '冥火球擊中' : '水彈擊中');
+        world.msg(s.kind === 'rock' ? '被巨石擊中！' : s.kind === 'fire' ? '被冥火球擊中！' : '被水彈擊中！', 'alert', 2.5);
       }
       if (!dead) {
         const gy = FL.terrain.surface(s.pos.x, s.pos.z);

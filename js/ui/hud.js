@@ -612,7 +612,9 @@
 
     // Boss 血條
     bossBar() {
-      const B = this.world.ground.find(u => u.isBoss && !u.gone) || this.world.aircraft.find(a => a.isBoss && !a.crashed);
+      const W = this.world;
+      const B = W.ground.find(u => u.isBoss && u.alive && !u.gone) || W.aircraft.find(a => a.isBoss && a.alive) ||
+        W.ground.find(u => u.isBoss && !u.gone) || W.aircraft.find(a => a.isBoss && !a.crashed);
       if (!B) return;
       const g = this.g, s = this.s;
       const w = Math.min(this.W * 0.42, 420 * s), h = 9 * s;
