@@ -40,6 +40,24 @@
   ];
   const LEVEL_RULE = '戰況等級依時間或分數升級（先到者）：2 級 2.5 分鐘 / 300 分、3 級 6 分鐘 / 900 分、4 級 10 分鐘 / 1,800 分、5 級 14 分鐘 / 2,800 分、6 級 20 分鐘 / 4,200 分（新手難度時間 ×1.35、王牌 ×0.75）。';
 
+  // 測試存檔：網址加 ?save=<key> 時，戰區作戰直接從存檔的戰況開始（main.js 設定 FL.testSave）
+  const SAVES = {
+    boss: {
+      title: '雙 Boss 測試存檔',
+      note: '戰況 6、分數 4,200；深海巨怪（約 8 秒後浮出水面）與熔岩巨人都已出現。你在基地北方上空朝北飛：海怪在前方海灣追貨輪，巨人在後方東南山區走向基地。其他敵機要 1.5 分鐘以上才陸續出動。',
+      apply(M, w) {
+        M.level = 6; M.t = LEVELS[6].t * M.pace; M.score = LEVELS[6].s;
+        // 其他兵力延後，先專心打 Boss
+        M.capOn = true; M.capT = 0; M.fleetOn = true; M.fleetT = 0; M.raids = 1; M.raidT = 0; M.waveT = 180;
+        w.player.place(new Vec3(0, 2500, -1500), 0, 0, 0, 230);
+        w.player.ctl.throttle = 0.85;
+        M.spawnMonster(8);
+        M.spawnGiant();
+        w.msg('已載入測試存檔：戰況 6，深海巨怪與熔岩巨人都已出現', 'ok', 7);
+      }
+    }
+  };
+
   const THEATER = {
     id: 'theater', title: '戰區作戰', tag: '全部敵人 · 開放戰區',
     desc: '所有模式整合在同一個戰區：你從基地南方起飛，可以自由飛行、回基地起降整備、攔截敵機、攻擊地面車隊與艦隊、擋下轟炸機，最後迎戰兩隻 Boss。敵人會依戰況與條件陸續出動（見下方），擊落 / 摧毀敵人得分，分數越高戰況升級越快。保住基地（耐久 100%）並擊倒最終 Boss 熔岩巨人即勝利；被擊落時有兩架備用機。彈藥用完按 N 呼叫空投，或降落回基地整備。',
@@ -65,6 +83,8 @@
       // 開場兵力
       this.spawnUAV(0);
       this.spawnSite();
+      const save = FL.testSave && SAVES[FL.testSave];
+      if (save) { this.save = FL.testSave; save.apply(this, world); return; }
       world.msg('戰區作戰：保衛基地，擊倒所有來犯之敵', 'alert', 6);
       world.msg('偵察無人機在海灣上空（方位 ' + brg(world.player.pos, new Vec3(-4000, 0, -9000)) + '）；敵方車隊在海灣東岸（方位 ' + brg(world.player.pos, CONVOY_C) + '，' + km(world.player.pos, CONVOY_C) + ' km）', 'info', 9);
     },
@@ -163,7 +183,7 @@
       w.msg('空襲警報！兩架 Tu-95 轟炸機從北方 80 km 直撲基地（MiG-21 護航）', 'alert', 6);
       w.sound('launchWarn');
     },
-    spawnMonster() {
+    spawnMonster(surfaceIn) {
       const w = this.w, rnd = GR.seeded(77);
       const s1 = GR.findSpot(-1500, -12500, 800, 'sea', rnd, 90), s2 = GR.findSpot(-6500, -13000, 800, 'sea', rnd, 90);
       const route = (s) => [s, new Vec3(s.x + 2000, 0, s.z + 5000)];
@@ -172,7 +192,7 @@
         GR.spawn(w, 'CARGO', s2.x, s2.z, 2.6, { side: 'blue', passive: true, speed: 2.5, route: route(s2), loop: false, callsign: '貨輪 陽明' })
       ];
       const mp = GR.findSpot(-3200, -15800, 1500, 'sea', rnd, 80);
-      this.monster = new BS.SeaMonster({ ships: this.ships, surfaceIn: 20 });
+      this.monster = new BS.SeaMonster({ ships: this.ships, surfaceIn: surfaceIn || 20 });
       this.monster.place(mp.x, mp.z, hdgTo(mp, s1));
       w.ground.push(this.monster);
       w.msg('海灣出現巨大的海怪！牠正追著兩艘我方貨輪（方位 ' + brg(w.player.pos, mp) + '）', 'alert', 7);
@@ -314,5 +334,5 @@
   // 選單只保留：新手教學（tutorial.js 會插到最前面）+ 戰區作戰
   FL.MISSIONS.length = 0;
   FL.MISSIONS.push(THEATER);
-  FL.theater = { THEATER, RULES, LEVELS, SCORE };
+  FL.theater = { THEATER, RULES, LEVELS, SCORE, SAVES };
 })(window.FL);
