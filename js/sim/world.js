@@ -213,6 +213,7 @@
       } else this.fx.explosion(m.pos, m.vel.clone().scale(0.15), 0.55);
       this.sound('boom', { pos: m.pos.clone(), size: 0.6 });
       if (m.dud) { if (m.target === this.player) this.msg('訓練飛彈引爆（無傷害）', 'dim', 2.5); return; }
+      if (this.birds) this.birds.blast(m.pos, m.d.lethal * 1.5, m.owner === this.player);
       let hitAny = false;
       for (const u of this.ground) {
         if (!u.alive || (u === m.owner && m.t < 3)) continue;
@@ -258,6 +259,19 @@
 
     onKill(victim, killer, weapon) {
       victim.killer = killer;
+      if (victim.isEagle) {
+        this.fx.featherBurst(victim.pos, victim.vel, 60);
+        this.fx.explosion(victim.pos, victim.vel.clone().scale(0.3), 0.5);
+        this.sound('screech', { pos: victim.pos.clone() });
+        this.sound('boom', { pos: victim.pos.clone(), size: 0.8 });
+        this.shake = Math.max(this.shake || 0, 0.8);
+        if (killer === this.player) {
+          this.stats.kills++; this.stats.eagle = (this.stats.eagle || 0) + 1;
+          this.msg('巨鷹王被擊落了！漫天羽毛緩緩飄落……（' + weapon + '）', 'ok', 7);
+          this.sound('splash');
+        } else this.msg('巨鷹王墜落了！', 'ok', 5);
+        return;
+      }
       if (victim.isUFO) {
         this.fx.alienBlast(victim.pos, victim.vel);
         this.sound('boom', { pos: victim.pos.clone(), size: 1.0 });
@@ -355,7 +369,7 @@
               break;
             }
             if (hit) {
-              if (b.snow) this.fx.snowPuff(hit, a.vel); else if (a.isHero) this.fx.shieldHit(hit, a.vel); else this.fx.hitSparks(hit, a.vel);
+              if (b.snow) this.fx.snowPuff(hit, a.vel); else if (a.isHero) this.fx.shieldHit(hit, a.vel); else if (a.isEagle) this.fx.featherPuff(hit, a.vel); else this.fx.hitSparks(hit, a.vel);
               const wasAlive = a.alive;
               if (a.alive) a.damage(b.dmg, b.owner.t.gun.name);
               if (b.owner === this.player) { this.stats.gunHits++; this.sound('hit'); }
@@ -380,6 +394,10 @@
             break;
           }
         }
+        if (!dead && this.birds && this.birds.flocks.length && !b.aaa) {
+          const bd = this.birds.hitTest(b.prev, b.pos);
+          if (bd) { this.birds.kill(bd, b.owner === this.player, 'gun'); dead = true; }
+        }
         if (!dead) {
           const s = FL.terrain.surface(b.pos.x, b.pos.z);
           if (b.pos.y < s) {
@@ -398,10 +416,11 @@
         for (let i = list.length - 1; i >= 0; i--) {
           const f = list[i];
           f.t += dt;
-          f.vel.scale(Math.exp(-(f.isGift ? 0.4 : f.isFlare ? 1.4 : 3.0) * dt));
-          f.vel.y -= G * (f.isGift ? 0.8 : f.isFlare ? 0.35 : 0.05) * dt;
+          f.vel.scale(Math.exp(-(f.isGift ? 0.4 : f.isFeather ? 1.1 : f.isFlare ? 1.4 : 3.0) * dt));
+          f.vel.y -= G * (f.isGift ? 0.8 : f.isFeather ? 0.12 : f.isFlare ? 0.35 : 0.05) * dt;
           f.pos.addScaled(f.vel, dt);
-          if (f.isGift) { f.fxAcc = (f.fxAcc || 0) + dt; if (f.fxAcc > 0.08) { f.fxAcc = 0; this.fx.sparkle(f.pos, f.vel); } }
+          if (f.isFeather) { /* 巨鷹王的發熱羽毛：由 main.js 畫成大羽毛 */ }
+          else if (f.isGift) { f.fxAcc = (f.fxAcc || 0) + dt; if (f.fxAcc > 0.08) { f.fxAcc = 0; this.fx.sparkle(f.pos, f.vel); } }
           else if (f.isFlare) { f.fxAcc = (f.fxAcc || 0) + dt; if (f.fxAcc > 0.03) { f.fxAcc = 0; this.fx.flare(f.pos); } }
           if (f.t > f.life) { f.alive = false; list[i] = list[list.length - 1]; list.pop(); }
         }
@@ -449,6 +468,12 @@
           case 'liftoff': if (isP) this.msg('離地', 'dim', 2); break;
           case 'crash':
             if (ac.isUFO) { this.fx.alienBlast(ac.pos, null); this.msg('UFO 殘骸墜地……現場已被不明人士封鎖', 'dim', 5); break; }
+            if (ac.isEagle) {
+              if (FL.terrain.height(ac.pos.x, ac.pos.z) < 0) this.fx.waterSplash(ac.pos); else this.fx.groundImpact(ac.pos, 1.0);
+              this.fx.featherBurst(ac.pos, new Vec3(0, 8, 0), 40);
+              this.sound('thud', { pos: ac.pos.clone() });
+              break;
+            }
             if (ac.isROC) {
               if (FL.terrain.height(ac.pos.x, ac.pos.z) < 0) { this.fx.waterSplash(ac.pos); this.fx.explosion(ac.pos, null, 0.8); }
               else this.fx.groundImpact(ac.pos, 1.2);
@@ -482,8 +507,13 @@
           const b = A[j]; if (b.crashed) continue;
           const r = (a.t.radius + b.t.radius) * 0.45;
           if (a.pos.dist(b.pos) < r) {
+            if (!a.alive || !b.alive) continue;            // 已被擊毀的殘骸不再重複相撞
+            const boss = a.isBoss ? a : b.isBoss ? b : null;
+            if (boss) { if (this.time - (boss.bumpT || -9) < 2) continue; boss.bumpT = this.time; }
             this.fx.explosion(a.pos, a.vel.clone().scale(0.3), 1.2);
-            a.damage(500, '空中相撞'); b.damage(500, '空中相撞');
+            // 撞上巨鷹王：被翅膀撞開（重傷但不一定致命）；Boss 本身只受輕傷
+            const dmgTo = (x, o) => (x.isBoss ? 40 : o.isEagle ? 60 : 500);
+            a.damage(dmgTo(a, b), b.isEagle ? '撞上巨鷹王' : '空中相撞'); b.damage(dmgTo(b, a), a.isEagle ? '撞上巨鷹王' : '空中相撞');
             if (a === this.player || b === this.player) this.msg('空中相撞！', 'alert', 5);
           }
         }

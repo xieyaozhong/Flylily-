@@ -159,6 +159,16 @@
           if (o) o.src.frequency.exponentialRampToValueAtTime(42, o.t0 + 2.0);
           break;
         }
+        case 'screech': {
+          // 鷹嘯：高頻鋸齒波往下滑 + 沙啞噪音
+          const a2 = 1 / (1 + dist / 3000);
+          const o = this._burst(1.5, 2600, 0.32 * a2, 'sawtooth', delay);
+          if (o) { o.src.frequency.setValueAtTime(2300, o.t0); o.src.frequency.exponentialRampToValueAtTime(1500, o.t0 + 0.25); o.src.frequency.exponentialRampToValueAtTime(900, o.t0 + 1.4); }
+          const n = this._burst(1.3, 3200, 0.3 * a2, 'noise', delay, 4);
+          if (n) n.f.frequency.exponentialRampToValueAtTime(1400, n.t0 + 1.2);
+          break;
+        }
+        case 'wingbeat': { const a2 = 1 / (1 + dist / 800); const b = this._burst(0.55, 220, 0.6 * a2, 'noise', delay, 2); if (b) b.f.frequency.exponentialRampToValueAtTime(70, b.t0 + 0.5); break; }
         case 'thud': { const a2 = 1 / (1 + dist / 2000); this._burst(0.7, 95, 0.95 * a2, 'noise', delay, 3); break; }
         case 'pickup': this._beep(880, 0.09, 0.06, 0, 'sine'); this._beep(1320, 0.09, 0.06, 0.09, 'sine'); this._beep(1760, 0.16, 0.06, 0.18, 'sine'); break;
         case 'birdstrike': this._burst(0.12, 1400, 0.6); this._burst(0.35, 380, 0.5); break;

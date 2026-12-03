@@ -187,6 +187,149 @@
     return mb.build();
   }
 
+
+  /* ================= 巨鷹王 =================
+   * 以真實金鵰的比例建模（單位：公尺），繪製時放大 EAGLE.k 倍（翼展約 60 m）。
+   * 身體、左右內翼、左右外翼（含分岔的初級飛羽）、雙腳分開建模，由 eagle.js 依拍翅相位擺姿勢。
+   */
+  const EAGLE = { k: 28, sh: [0.085, 0.045, -0.1], arm: 0.4, hand: 0.27, hip: [0.055, -0.075, 0.07] };
+  const EC = {
+    back: [0.3, 0.2, 0.12, 0.18], back2: [0.37, 0.26, 0.15, 0.18], belly: [0.25, 0.17, 0.1, 0.15], belly2: [0.4, 0.29, 0.18, 0.15],
+    nape: [0.88, 0.64, 0.27, 0.3], face: [0.33, 0.23, 0.14, 0.2], covert: [0.56, 0.41, 0.23, 0.2], covert2: [0.46, 0.33, 0.19, 0.2],
+    flight: [0.17, 0.12, 0.08, 0.2], flight2: [0.22, 0.16, 0.1, 0.2], under: [0.38, 0.29, 0.2, 0.15], under2: [0.3, 0.23, 0.16, 0.15],
+    tipc: [0.07, 0.06, 0.05, 0.2], gold: [1.0, 0.78, 0.24, 0.9], gold2: [0.95, 0.62, 0.16, 0.9], cere: [0.98, 0.8, 0.2, 0.4],
+    beak: [0.24, 0.22, 0.21, 0.55], eye: [1.0, 0.56, 0.08, 0.95], pupil: [0.02, 0.02, 0.02, 0.9], brow: [0.2, 0.14, 0.09, 0.2],
+    foot: [0.95, 0.76, 0.2, 0.35], claw: [0.07, 0.06, 0.06, 0.6], tail: [0.35, 0.25, 0.15, 0.2], band: [0.11, 0.08, 0.06, 0.2]
+  };
+  // 兩點之間的錐管
+  function tube(mb, p0, p1, r0, r1, seg, col) {
+    const d = Vec3.sub(p1, p0).normalize();
+    const ref = Math.abs(d.y) < 0.9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0);
+    const u = ref.cross(d).normalize(), v = d.cross(u).normalize();
+    const ring = (c, r) => { const o = []; for (let i = 0; i <= seg; i++) { const a = i / seg * Math.PI * 2; o.push(c.clone().addScaled(u, Math.cos(a) * r).addScaled(v, Math.sin(a) * r)); } return o; };
+    const A = ring(p0, r0), B = ring(p1, r1);
+    for (let i = 0; i < seg; i++) mb.quad(A[i], B[i], B[i + 1], A[i + 1], typeof col === 'function' ? col(i / seg) : col);
+    if (r1 < 0.002) return;
+    for (let i = 0; i < seg; i++) mb.tri(p1, B[i + 1], B[i], typeof col === 'function' ? col(1) : col);
+  }
+  // 一根羽毛：沿 dir 伸出、往 side 方向展開寬度（前窄後寬的不對稱羽片），nrm 為厚度 / 上捲方向
+  function feather(mb, base, dir, side, nrm, len, w0, w1, curl, col, colBot, colTip) {
+    const ts = [0, 0.35, 0.7, 0.9, 1];
+    const pts = ts.map(t => {
+      const w = t < 1 ? w0 + (w1 - w0) * t : w1 * 0.35;
+      const c = base.clone().addScaled(dir, len * t).addScaled(nrm, curl * t * t);
+      return { L: c.clone().addScaled(side, -w * 0.32), C: c.clone().addScaled(nrm, len * 0.012 + w * 0.06), Cb: c.clone().addScaled(nrm, -w * 0.05), T: c.clone().addScaled(side, w * 0.68), t };
+    });
+    for (let k = 0; k < pts.length - 1; k++) {
+      const a = pts[k], b = pts[k + 1];
+      const ct = colTip && b.t > 0.8 ? colTip : col, cb = colTip && b.t > 0.8 ? colTip : (colBot || col);
+      mb.quad(a.L, b.L, b.C, a.C, ct); mb.quad(a.C, b.C, b.T, a.T, ct);
+      mb.quad(a.L, a.Cb, b.Cb, b.L, cb); mb.quad(a.Cb, a.T, b.T, b.Cb, cb);
+    }
+  }
+  function egBody() {
+    const mb = MB(), L2 = M2();
+    // 軀幹：背部深褐、腹部帶淺色縱紋
+    mb.loft([[-0.29, 0.055, 0.06, 0.035], [-0.22, 0.09, 0.095, 0.02], [-0.12, 0.125, 0.13, 0.0], [0.0, 0.135, 0.135, -0.01],
+      [0.12, 0.115, 0.11, 0.0], [0.24, 0.07, 0.065, 0.015], [0.32, 0.042, 0.032, 0.02]], 16, (th, z) => {
+      const h = hash(Math.round(z * 40), Math.round(th * 2.6), 3), c = Math.cos(th);
+      if (c < -0.25) return h < 0.3 ? EC.belly2 : EC.belly;
+      return h < 0.22 ? EC.back2 : EC.back;
+    });
+    // 頸與頭：金色後頸是「王冠」
+    mb.loft([[-0.27, 0.06, 0.068, 0.04], [-0.33, 0.07, 0.077, 0.05], [-0.4, 0.072, 0.074, 0.056], [-0.45, 0.056, 0.057, 0.05], [-0.48, 0.034, 0.036, 0.042]], 14,
+      (th, z) => { const c = Math.cos(th); return c > 0.1 || (z > -0.4 && c > -0.4) ? (hash(Math.round(z * 60), Math.round(th * 3), 5) < 0.3 ? EC.gold2 : EC.nape) : EC.face; });
+    // 喙：黃色蠟膜 + 深色鉤嘴
+    mb.loft([[-0.476, 0.032, 0.03, 0.042], [-0.498, 0.025, 0.027, 0.038]], 10, () => EC.cere);
+    mb.loft([[-0.497, 0.024, 0.026, 0.037], [-0.525, 0.017, 0.021, 0.031], [-0.548, 0.009, 0.013, 0.017], [-0.56, 0.004, 0.006, 0.0], [-0.562, 0.001, 0.002, -0.012]], 10, () => EC.beak);
+    mb.loft([[-0.49, 0.018, 0.009, 0.014], [-0.535, 0.01, 0.006, 0.012], [-0.548, 0.002, 0.002, 0.012]], 8, () => EC.beak);
+    // 眼睛與眉骨（兇猛的表情）
+    for (const sx of [1, -1]) {
+      L2.sphere(mb, 0.044 * sx, 0.064, -0.447, 0.0115, EC.eye, 10);
+      L2.sphere(mb, 0.053 * sx, 0.064, -0.452, 0.0052, EC.pupil, 8);
+      L2.obox(mb, 0.043 * sx, 0.079, -0.448, 0.017, 0.0055, 0.022, EC.brow, 0.25, -0.35 * sx);
+    }
+    // 金色冠羽
+    for (let i = -2; i <= 2; i++) {
+      const base = new Vec3(i * 0.014, 0.118 - Math.abs(i) * 0.006, -0.405);
+      const dir = new Vec3(i * 0.32, 0.62, 0.72).normalize();
+      const side = new Vec3(1, 0, 0), nrm = dir.cross(side).normalize();
+      feather(mb, base, dir, side, nrm, 0.13 - Math.abs(i) * 0.018, 0.022, 0.016, -0.02, EC.gold, EC.gold2);
+    }
+    // 尾羽扇
+    for (let i = 0; i < 11; i++) {
+      const a = (i - 5) / 5 * 0.36;
+      const dir = new Vec3(Math.sin(a), 0.05, Math.cos(a)).normalize(), side = new Vec3(Math.cos(a), 0, -Math.sin(a));
+      const base = new Vec3(Math.sin(a) * 0.03, 0.022 - Math.abs(i - 5) * 0.0015, 0.26);
+      feather(mb, base, dir, side.scale(i < 5 ? -1 : 1), new Vec3(0, 1, 0), 0.33 - Math.abs(i - 5) * 0.008, 0.032, 0.05, 0.01, i % 2 ? EC.tail : EC.back2, EC.under2, EC.band);
+    }
+    // 尾上覆羽
+    mb.loft([[0.2, 0.08, 0.04, 0.035], [0.3, 0.07, 0.025, 0.03], [0.38, 0.03, 0.01, 0.026]], 10, (th) => (Math.cos(th) > 0 ? EC.back2 : EC.under2));
+    return mb.build();
+  }
+  // 內翼：肩到肘（原點在肩，往 sx 方向伸出）。覆羽 + 次級飛羽
+  function egArm(sx) {
+    const mb = MB(), A = EAGLE.arm;
+    const X = (x) => x * sx;
+    mb.wing({ x: 0, y: 0.006, z: -0.03, c: 0.17 }, { x: X(A), y: 0.006, z: -0.02, c: 0.15 }, 0.16, EC.covert, false, EC.under);
+    mb.wing({ x: 0, y: 0.003, z: 0.07, c: 0.1 }, { x: X(A), y: 0.003, z: 0.07, c: 0.09 }, 0.06, EC.covert2, false, EC.under2);
+    for (let i = 0; i < 10; i++) {
+      const x0 = 0.01 + i * A / 10, len = 0.25 + (hash(i, 1, sx) - 0.5) * 0.03;
+      feather(mb, new Vec3(X(x0 + 0.02), 0, 0.09), new Vec3(sx * 0.04, 0, 1).normalize(), new Vec3(sx, 0, 0), new Vec3(0, 1, 0), len, 0.05, 0.052, -0.006,
+        i % 2 ? EC.flight : EC.flight2, EC.under2, EC.tipc);
+    }
+    return mb.build();
+  }
+  // 外翼：肘到腕 + 分岔的初級飛羽（原點在肘）
+  function egHand(sx) {
+    const mb = MB(), H = EAGLE.hand;
+    const X = (x) => x * sx;
+    mb.wing({ x: 0, y: 0.006, z: -0.02, c: 0.15 }, { x: X(H), y: 0.006, z: 0.02, c: 0.1 }, 0.14, EC.covert, false, EC.under);
+    mb.wing({ x: 0, y: 0.003, z: 0.07, c: 0.09 }, { x: X(H * 0.9), y: 0.003, z: 0.08, c: 0.07 }, 0.06, EC.covert2, false, EC.under2);
+    for (let i = 0; i < 5; i++) {
+      const x0 = 0.01 + i * H * 0.16, len = 0.24 - i * 0.012;
+      feather(mb, new Vec3(X(x0 + 0.02), 0, 0.09), new Vec3(sx * (0.06 + i * 0.05), 0, 1).normalize(), new Vec3(sx, 0, 0), new Vec3(0, 1, 0), len, 0.05, 0.05, -0.006,
+        i % 2 ? EC.flight : EC.flight2, EC.under2, EC.tipc);
+    }
+    // 7 根分岔的初級飛羽（鷹的「手指」）
+    const LEN = [0.25, 0.33, 0.39, 0.4, 0.38, 0.34, 0.29];
+    for (let i = 0; i < 7; i++) {
+      const a = -0.14 + i * 0.2;                     // 0 = 正向外，越後面越往後掃
+      const dir = new Vec3(sx * Math.cos(a), 0, Math.sin(a)).normalize();
+      const side = new Vec3(-Math.sin(a) * sx, 0, Math.cos(a)).scale(1);
+      const base = new Vec3(X(H - 0.02 - i * 0.012), 0.002 * i, 0.0 + i * 0.03);
+      feather(mb, base, dir, side, new Vec3(0, 1, 0), LEN[i], 0.07, 0.04, 0.035, EC.flight, EC.under2, EC.tipc);
+    }
+    return mb.build();
+  }
+  // 腳：原點在髖，預設往 -y 伸出；羽毛「褲子」+ 黃色腳 + 黑色利爪
+  function egLeg() {
+    const mb = MB();
+    tube(mb, new Vec3(0, 0.02, 0), new Vec3(0, -0.1, 0.005), 0.042, 0.036, 10, (u) => (hash(Math.round(u * 10), 2, 9) < 0.3 ? EC.belly2 : EC.belly));
+    tube(mb, new Vec3(0, -0.095, 0.005), new Vec3(0, -0.13, 0.0), 0.04, 0.02, 10, EC.belly2);
+    tube(mb, new Vec3(0, -0.12, 0), new Vec3(0, -0.2, -0.004), 0.017, 0.015, 8, EC.foot);
+    const F = new Vec3(0, -0.2, -0.004);
+    const toes = [[-0.34, -1, 0.07], [0, -1, 0.08], [0.34, -1, 0.07], [0, 1, 0.055]];
+    for (const [a, fz, L] of toes) {
+      const d1 = new Vec3(Math.sin(a), -0.15, fz * Math.cos(a)).normalize();
+      const j = F.clone().addScaled(d1, L * 0.55), e = j.clone().addScaled(new Vec3(d1.x, -0.6, d1.z).normalize(), L * 0.45);
+      tube(mb, F, j, 0.011, 0.009, 6, EC.foot);
+      tube(mb, j, e, 0.009, 0.007, 6, EC.foot);
+      // 利爪：往下彎的黑色錐
+      const c1 = e.clone().addScaled(new Vec3(d1.x * 0.6, -0.4, d1.z * 0.6).normalize(), 0.022);
+      const c2 = c1.clone().addScaled(new Vec3(d1.x * 0.1, -1, d1.z * 0.1).normalize(), 0.02);
+      tube(mb, e, c1, 0.007, 0.004, 6, EC.claw);
+      tube(mb, c1, c2, 0.004, 0.0005, 6, EC.claw);
+    }
+    return mb.build();
+  }
+  // 巨鷹王灑出的發熱羽毛（干擾紅外線飛彈）：一根約 6 m 的大羽毛
+  function featherBig() {
+    const mb = MB();
+    feather(mb, new Vec3(0, 0, -3), new Vec3(0, 0, 1), new Vec3(1, 0, 0), new Vec3(0, 1, 0), 6, 1.0, 1.3, 0.4, [0.62, 0.45, 0.25, 0.4], [0.5, 0.36, 0.2, 0.3], [0.2, 0.14, 0.09, 0.3]);
+    return mb.build();
+  }
+
   const MESHES = {
     crate, boulder,
     gi_torso: gTorso, gi_pelvis: gPelvis, gi_head: gHead,
@@ -194,10 +337,12 @@
     gi_farm: () => gLimb(GIANT.farm, 6, 6.5, 73, 9.5),
     gi_thigh: () => gLimb(GIANT.thigh, 9.5, 8, 81),
     gi_shin: gShin,
-    sm_head: smHead
+    sm_head: smHead,
+    eg_body: egBody, eg_armR: () => egArm(1), eg_armL: () => egArm(-1), eg_handR: () => egHand(1), eg_handL: () => egHand(-1), eg_leg: egLeg,
+    feather_big: featherBig
   };
   for (const k of Object.keys(BIRDS)) for (let f = 0; f < 5; f++) MESHES['bird_' + k + f] = ((kk, ff) => () => bird(kk, ff))(k, f);
   for (let i = 0; i < TENT.n; i++) MESHES['tseg' + i] = ((ii) => () => tSeg(ii))(i);
 
-  FL.models3 = { MESHES, BIRDS, GIANT, TENT, tentR, hash };
+  FL.models3 = { MESHES, BIRDS, GIANT, TENT, EAGLE, tentR, hash };
 })(window.FL);
