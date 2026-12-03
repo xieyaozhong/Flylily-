@@ -252,6 +252,7 @@
     const mm = Math.floor(S.flight / 60), ss = Math.floor(S.flight % 60);
     const rows = [
       ['任務', game.mission.title],
+      ...(w.theater ? [['分數', w.theater.score.toLocaleString()], ['戰況等級', w.theater.level + ' / 6'], ['基地耐久', w.theater.base + '%'], ['剩餘備用機', String(w.theater.lives)]] : []),
       ['飛行時間', mm + ':' + String(ss).padStart(2, '0')],
       ['擊落', String(S.kills - (S.groundKills || 0))],
       ['飛彈 發射 / 命中', S.missiles + ' / ' + S.missileHits],
@@ -276,7 +277,7 @@
 
   function nextMissionOf(m) {
     if (!m) return null;
-    if (m.tutorial) return FL.MISSIONS.find(x => x.id === 'bfm');
+    if (m.tutorial) return FL.MISSIONS.find(x => !x.tutorial);
     const i = FL.MISSIONS.indexOf(m);
     return FL.MISSIONS[i + 1] || null;
   }
@@ -795,6 +796,11 @@
     }
     updateCamera(dt);
     render();
+    // 備用機升空（換了一架玩家飛機）：回座艙視角、結束自動追擊
+    if (w && w.player && game.lastPlayer !== w.player) {
+      if (game.lastPlayer && game.state === 'playing') { game.view = 'cockpit'; game.padlock = false; endPursuit(''); game.scopeAuto = null; if (game.input.syncThrottle) game.input.syncThrottle(w.player.ctl.throttle); }
+      game.lastPlayer = w.player;
+    }
     // 觸控版：瞄準鏡在左上，訊息往下排
     const sv = game.scopeView;
     game.msgTop = Math.max(game.tutBottom || 0, game.touchUI && sv ? sv.rect.y + sv.rect.h : 0);
@@ -969,7 +975,7 @@
   }
   function buildMenu() {
     const box = $('#missions');
-    selMission = store.get('flylily-tut-done') ? FL.MISSIONS.find(m => m.id === 'bfm') : FL.MISSIONS[0];
+    selMission = store.get('flylily-tut-done') ? FL.MISSIONS.find(m => !m.tutorial) : FL.MISSIONS[0];
     buildMissionList();
     box.addEventListener('click', e => {
       const b = e.target.closest('.mission'); if (!b) return;
@@ -1026,6 +1032,13 @@
     $('#b-title').textContent = m.title;
     $('#b-tag').textContent = m.tag;
     $('#b-desc').textContent = m.desc;
+    // 戰區作戰：每種敵人的出發條件
+    const rb = $('#b-rules');
+    if (rb) {
+      const esc = (t) => String(t).replace(/[<>&]/g, '');
+      rb.innerHTML = m.rules ? '<details><summary>敵人出發條件（' + m.rules.length + ' 種）</summary><table>' +
+        m.rules.map(r => '<tr><th>' + esc(r[0]) + '</th><td>' + esc(r[1]) + '</td></tr>').join('') + '</table><p class="lvrule">' + esc(m.levelRule || '') + '</p></details>' : '';
+    }
   }
   function hideAll() { $$('.screen').forEach(s => s.classList.remove('show')); }
   function showMenu() {

@@ -68,6 +68,8 @@
         if (Math.random() < 0.7) g.fillText('HUD ERR ▒▒ 0x' + Math.floor(Math.random() * 65535).toString(16).toUpperCase(), W / 2, H * 0.22);
       }
       if (game.hudOn && game.scopeView) this.scopeOverlay(game.scopeView);
+      this.stackY = game.touchUI ? this.safe.t + 30 * this.s : 12 * this.s;   // 畫面上方中央的資訊堆疊
+      if (game.hudOn) this.theaterInfo();
       if (game.hudOn && game.pursuit) this.pursuitInfo(game.pursuit);
       if (game.hudOn) { this.bossBar(); this.supplyMarkers(); this.threatMarkers(); this.rearmBar(); }
       this.messages();
@@ -539,7 +541,8 @@
       const name = T.isGround ? T.t.tag : T.callsign;
       const txt = '◆ 自動追擊 ' + name + '  ' + (this.metric ? (R / 1000).toFixed(1) + ' km' : (R / 1852).toFixed(1) + ' nm') + '  ' + st +
         (Pu.boost > 1.05 ? '  噴氣加速 ×' + Pu.boost.toFixed(1) : '') + (Pu.pullUp ? '  地形迴避' : '');
-      const y = this.game.touchUI ? this.safe.t + 40 * s : 20 * s + (this.game.scopeView && !this.game.touchUI ? 0 : 0);
+      const y = this.stackY + 12 * s;
+      this.stackY += 28 * s;
       g.globalAlpha = 1; g.shadowBlur = 0;
       g.font = `700 ${Math.round(13 * s)}px "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif`;
       g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -559,14 +562,50 @@
       }
     }
 
+    // 戰區作戰：戰況、分數、基地耐久、備用機、主要威脅
+    theaterInfo() {
+      const T = this.world.theater;
+      if (!T || this.world.mission !== T) return;
+      const g = this.g, s = this.s;
+      const parts = ['戰況 ' + T.level + '/6', '分數 ' + T.score.toLocaleString(), '基地 ' + T.base + '%', '備用機 ×' + T.lives];
+      const th = T.threats();
+      const line = parts.join('  ·  ');
+      g.save(); g.globalAlpha = 1; g.shadowBlur = 0;
+      g.font = `700 ${Math.round(12 * s)}px "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif`;
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      const y = this.stackY + 9 * s;
+      const w = g.measureText(line).width + 18 * s;
+      g.fillStyle = 'rgba(6,10,14,0.62)'; g.fillRect(this.W / 2 - w / 2, y - 9 * s, w, 18 * s);
+      g.fillStyle = T.base < 50 ? '#ffb08a' : '#d9ecff';
+      g.fillText(line, this.W / 2, y);
+      // 剛得分
+      if (T.lastPts && this.world.time - T.lastPts.t < 2) {
+        g.fillStyle = T.lastPts.pts > 0 ? '#8dffa8' : '#ff6b5e';
+        g.textAlign = 'left';
+        g.fillText((T.lastPts.pts > 0 ? '+' : '') + T.lastPts.pts, this.W / 2 + w / 2 + 6 * s, y);
+        g.textAlign = 'center';
+      }
+      this.stackY += 20 * s;
+      if (th.length) {
+        const t2 = '⚠ ' + th.join('  ·  ');
+        const y2 = this.stackY + 8 * s;
+        const w2 = g.measureText(t2).width + 16 * s;
+        g.fillStyle = 'rgba(40,6,4,0.62)'; g.fillRect(this.W / 2 - w2 / 2, y2 - 8 * s, w2, 16 * s);
+        g.fillStyle = this.blink ? '#ff8a6a' : '#ffc0a8';
+        g.fillText(t2, this.W / 2, y2);
+        this.stackY += 18 * s;
+      }
+      g.restore();
+    }
+
     // Boss 血條
     bossBar() {
       const B = this.world.ground.find(u => u.isBoss && !u.gone);
       if (!B) return;
       const g = this.g, s = this.s;
       const w = Math.min(this.W * 0.42, 420 * s), h = 9 * s;
-      let y = this.game.touchUI ? this.safe.t + 40 * s : 22 * s;
-      if (this.game.pursuit) y += 30 * s;
+      const y = this.stackY + 16 * s;
+      this.stackY += 30 * s;
       const x = this.W / 2 - w / 2;
       g.save(); g.globalAlpha = 1; g.shadowBlur = 0;
       g.font = `700 ${Math.round(13 * s)}px "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif`;
