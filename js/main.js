@@ -107,6 +107,7 @@
     R.addMesh('chute', FL.eggs.chuteMesh());
     for (const [k, f] of Object.entries(FL.models2.MESHES)) R.addMesh(k, f());
     for (const [k, f] of Object.entries(FL.models3.MESHES)) R.addMesh(k, f());
+    for (const [k, f] of Object.entries(FL.models4.MESHES)) R.addMesh(k, f());
     const md = { 'AIM-9X': [0.88, 0.88, 0.86], 'AIM-120C': [0.9, 0.9, 0.88], 'R-73': [0.78, 0.8, 0.74], 'R-77': [0.76, 0.78, 0.74],
       'R-60': [0.8, 0.8, 0.76], 'AGM-65': [0.62, 0.64, 0.58], 'SA-8': [0.86, 0.86, 0.82], 'SA-N-7': [0.88, 0.88, 0.86] };
     for (const k in FL.MISSILES) {

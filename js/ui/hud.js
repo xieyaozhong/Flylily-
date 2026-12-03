@@ -71,7 +71,7 @@
       this.stackY = game.touchUI ? this.safe.t + 30 * this.s : 12 * this.s;   // 畫面上方中央的資訊堆疊
       if (game.hudOn) this.theaterInfo();
       if (game.hudOn && game.pursuit) this.pursuitInfo(game.pursuit);
-      if (game.hudOn) { this.bossBar(); this.supplyMarkers(); this.threatMarkers(); this.rearmBar(); }
+      if (game.hudOn) { this.bossBar(); this.supplyMarkers(); this.threatMarkers(); this.rearmBar(); this.carrierGuide(); }
       this.messages();
       this.warnings();
       if (game.tutPoint) this.pointer(game.tutPoint);
@@ -367,6 +367,17 @@
 
     ils(bs, P, hudR) {
       const s = this.s;
+      const cg = FL.carrier && FL.carrier.guide(this.world);
+      if (cg) {
+        // 航艦進場：下滑道 3.5°、對準斜角甲板
+        const k = 70 * s;
+        this.pen(0.95, 2);
+        const lx = bs.x - clamp(cg.locDev / 2.5, -1, 1) * k * 1.4, gy = bs.y + clamp(cg.gsDev / 0.7, -1, 1) * k;
+        this.line(lx, bs.y - k, lx, bs.y + k);
+        this.line(bs.x - k, gy, bs.x + k, gy);
+        this.text('CV ' + (this.metric ? (cg.along / 1000).toFixed(1) + ' KM' : (cg.along / 1852).toFixed(1) + ' NM'), bs.x, bs.y - hudR * 0.93 + 46 * s, 13);
+        return;
+      }
       let best = null;
       for (const rw of FL.terrain.AIRPORT.runways) {
         const dx = P.pos.x - rw.thr.x, dz = P.pos.z - rw.thr.z;
@@ -522,7 +533,8 @@
         else { this.line(p.x - r * 0.7, y - r * 0.7, p.x + r * 0.7, y + r * 0.7); this.line(p.x + r * 0.7, y - r * 0.7, p.x - r * 0.7, y + r * 0.7); }
         if (rng < 30000 && u.alive) {
           g.font = `${Math.round(11 * s)}px "B612", "PingFang TC", "Noto Sans TC", monospace`; g.textAlign = 'center'; g.textBaseline = 'bottom';
-          g.fillText(u.t.tag + ' ' + (this.metric ? (rng / 1000).toFixed(1) + 'km' : (rng / 1852).toFixed(1) + 'nm'), p.x, y - r - 2 * s);
+          const tag = u.isMonster && u.hidden ? (u.eyes ? '巨怪（水下）' : '⚠ 觸手竄出') : u.t.tag;
+          g.fillText(tag + ' ' + (this.metric ? (rng / 1000).toFixed(1) + 'km' : (rng / 1852).toFixed(1) + 'nm'), p.x, y - r - 2 * s);
         }
       }
       g.globalAlpha = 1;
@@ -685,9 +697,38 @@
       g.fillStyle = 'rgba(6,14,8,0.72)'; g.fillRect(x - 10 * s, y - 26 * s, w + 20 * s, h + 36 * s);
       g.font = `700 ${Math.round(13 * s)}px "PingFang TC", "Noto Sans TC", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'bottom';
       g.fillStyle = '#c8ffd4';
-      g.fillText('地勤整備中：' + (k < 0.4 ? '掛載飛彈' : k < 0.75 ? '加油' : '檢修機體') + '  ' + Math.round(k * 100) + '%', this.W / 2, y - 4 * s);
+      g.fillText((S.onDeck ? '甲板整備中：' : '地勤整備中：') + (k < 0.4 ? '掛載飛彈' : k < 0.75 ? '加油' : '檢修機體') + '  ' + Math.round(k * 100) + '%', this.W / 2, y - 4 * s);
       g.fillStyle = 'rgba(120,255,160,0.2)'; g.fillRect(x, y, w, h);
       g.fillStyle = '#7dff9a'; g.fillRect(x, y, w * k, h);
+      g.restore();
+    }
+
+    // 航艦進場指引（駕駛艙與外部視角都顯示）：距離、甲板上方高度、下滑道光球、左右修正
+    carrierGuide() {
+      const cg = FL.carrier && FL.carrier.guide(this.world);
+      if (!cg || cg.along > 9000) return;
+      const g = this.g, s = this.s, P = this.P;
+      const want = Math.tan(3.5 * DEG) * cg.along;
+      const w = 300 * s, h = 64 * s, x = this.W / 2 - w / 2, y = this.H * (this.compact ? 0.66 : 0.7);
+      g.save(); g.shadowBlur = 0; g.globalAlpha = 1;
+      g.fillStyle = 'rgba(6,14,8,0.66)'; g.fillRect(x, y, w, h);
+      g.font = `700 ${Math.round(12.5 * s)}px "PingFang TC", "Noto Sans TC", sans-serif`; g.textAlign = 'left'; g.textBaseline = 'top';
+      g.fillStyle = '#c8ffd4';
+      const kt = Math.round((P.data.V || P.vel.len()) * 1.944);
+      g.fillText('航艦進場 ' + (cg.along / 1000).toFixed(1) + ' km　甲板上方 ' + Math.round(cg.h) + ' m（理想 ' + Math.round(want) + '）', x + 10 * s, y + 7 * s);
+      const spd = kt > 175 ? '太快' : kt < 125 ? '太慢' : '正常';
+      const lat = Math.abs(cg.locDev) < 1 ? '對準' : cg.locDev > 0 ? '偏右 → 往左修' : '偏左 → 往右修';
+      g.fillStyle = spd === '正常' ? '#c8ffd4' : '#ffd479';
+      g.fillText(kt + ' kt（' + spd + '，建議 135–165）', x + 10 * s, y + 25 * s);
+      g.fillStyle = lat === '對準' ? '#c8ffd4' : '#ffd479';
+      g.fillText(lat + (P.gearPos < 0.98 ? '　放下起落架！' : ''), x + 10 * s, y + 43 * s);
+      // 光學助降鏡：中間綠色基準線，光球在上 = 太高、在下 = 太低
+      const bx = x + w - 28 * s, bh = h - 12 * s, by = y + 6 * s;
+      g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(bx - 9 * s, by, 18 * s, bh);
+      g.fillStyle = '#7dff9a'; g.fillRect(bx - 16 * s, by + bh / 2 - 1.5 * s, 8 * s, 3 * s); g.fillRect(bx + 8 * s, by + bh / 2 - 1.5 * s, 8 * s, 3 * s);
+      const dev = clamp(cg.gsDev / 1.5, -1, 1);
+      g.fillStyle = dev < -0.66 ? '#ff5a4a' : '#ffb347';
+      g.beginPath(); g.arc(bx, by + bh / 2 - dev * bh * 0.42, 6 * s, 0, Math.PI * 2); g.fill();
       g.restore();
     }
 

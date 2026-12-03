@@ -14,6 +14,7 @@
       this.flares = [];
       this.decoys = [];
       this.ground = [];           // 地面 / 海上單位（含 Boss）
+      if (FL.terrain.decks) FL.terrain.decks.length = 0;   // 航艦甲板（carrier.js）
       this.bossShots = [];        // Boss 投射物（巨石、水彈）
       this.shake = 0;             // 鏡頭震動（巨人腳步等）
       this.birds = FL.Birds ? new FL.Birds(this) : null;
@@ -382,14 +383,14 @@
         }
         if (!dead && this.ground.length) {
           for (const u of this.ground) {
-            if (u === b.owner || !u.alive || b.aaa) continue;
+            if (u === b.owner || !u.alive || (b.aaa && !u.isMonster)) continue;
             const dx = u.pos.x - b.pos.x, dz = u.pos.z - b.pos.z, R = u.t.len / 2 + 12;
             if (dx * dx + dz * dz > R * R || Math.abs(u.pos.y - b.pos.y) > u.t.h + 12) continue;
             const hit = u.segHit(b.prev, b.pos);
             if (!hit) continue;
             this.fx.hitSparks(hit, new Vec3());
             if (b.owner === this.player) { this.stats.gunHits++; this.sound('hit'); }
-            if (u.damage(b.dmg, b.owner.t.gun.name, true, hit)) this.onGroundKill(u, b.owner, b.owner.t.gun.name);
+            if (u.damage(b.aaa ? b.dmg * 0.12 : b.dmg, b.owner.t.gun.name, true, hit)) this.onGroundKill(u, b.owner, b.owner.t.gun.name);
             dead = true;
             break;
           }
@@ -542,6 +543,8 @@
         }
       }
       for (const u of this.ground) u.update(dt, this);
+      // 縮回海裡的觸手從清單移除
+      if (this.ground.some(u => u.gone && u.typeKey === 'TENTACLE')) this.ground = this.ground.filter(u => !(u.gone && u.typeKey === 'TENTACLE'));
       if (this.bossShots.length) FL.bosses.updateShots(this, dt);
       if (this.birds && this.player) this.birds.update(dt);
       if (this.supply) this.supply.update(dt);
@@ -552,7 +555,18 @@
         const p = this.player;
         for (const u of this.ground) {
           if (u.gone || Math.abs(u.pos.x - p.pos.x) > u.t.len || Math.abs(u.pos.z - p.pos.z) > u.t.len) continue;
-          if (u.distTo(p.pos) < 1.5) { this.fx.explosion(p.pos, null, 1.2); p.damage(500, '撞上' + u.t.tag); this.msg('撞上' + u.t.tag + '！', 'alert', 5); }
+          if (u.distTo(p.pos) >= 1.5) continue;
+          if (u.isMonster) {
+            // 撞上巨怪 / 觸手：被拍開（重傷但不一定致命）
+            if (this.time - (p.monsterBumpT || -9) < 1.2) continue;
+            p.monsterBumpT = this.time;
+            p.damage(35, '撞上' + u.t.tag);
+            p.vel.add(Vec3.sub(p.pos, u.pos).normalize().scale(25)).add(new Vec3(0, 15, 0));
+            this.fx.waterSplash(p.pos); this.shake = Math.max(this.shake || 0, 1);
+            this.msg('撞上' + u.t.tag + '！', 'alert', 3);
+            continue;
+          }
+          this.fx.explosion(p.pos, null, 1.2); p.damage(500, '撞上' + (u.isCarrier ? u.t.tag + '艦體' : u.t.tag)); this.msg('撞上' + u.t.tag + '！', 'alert', 5);
         }
       }
       if (this.player) {
