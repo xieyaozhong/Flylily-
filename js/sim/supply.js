@@ -60,22 +60,25 @@
       const onPave = P.alive && P.onGround && FL.terrain.onPavement(P.pos.x, P.pos.z);
       const gs = P.data.gs !== undefined ? P.data.gs : P.data.V;   // 地速（不受風影響）
       const parked = onPave && gs < 2;
+      const deck = onPave && FL.terrain.deckAt && FL.terrain.deckAt(P.pos.x, P.pos.z);
+      const crew = deck ? '甲板人員' : '地勤';
+      this.onDeck = !!deck;
       if (onPave && !parked && gs < 25 && this.needsGround(P)) {
         this.groundT = 0;
         this.idleWarnT -= dt;
-        if (this.idleWarnT <= 0) { this.idleWarnT = 8; w.msg('地勤待命：收油門、按 B 煞車停妥即開始整備', 'info', 3.5); }
+        if (this.idleWarnT <= 0) { this.idleWarnT = 8; w.msg(crew + '待命：收油門、按 B 煞車停妥即開始整備', 'info', 3.5); }
       } else if (parked && this.needsGround(P)) {
         if (P.ctl.throttle > 0.45) {
           this.groundT = 0;
           this.idleWarnT -= dt;
-          if (this.idleWarnT <= 0) { this.idleWarnT = 6; w.msg('地勤待命：收油門到慢車即開始整備', 'info', 3); }
+          if (this.idleWarnT <= 0) { this.idleWarnT = 6; w.msg(crew + '待命：收油門到慢車即開始整備', 'info', 3); }
         } else {
-          if (this.groundT === 0) { w.msg('地勤整備中：掛彈、加油、檢修（約 ' + GROUND_T + ' 秒）', 'info', 3); w.sound('click'); }
+          if (this.groundT === 0) { w.msg(crew + '整備中：掛彈、加油、檢修（約 ' + GROUND_T + ' 秒）', 'info', 3); w.sound('click'); }
           this.groundT += dt;
           if (this.groundT >= GROUND_T) {
             rearm(P, 'ground');
             this.groundT = 0; this.count++;
-            w.msg('整備完成：彈藥、油料補滿，機體修復', 'ok', 4);
+            w.msg('整備完成：彈藥、油料補滿，機體修復' + (deck ? '。推到全推力即可彈射起飛' : ''), 'ok', 4);
             w.sound('pickup');
           }
         }
@@ -87,7 +90,7 @@
         const low = empty || P.gunRounds < P.t.gun.rounds * 0.15 || P.fuel < P.t.fuelMax * 0.2;
         if (low && w.time - (this.hintT || -99) > 45) {
           this.hintT = w.time;
-          w.msg((empty ? '飛彈用完了' : P.fuel < P.t.fuelMax * 0.2 ? '油料不足' : '機砲彈藥不足') + '：' + (w.ui && w.ui.touch ? '點「呼叫補給」' : '按 N') + ' 呼叫空投，或回基地降落整備', 'warn', 5);
+          w.msg((empty ? '飛彈用完了' : P.fuel < P.t.fuelMax * 0.2 ? '油料不足' : '機砲彈藥不足') + '：' + (w.ui && w.ui.touch ? '點「呼叫補給」' : '按 N') + ' 呼叫空投，或降落在基地 / 友軍航艦整備', 'warn', 5);
         }
       }
       // ---- 空投補給箱 ----

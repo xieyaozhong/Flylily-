@@ -15,12 +15,14 @@
   const BASE = new Vec3(0, 0, 0);
   const CONVOY_C = new Vec3(15500, 0, -14500);
   const BAY = new Vec3(-3000, 0, -19000);
+  const CVN_POS = new Vec3(-8500, 0, -6500);                 // 友軍航艦停泊點（船艏朝北，從南方進場）
+  const CVR_ROUTE = [new Vec3(-10000, 0, -27500), new Vec3(2000, 0, -28000), new Vec3(2000, 0, -24000), new Vec3(-10000, 0, -23500)];
   const hdgTo = (from, to) => Math.atan2(to.x - from.x, -(to.z - from.z));
   const brg = (from, to) => String(Math.round(((hdgTo(from, to) / DEG) + 360) % 360)).padStart(3, '0');
   const km = (a, b) => (Math.hypot(a.x - b.x, a.z - b.z) / 1000).toFixed(0);
 
   const SCORE = { SU27: 100, MIG29: 100, MIG21: 80, MI24: 60, UAV: 40, TU95: 250, TANK: 60, TRUCK: 30, SAM: 120, AAA: 90, FRIGATE: 300, PATROL: 120, CARGO: 50,
-    UFO: 300, MONSTER: 1500, GIANT: 2500, EAGLE: 800 };
+    UFO: 300, MONSTER: 1500, GIANT: 2500, EAGLE: 800, CVR: 1000, TENTACLE: 60 };
   // 戰況等級：時間（秒）或分數，先達到者升級
   const LEVELS = [null, { t: 0, s: 0 }, { t: 150, s: 300 }, { t: 360, s: 900 }, { t: 600, s: 1800 }, { t: 840, s: 2800 }, { t: 1200, s: 4200 }];
   const LV_NAME = ['', '偵察', '巡邏', '交戰', '空襲', '海怪', '決戰'];
@@ -32,9 +34,12 @@
     ['Mi-24 攻擊直升機 × 2', '你飛進車隊 15 km 內時起飛護衛（每批車隊一次）'],
     ['MiG-21 巡邏 × 2', '戰況 2，或你摧毀第一個地面目標時；被全數擊落 150 秒後再派'],
     ['Su-27 / MiG-29 戰鬥機群', '戰況 3 起，空中沒有敵方戰鬥機 50 秒後出動；戰況越高數量越多，戰況 5 起帶 R-77 中程飛彈'],
+    ['友軍航空母艦', '開場即停泊在基地西北方 10 km 的海灣（船艏朝北，從南方進場）。降落斜角甲板會自動勾住攔截索，停妥收油門即由甲板人員整備（彈藥、油料、機體），整備後推到全推力彈射起飛。被擊沉時基地耐久 −20%'],
     ['敵方艦隊（護衛艦 + 2 巡邏艇）', '戰況 3 起駛入海灣；全數擊沉 6 分鐘後重新集結'],
+    ['敵方航空母艦', '戰況 3 起在海灣北方外海巡航；約每 105 秒彈射 2 架艦載機（空中同時最多 4 架；新手 2、王牌 6）。約 4 枚 AGM-65 可擊沉，擊沉 8 分鐘後新的航艦會再來'],
     ['Tu-95 轟炸機 × 2（MiG-21 護航）', '戰況 4 起，每 6 分鐘一波從北方 80 km 來襲；飛抵基地 8 km 內投彈，基地耐久 −30%'],
-    ['深海巨怪（Boss）', '戰況 5；出現在海灣追擊兩艘我方貨輪，每艘被拖入海底基地耐久 −15%'],
+    ['深海巨怪（Boss）', '戰況 5；出現在海灣追擊兩艘我方貨輪，每艘被拖入海底基地耐久 −15%。牠會攻擊所有船艦（包括敵方艦隊與兩邊的航艦），船艦的防空砲也會對牠開火'],
+    ['巨怪觸手', '巨怪出現後，每 9–14 秒從海中竄出觸手：在低空（900 m 以下）飛越海面的飛機前方，或船艦旁邊；可以打斷（巨怪 −40）'],
     ['熔岩巨人（最終 Boss）', '戰況 6，或擊敗深海巨怪後；從東南山區走向基地，走到就基地全毀。擊倒它即戰區勝利'],
     ['巨鷹王（隱藏 Boss）', '任何時候累計擊落 20 隻鳥（機砲、飛彈爆炸、鳥擊都算）就會現身；擊敗後再擊落 30 隻鳥會再出現']
   ];
@@ -44,7 +49,7 @@
   const SAVES = {
     boss: {
       title: '雙 Boss 測試存檔',
-      note: '戰況 6、分數 4,200；深海巨怪（約 8 秒後浮出水面）與熔岩巨人都已出現。你在基地北方上空朝北飛：海怪在前方海灣追貨輪，巨人在後方東南山區走向基地。其他敵機要 1.5 分鐘以上才陸續出動。',
+      note: '戰況 6、分數 4,200；深海巨怪（約 8 秒後浮出水面）與熔岩巨人都已出現，敵方航艦也在北方外海。你在基地北方上空朝北飛：海怪在前方海灣追貨輪，巨人在後方東南山區走向基地，友軍航艦在左前方可降落整備。其他敵機要 1.5 分鐘以上才陸續出動。',
       apply(M, w) {
         M.level = 6; M.t = LEVELS[6].t * M.pace; M.score = LEVELS[6].s;
         // 其他兵力延後，先專心打 Boss
@@ -53,6 +58,7 @@
         w.player.ctl.throttle = 0.85;
         M.spawnMonster(8);
         M.spawnGiant();
+        M.spawnCVR(); M.cvr.launchT = 100;
         w.msg('已載入測試存檔：戰況 6，深海巨怪與熔岩巨人都已出現', 'ok', 7);
       }
     }
@@ -75,18 +81,21 @@
       this.fleet = []; this.fleetT = 0; this.fleetOn = false;
       this.raid = []; this.raidT = 0; this.raids = 0;
       this.monster = null; this.ships = []; this.giant = null; this.winT = 0;
+      this.cvn = null; this.cvr = null; this.cvrT = 0; this.cvrs = 0;
       this.spawnPlayer();
       // 計分：包裝擊落 / 摧毀的處理
       const self = this, ok = world.onKill.bind(world), og = world.onGroundKill.bind(world);
       world.onKill = function (v, k, wpn) { ok(v, k, wpn); if (k && k.isPlayer) self.addScore(v); };
       world.onGroundKill = function (u, k, wpn) { og(u, k, wpn); if (k && k.isPlayer) self.addScore(u); if (k && k.isPlayer && !u.isBoss) self.firstGround = true; };
       // 開場兵力
+      this.spawnCVN();
       this.spawnUAV(0);
       this.spawnSite();
       const save = FL.testSave && SAVES[FL.testSave];
       if (save) { this.save = FL.testSave; save.apply(this, world); return; }
       world.msg('戰區作戰：保衛基地，擊倒所有來犯之敵', 'alert', 6);
       world.msg('偵察無人機在海灣上空（方位 ' + brg(world.player.pos, new Vec3(-4000, 0, -9000)) + '）；敵方車隊在海灣東岸（方位 ' + brg(world.player.pos, CONVOY_C) + '，' + km(world.player.pos, CONVOY_C) + ' km）', 'info', 9);
+      world.msg('友軍航艦停泊在海灣（方位 ' + brg(world.player.pos, CVN_POS) + '，' + km(world.player.pos, CVN_POS) + ' km）：可降落甲板整備', 'ok', 8);
     },
 
     spawnPlayer() {
@@ -183,6 +192,20 @@
       w.msg('空襲警報！兩架 Tu-95 轟炸機從北方 80 km 直撲基地（MiG-21 護航）', 'alert', 6);
       w.sound('launchWarn');
     },
+    spawnCVN() {
+      this.cvn = FL.carrier.spawn(this.w, 'CVN', CVN_POS.x, CVN_POS.z, 0, { side: 'blue', callsign: '航艦 曙光號' });
+    },
+    spawnCVR() {
+      const w = this.w, self = this;
+      this.cvrs++;
+      const p = CVR_ROUTE[0];
+      this.cvr = FL.carrier.spawn(w, 'CVR', p.x, p.z, Math.PI / 2, { side: 'red', route: CVR_ROUTE, speed: 6, callsign: '敵航艦', firstLaunch: 25,
+        onLaunch(pos, hdg, cv) {
+          cv.launched = (cv.launched || 0) + 1;
+          return U.spawnEnemy(w, 'SU27', pos, hdg, 20, self.level >= 5 ? RED_BVR : RED_BFM, '艦載機 ' + self.cvrs + '-' + cv.launched);
+        } });
+      w.msg('敵方航空母艦出現在海灣北方外海（方位 ' + brg(w.player.pos, p) + '，' + km(w.player.pos, p) + ' km）：會定期彈射艦載機', 'alert', 6);
+    },
     spawnMonster(surfaceIn) {
       const w = this.w, rnd = GR.seeded(77);
       const s1 = GR.findSpot(-1500, -12500, 800, 'sea', rnd, 90), s2 = GR.findSpot(-6500, -13000, 800, 'sea', rnd, 90);
@@ -248,6 +271,15 @@
       if (this.level >= 3) {
         if (!this.fleetOn) this.spawnFleet();
         else if (!alive(this.fleet).length) { this.fleetT += dt; if (this.fleetT > 360) { this.fleetT = 0; this.spawnFleet(); } }
+      }
+      // 敵方航艦
+      if (this.level >= 3) {
+        if (!this.cvr) this.spawnCVR();
+        else if (!this.cvr.alive) { this.cvrT += dt; if (this.cvrT > 480) { this.cvrT = 0; this.spawnCVR(); } }
+      }
+      if (this.cvn && !this.cvn.alive && !this.cvnLost) {
+        this.cvnLost = true; this.base = Math.max(0, this.base - 20);
+        w.msg('友軍航艦被擊沉了！基地耐久 ' + this.base + '%', 'alert', 6);
       }
       // 轟炸機
       if (this.level >= 4) {
@@ -323,9 +355,11 @@
       const out = [], P = this.w.player;
       const raid = this.raid.filter(b => b.alive && !b.bombed);
       if (raid.length) out.push('轟炸機 ×' + raid.length + ' 距基地 ' + (Math.min(...raid.map(b => Math.hypot(b.pos.x, b.pos.z))) / 1000).toFixed(0) + ' km');
-      if (this.giant && this.giant.alive) out.push('巨人距基地 ' + ((this.giant.dGoal || 0) / 1000).toFixed(1) + ' km');
+      if (this.giant && this.giant.alive) out.push('巨人距基地 ' + ((this.giant.dGoal || Math.hypot(this.giant.base.x - BASE.x, this.giant.base.z - BASE.z)) / 1000).toFixed(1) + ' km');
       const ships = this.ships.filter(s => s.alive);
       if (this.monster && this.monster.alive && ships.length) out.push('貨輪 ' + ships.length + '/2');
+      if (this.cvr && this.cvr.alive && P) out.push('敵航艦 ' + km(P.pos, this.cvr.pos) + ' km');
+      if (this.cvn && this.cvn.alive && this.cvn.hp < 100) out.push('我方航艦 ' + Math.round(this.cvn.hp) + '%');
       void P;
       return out;
     }

@@ -345,7 +345,8 @@
       const sink = -this.vel.y;
       const h = FL.terrain.height(this.pos.x, this.pos.z);
       if (!this.alive) return '墜毀';
-      if (h < 0) return '墜海';
+      const deck = FL.terrain.deckAt ? FL.terrain.deckAt(this.pos.x, this.pos.z) : null;
+      if (h < 0 && !deck) return '墜海';
       if (sink > 12 || this.data.gs > 125) return '撞擊地面（' + Math.round(this.data.gs * 1.944) + ' kt，下沉率 ' + Math.round(sink * 196.85).toLocaleString() + ' fpm）';
       if (!gearDown) return this.gearPos > 0.05 ? '起落架未完全放下' : '機腹觸地（未放起落架）';
       if (sink > 4.2) return '重落地，起落架斷裂（下沉率 ' + Math.round(sink * 196.85) + ' fpm）';

@@ -116,6 +116,17 @@
       if (P) s.closest = Math.min(s.closest || 1e9, s.pos.dist(P.pos));
       let dead = s.t > s.life;
       if (dead && world.shotLog) world.shotLog.push(s.closest);
+      // 打其他單位（巨怪對船艦 / 其他飛機開火）
+      const T = s.target;
+      if (!dead && T && T !== P && T.alive) {
+        const hitT = T.isGround ? T.distTo(s.pos) < s.r + 6 : !!FL.weapons.segSphere(s.prev, s.pos, T.pos, s.r + 9);
+        if (hitT) {
+          dead = true;
+          world.fx.waterSplash(s.pos); world.fx.explosion(s.pos, null, 0.4);
+          if (T.isGround) { if (T.damage(s.dmg * 1.5, '巨怪水彈') && world.onGroundKill) world.onGroundKill(T, s.owner, '水彈'); }
+          else { const was = T.alive; T.damage(s.dmg, '巨怪水彈'); if (was && !T.alive) world.onKill(T, s.owner || { t: { gun: { name: '水彈' } } }, '巨怪水彈'); }
+        }
+      }
       if (!dead && P && P.alive && FL.weapons.segSphere(s.prev, s.pos, P.pos, s.r + (s.kind === 'rock' ? 8 : 7))) {
         dead = true;
         world.fx.explosion(s.pos, P.vel.clone().scale(0.3), s.kind === 'rock' ? 0.9 : 0.5);
@@ -137,19 +148,27 @@
   }
 
   /* =================== 深海巨怪 =================== */
-  const MONSTER_T = { name: '深海巨怪', tag: '巨怪', mesh: 'sm_head', domain: 'sea', hp: 1500, armor: 1, gunArmor: 2, len: 420, r: 32, h: 270, cy: 12 };
+  const MONSTER_T = { name: '深海巨怪', tag: '巨怪', mesh: 'sm_head', domain: 'sea', hp: 1500, armor: 1, gunArmor: 2, len: 760, r: 50, h: 460, cy: 12 };
+  // 所有船艦（不分敵我）都是巨怪的獵物；船艦的防空砲也會對巨怪開火
+  function seaPrey(world, from, R) {
+    return world.ground.filter(u => u.alive && !u.gone && !u.isMonster && u.t.domain === 'sea' && u.base.dist(from) < R);
+  }
   class SeaMonster extends BossBase {
     constructor(opts = {}) {
       super(MONSTER_T, opts);
-      this.state = 'submerged'; this.stateT = opts.surfaceIn || 6; this.depth = 90; this.hdg = opts.hdg || 0; this.speed = 0;
+      this.isMonster = true;
+      this.k = opts.scale || 2.5;
+      this.maxDepth = 130 * this.k;
+      this.state = 'submerged'; this.stateT = opts.surfaceIn || 6; this.depth = this.maxDepth; this.hdg = opts.hdg || 0; this.speed = 0;
       this.hidden = true;
+      this.remote = []; this.eruptT = rand(5, 8);
       const n = 8;
       this.tents = [];
       for (let k = 0; k < n; k++) {
         const a = (k + 0.5) / n * Math.PI * 2;
         this.tents.push({ a, hp: 140, alive: true, phase: rand(0, 6.28), joints: [], dirs: [], grab: null, reach: 0, hitT: 0 });
       }
-      this.boltT = 4; this.ships = opts.ships || []; this.k = opts.scale || 1.6;
+      this.boltT = 4; this.ships = opts.ships || [];
     }
     place(x, z, hdg) { this.base.set(x, 0, z); this.hdg = hdg || 0; this.pose(0); return this; }
 
@@ -178,10 +197,11 @@
         let d = out.clone().scale(0.55).add(new Vec3(0, 0.85, 0)).normalize();
         const n = T.alive ? M.n : 3;
         T.joints = [j.clone()]; T.dirs = [];
+        const kk = this.k;
         for (let i = 0; i < n; i++) {
           const k = i / M.n;
           // 擺動：在垂直面上捲曲 + 側向搖擺
-          const bend = (0.22 + 0.12 * Math.sin(t * 0.9 + T.phase + i * 0.55)) * (0.4 + k) * (this.alive ? 1 : 0.5);
+          const bend = (0.15 + 0.12 * Math.sin(t * 0.9 + T.phase + i * 0.55)) * (0.4 + k) * (this.alive ? 1 : 0.5);
           const sway = 0.12 * Math.sin(t * 1.3 + T.phase * 2 + i * 0.8);
           d = rot(d, side, bend * 0.55); d = rot(d, up, sway);
           if (T.reach > 0 && T.aim) {
@@ -189,7 +209,7 @@
             d = Vec3.lerp(d, to, T.reach * (0.25 + 0.6 * k)).normalize();
           }
           T.dirs.push(d.clone());
-          j = j.clone().addScaled(d, M.L * k);
+          j = j.clone().addScaled(d, M.L * kk);
           T.joints.push(j);
           const tt = T;
           this.parts.push({ a: T.joints[i], b: j, r: M3().tentR(i) * k + 0.6, mult: 0.8, tent: T, onHit: (dmg) => this.hitTentacle(tt, dmg) });
@@ -218,21 +238,21 @@
       this.stateT -= dt;
       const rage = this.hpFrac < 0.5;
       if (this.state === 'submerged' && this.stateT <= 0) {
-        this.state = 'rising'; this.stateT = 3.2;
+        this.state = 'rising'; this.stateT = 3.6;
         world.sound('roar', { pos: this.base.clone() });
         if (P && P.pos.dist(this.base) < 30000) world.msg('深海巨怪浮出水面！', 'alert', 3);
       } else if (this.state === 'rising') {
-        this.depth = Math.max(0, this.depth - 28 * dt);
-        if (this.stateT <= 0) { this.state = 'surfaced'; this.stateT = rage ? rand(26, 32) : rand(22, 28); this.depth = 0; }
-        if (Math.random() < dt * 8) world.fx.waterSplash(new Vec3(this.base.x + rand(-45, 45), 0.5, this.base.z + rand(-45, 45)));
+        this.depth = Math.max(0, this.depth - this.maxDepth / 3.4 * dt);
+        if (this.stateT <= 0) { this.state = 'surfaced'; this.stateT = rage ? rand(34, 40) : rand(30, 36); this.depth = 0; }
+        if (Math.random() < dt * 14) world.fx.waterSplash(new Vec3(this.base.x + rand(-90, 90), 0.5, this.base.z + rand(-90, 90)));
       } else if (this.state === 'surfaced' && this.stateT <= 0) {
         this.state = 'diving'; this.stateT = 5.5;
-        world.msg('巨怪準備潛入水中……', 'dim', 2.5);
+        if (P && P.pos.dist(this.base) < 20000) world.msg('巨怪準備潛入水中……', 'dim', 2.5);
       } else if (this.state === 'diving') {
-        this.depth = Math.min(90, this.depth + 16 * dt);
-        if (this.stateT <= 0) { this.state = 'submerged'; this.stateT = rage ? rand(5, 7) : rand(7, 10); }
+        this.depth = Math.min(this.maxDepth, this.depth + this.maxDepth / 5.5 * dt);
+        if (this.stateT <= 0) { this.state = 'submerged'; this.stateT = rage ? rand(4, 6) : rand(5, 8); }
       }
-      this.hidden = this.depth > 32;
+      this.hidden = this.depth > 14 * this.k;
       // 短時間內受到重創：提早潛逃（保護貨輪的方法）
       this.recent = Math.max(0, (this.recent || 0) - dt * 25);
       if (this.state === 'surfaced' && this.recent > 260) {
@@ -241,16 +261,20 @@
       }
       // ---- 移動：潛水時朝目標（船隻或玩家）游去 ----
       let goal = null;
-      const ships = this.ships.filter(s => s.alive);
+      const ships = seaPrey(world, this.base, 30000);
       if (P && P.alive && P.pos.dist(this.base) < 7000 && P.data.agl < 1500) goal = P.pos;
-      else if (ships.length) goal = ships.reduce((a, b) => (a.base.dist(this.base) < b.base.dist(this.base) ? a : b)).base;
-      const vMax = this.state === 'submerged' ? (rage ? 22 : 18) : this.state === 'surfaced' ? (rage ? 9 : 7) : 9;
+      else if (ships.length) {
+        const prey = ships.reduce((a, b) => (a.base.dist(this.base) < b.base.dist(this.base) ? a : b));
+        goal = prey.base;
+        if (prey !== this.prey) { this.prey = prey; if (P && prey.side === 'red' && prey.base.dist(P.pos) < 40000 && this.time > 5) world.msg('巨怪轉向攻擊' + prey.callsign + '！', 'info', 3); }
+      }
+      const vMax = this.state === 'submerged' ? (rage ? 26 : 22) : this.state === 'surfaced' ? (rage ? 10 : 8) : 10;
       if (goal) {
         const to = Vec3.sub(goal, this.base); to.y = 0;
         const d = to.len();
         const want = Math.atan2(to.x, -to.z);
         this.hdg += clamp(wrapPi(want - this.hdg), -0.25 * dt, 0.25 * dt);
-        this.speed += clamp((d > 140 ? vMax : 0) - this.speed, -3 * dt, 2 * dt);
+        this.speed += clamp((d > 60 * this.k ? vMax : 0) - this.speed, -3 * dt, 2 * dt);
       } else this.speed = Math.max(0, this.speed - 2 * dt);
       const fw = new Vec3(Math.sin(this.hdg), 0, -Math.cos(this.hdg));
       const nx = this.base.x + fw.x * this.speed * dt, nz = this.base.z + fw.z * this.speed * dt;
@@ -258,8 +282,8 @@
       this.vel.copy(fw).scale(this.speed);
       // ---- 觸手攻擊 ----
       const targets = [];
-      if (P && P.alive) targets.push(P);
-      for (const s of ships) targets.push(s);
+      for (const a of world.aircraft) if (a.alive && !a.easter && a.pos.dist(this.base) < 500 * this.k) targets.push(a);
+      for (const s of ships) if (s.base.dist(this.base) < 260 * this.k) targets.push(s);
       for (const T of this.tents) {
         if (!T.alive) { T.reach = 0; continue; }
         T.hitT -= dt;
@@ -274,54 +298,65 @@
         if (best && T.tip && T.hitT <= 0) {
           // 船：觸手伸到就纏住；飛機：要真的被觸手末段掃到
           const dTip = best.isGround ? (T.reach > 0.7 ? 0 : 1e9) : segDist(best.pos, T.joints[Math.max(0, T.joints.length - 4)], T.tip);
-          if (dTip < (best.isGround ? 1 : 14)) {
+          if (dTip < (best.isGround ? 1 : 16)) {
             T.hitT = best.isGround ? 2.5 : 1.2;
-            if (best.isGround) {
-              if (best.damage(8, '被巨怪觸手纏住') && world.onGroundKill) world.onGroundKill(best, this, '觸手');
-              if (Math.random() < 0.3) world.msg('巨怪正在攻擊' + best.callsign + '！', 'alert', 2.5);
-              world.fx.waterSplash(best.pos);
-            } else {
+            if (best.isGround) grabShip(world, this, best, T.tip);
+            else {
+              const was = best.alive;
               best.damage(30, '巨怪觸手擊中');
               best.vel.add(new Vec3(rand(-30, 30), 25, rand(-30, 30)));
               world.fx.waterSplash(best.pos);
               if (best === P) { world.msg('被觸手擊中！快拉高！', 'alert', 2.5); world.sound('hitme'); }
+              else if (was && !best.alive) world.onKill(best, this, '巨怪觸手');
             }
           }
         }
       }
       // ---- 水彈 ----
-      if (this.state === 'surfaced' && P && P.alive) {
+      if (this.state === 'surfaced') {
         this.boltT -= dt;
-        const d = P.pos.dist(this.mouth);
-        if (this.boltT <= 0 && d < 4500 && d > 250) {
-          this.boltT = rage ? rand(2, 3.2) : rand(3.2, 5);
-          fireShot(world, 'water', this.mouth, P, 330, { homing: 0.6, owner: this });
+        if (this.boltT <= 0) {
+          let tg = null;
+          if (P && P.alive) { const d = P.pos.dist(this.mouth); if (d < 4500 && d > 250) tg = P; }
+          if (!tg) {
+            let bd = 3800;
+            for (const a of world.aircraft) { if (!a.alive || a === P || a.easter || a.isEagle) continue; const d = a.pos.dist(this.mouth); if (d < bd && d > 250) { bd = d; tg = a; } }
+          }
+          if (!tg) { let bd = 3200; for (const s of ships) { const d = s.pos.dist(this.mouth); if (d < bd && d > 300) { bd = d; tg = s; } } }
+          if (tg) { this.boltT = rage ? rand(2, 3.2) : rand(3.2, 5); fireShot(world, 'water', this.mouth, tg, 330, { homing: 0.6, owner: this }); }
+          else this.boltT = 1;
         }
       }
+      this.erupt(dt, world, rage, ships);
       this.pose(dt);
       // 水面效果：潛水時的漩渦白浪，浮出時頭部周圍的浪花
       this.fxT = (this.fxT || 0) - dt;
       if (this.fxT <= 0) {
-        this.fxT = 0.14;
-        const a = rand(0, Math.PI * 2), r = this.state === 'submerged' ? rand(15, 70) : rand(30, 50);
-        world.fx.wake(new Vec3(this.base.x + Math.cos(a) * r, 0.4, this.base.z + Math.sin(a) * r), this.state === 'submerged' ? 1.5 : 1.1);
-        if (this.speed > 4) { const p = this.base.clone().addScaled(fw, -40); p.y = 0.4; world.fx.wake(p, 1.8); }
+        this.fxT = 0.07;
+        const k = this.k, a = rand(0, Math.PI * 2), r = this.state === 'submerged' ? rand(10, 55) * k : rand(22, 40) * k;
+        world.fx.wake(new Vec3(this.base.x + Math.cos(a) * r, 0.4, this.base.z + Math.sin(a) * r), (this.state === 'submerged' ? 2.4 : 1.8) * k / 1.6);
+        if (this.speed > 4) { const p = this.base.clone().addScaled(fw, -30 * k); p.y = 0.4; world.fx.wake(p, 2.6 * k / 1.6); }
+        if (this.state !== 'submerged' && Math.random() < 0.25) world.fx.waterSplash(new Vec3(this.base.x + rand(-30, 30) * k, 0.5, this.base.z + rand(-30, 30) * k));
       }
     }
     dying(dt, world) {
       this.deathT += dt;
       this.hidden = false;
-      if (this.deathT < 4) { this.depth = Math.max(-6, this.depth - 6 * dt); if (Math.random() < dt * 10) world.fx.waterSplash(this.head.clone().add(new Vec3(rand(-30, 30), 2, rand(-30, 30)))); }
-      else this.depth += 9 * dt;
+      if (this.deathT < 4) { this.depth = Math.max(-6, this.depth - 6 * dt); if (Math.random() < dt * 10) world.fx.waterSplash(this.head.clone().add(new Vec3(rand(-30, 30) * this.k, 2, rand(-30, 30) * this.k))); }
+      else this.depth += 14 * dt;
       if (Math.random() < dt * 6) world.fx.wake(new Vec3(this.base.x + rand(-60, 60), 0.4, this.base.z + rand(-60, 60)), 2.2);
       for (const T of this.tents) T.reach = 0;
       this.pose(dt);
-      if (this.depth > 140) this.gone = true;
+      for (const r of this.remote) if (!r.gone && r.state !== 'sink') r.sinkNow();
+      if (this.depth > this.maxDepth) this.gone = true;
     }
 
     // 渲染：頭部 + 觸手段
     draw(R, tint) {
-      if (this.depth > 110) return;
+      // 水面下的巨大黑影：潛水時也看得到牠在哪裡
+      const sh = clamp((this.depth - 6 * this.k) / (30 * this.k), 0, 1) * (this.alive ? 1 : Math.max(0, 1 - this.deathT / 12));
+      if (!this.gone && sh > 0.02) R.drawObject('sm_shadow', Quat.fromEuler(this.hdg, 0, 0), new Vec3(this.base.x, 0.9, this.base.z), 50 * this.k * (0.55 + 0.45 * sh), [1, 1, 1], 0);
+      if (this.depth > this.maxDepth * 0.82) return;
       R.drawObject('sm_head', this.headQ, this.head, this.k, tint);
       for (const T of this.tents) {
         const up = new Vec3(0, 1, 0);
@@ -333,11 +368,175 @@
       }
     }
     glow(parts) {
-      if (this.depth > 40 || !this.alive) return;
-      for (const e of this.eyes) parts.push({ p: e, size: (6 + Math.sin(this.time * 3) * 0.8) * this.k, col: [1, 0.75, 0.2, 0.45], add: true });
+      if (!this.alive) return;
+      // 觸手上的發光吸盤：從很遠就看得到
+      const pulse = 0.75 + 0.25 * Math.sin(this.time * 2.2);
+      for (const T of this.tents) {
+        if (!T.alive) continue;
+        for (let i = 2; i < T.joints.length; i += 2) {
+          const p = T.joints[i];
+          if (p.y < -3) continue;
+          parts.push({ p, size: 3.2 * this.k, col: [0.35, 0.95, 1, 0.32 * pulse], add: true });
+        }
+      }
+      if (this.depth > 40) return;
+      for (const e of this.eyes) parts.push({ p: e, size: (6 + Math.sin(this.time * 3) * 0.8) * this.k, col: [1, 0.75, 0.2, 0.55], add: true });
     }
   }
   function rot(v, axis, ang) { return Quat.axisAngle(axis, ang).rotate(v.clone()); }
+
+  // 觸手纏住船艦：同一艘船每 1.2 秒最多受一次傷（航艦很大、比較耐打）
+  function grabShip(world, owner, ship, at, mult = 1) {
+    if (world.time - (ship.grabT || -9) < 1.2) return;
+    ship.grabT = world.time;
+    const dmg = 6 * mult * (ship.isCarrier ? 0.25 : 1);
+    if (ship.damage(dmg, '被巨怪觸手纏住') && world.onGroundKill) world.onGroundKill(ship, owner, '觸手');
+    world.fx.waterSplash(at && at.y < 60 ? at : ship.pos);
+    const P = world.player;
+    if (P && world.time - (ship.grabMsgT || -99) > 12 && ship.base.dist(P.pos) < 40000) {
+      ship.grabMsgT = world.time;
+      world.msg('巨怪正在攻擊' + (ship.side === 'blue' ? '我方' : '敵方') + ship.callsign + '！', ship.side === 'blue' ? 'alert' : 'info', 3);
+    }
+  }
+
+  /* ---------- 從海中竄出的觸手（巨怪在附近時，於低空飛機前方或船邊出現） ---------- */
+  const TENT_T = { name: '巨怪觸手', tag: '觸手', mesh: 'tseg0', domain: 'sea', hp: 100, armor: 1, gunArmor: 3, len: 600, r: 12, h: 340, cy: 0 };
+  class SeaTentacle extends BossBase {
+    constructor(monster, at, target, k) {
+      super(TENT_T, { side: 'red' });
+      this.isBoss = false; this.isMonster = true; this.typeKey = 'TENTACLE'; this.callsign = '觸手';
+      this.monster = monster; this.target = target; this.k = k;
+      this.base.set(at.x, 0, at.z);
+      this.state = 'warn'; this.stateT = 1.7; this.rise = 0; this.reach = 0; this.hidden = true;
+      this.phase = rand(0, 6.28); this.hitT = 0; this.joints = []; this.dirs = [];
+      this.out = Vec3.sub(target.pos, this.base); this.out.y = 0;
+      if (this.out.lenSq() < 1) this.out.set(1, 0, 0);
+      this.out.normalize();
+      this.pose();
+    }
+    sinkNow() { if (this.state !== 'sink') { this.state = 'sink'; this.stateT = 2.2; } }
+    pose() {
+      const M = M3().TENT, k = this.k, t = this.time, up = new Vec3(0, 1, 0);
+      const side = up.cross(this.out).normalize();
+      let j = this.base.clone().add(new Vec3(0, -M.L * k * M.n * (1 - this.rise) - 8, 0));
+      let d = this.out.clone().scale(-0.25).add(new Vec3(0, 1, 0)).normalize();
+      this.joints = [j.clone()]; this.dirs = []; this.parts = [];
+      const aim = this.target && this.target.alive && (this.state === 'up' || this.state === 'rise') && this.target.pos.dist(this.base) < 900 * this.k ? this.target.pos : null;
+      for (let i = 0; i < M.n; i++) {
+        const f = i / M.n;
+        const bend = (0.16 + 0.14 * Math.sin(t * 1.4 + this.phase + i * 0.6)) * (0.3 + f);
+        d = rot(d, side, bend * 0.5); d = rot(d, up, 0.1 * Math.sin(t * 1.7 + i * 0.7));
+        if (aim) d = Vec3.lerp(d, Vec3.sub(aim, j).normalize(), this.reach * (0.15 + 0.55 * f)).normalize();
+        this.dirs.push(d.clone());
+        const nj = j.clone().addScaled(d, M.L * k);
+        if (nj.y > -4) this.parts.push({ a: j, b: nj, r: M3().tentR(i) * k + 0.6, mult: i > 5 ? 1.5 : 1 });
+        j = nj; this.joints.push(j);
+      }
+      this.tip = j;
+      this.pos = this.joints[Math.min(4, this.joints.length - 1)].clone();
+      if (this.pos.y < 5) this.pos.y = 5;
+    }
+    update(dt, world) {
+      this.world = world; this.time += dt;
+      if (this.gone) return;
+      this.stateT -= dt;
+      const B = this.base;
+      if (!this.alive && this.state !== 'sink') { this.state = 'sink'; this.stateT = 2.5; }
+      if (this.monster && !this.monster.alive && this.state !== 'sink') this.sinkNow();
+      if (this.state === 'warn') {
+        if (Math.random() < dt * 22) { const a = rand(0, 6.28), r = rand(10, 30) * this.k; world.fx.wake(new Vec3(B.x + Math.cos(a) * r, 0.4, B.z + Math.sin(a) * r), 1.6 * this.k / 1.6); }
+        if (this.stateT <= 0) { this.state = 'rise'; this.stateT = 1.2; world.sound('roar', { pos: B.clone() }); }
+      } else if (this.state === 'rise') {
+        this.rise = Math.min(1, this.rise + dt / 1.2);
+        this.reach = Math.min(1, this.reach + dt * 0.8);
+        if (Math.random() < dt * 16) world.fx.waterSplash(new Vec3(B.x + rand(-12, 12) * this.k, 0.5, B.z + rand(-12, 12) * this.k));
+        if (this.stateT <= 0) { this.state = 'up'; this.stateT = rand(7, 9); this.rise = 1; }
+      } else if (this.state === 'up') {
+        this.reach = Math.min(1, (this.reach || 0) + dt * 0.9);
+        if (this.stateT <= 0) this.sinkNow();
+      } else if (this.state === 'sink') {
+        this.rise = Math.max(0, this.rise - dt / 2.2);
+        if (Math.random() < dt * 8) world.fx.waterSplash(new Vec3(B.x + rand(-10, 10) * this.k, 0.5, B.z + rand(-10, 10) * this.k));
+        if (this.rise <= 0) { this.gone = true; return; }
+      }
+      this.hidden = this.rise < 0.35 || !this.alive;
+      this.pose();
+      // 掃擊飛機、纏住船艦
+      this.hitT -= dt;
+      if (this.alive && this.rise > 0.6 && this.hitT <= 0) {
+        for (const a of world.aircraft) {
+          if (!a.alive || a.easter || a.pos.dist(B) > 400 * this.k) continue;
+          let dmin = Infinity;
+          for (const p of this.parts) dmin = Math.min(dmin, segDist(a.pos, p.a, p.b) - p.r);
+          if (dmin < 18) {
+            this.hitT = 1.1;
+            const was = a.alive;
+            a.monsterBumpT = world.time;          // 同一次掃擊不再另算相撞
+            a.damage(25, '海中竄出的觸手');
+            a.vel.add(new Vec3(rand(-25, 25), 20, rand(-25, 25)));
+            world.fx.waterSplash(a.pos);
+            if (a === world.player) { world.msg('被海中竄出的觸手掃中！拉高！', 'alert', 2.5); world.sound('hitme'); world.shake = Math.max(world.shake || 0, 0.8); }
+            else if (was && !a.alive) world.onKill(a, this, '巨怪觸手');
+          }
+        }
+        for (const s of world.ground) {
+          if (!s.alive || s.isMonster || s.t.domain !== 'sea' || s.base.dist(B) > 90 * this.k) continue;
+          grabShip(world, this, s, this.tip, 0.5);
+        }
+      }
+    }
+    damage(amount, cause, gun, at) {
+      const dead = super.damage(amount, cause, gun, at);
+      if (dead) {
+        const w = this.world;
+        if (this.monster && this.monster.alive) this.monster.hp = Math.max(1, this.monster.hp - 40);
+        if (w) { w.msg('斬斷一條海中觸手！（巨怪 −40）', 'ok', 2.5); w.fx.waterSplash(this.joints[4] || this.base); }
+      }
+      return dead;
+    }
+    glow(parts) {
+      if (!this.alive) return;
+      for (let i = 2; i < this.joints.length; i += 2) { const p = this.joints[i]; if (p.y > -3) parts.push({ p, size: 3 * this.k, col: [0.35, 0.95, 1, 0.3], add: true }); }
+    }
+    draw(R, tint) {
+      const up = new Vec3(0, 1, 0);
+      for (let i = 0; i < this.dirs.length; i++) {
+        if (this.joints[i + 1].y < -10) continue;
+        const d = this.dirs[i];
+        const q = Quat.lookRotation(d, Math.abs(d.y) > 0.95 ? this.out : up);
+        R.drawObject('tseg' + i, q, this.joints[i], this.k, this.alive ? tint : [0.5, 0.45, 0.45]);
+      }
+    }
+  }
+  SeaMonster.prototype.erupt = function (dt, world, rage, ships) {
+    this.remote = this.remote.filter(r => !r.gone);
+    this.eruptT -= dt;
+    if (this.eruptT > 0) return;
+    this.eruptT = rage ? rand(6, 9) : rand(9, 14);
+    if (this.remote.length >= (rage ? 3 : 2)) return;
+    const P = world.player, isSea = (x, z) => FL.terrain.height(x, z) < -15;
+    let at = null, tg = null;
+    // 低空飛過海面的玩家：在前方 2.5 ~ 3.5 秒的航路上竄出
+    if (P && P.alive && !P.onGround && P.data.agl < 900 && P.pos.dist(this.base) < 14000) {
+      const lead = rand(2.6, 3.4), p = P.pos.clone().addScaled(P.vel, lead);
+      const side = new Vec3(-P.vel.z, 0, P.vel.x).normalize().scale(rand(-50, 50));
+      p.add(side);
+      if (isSea(p.x, p.z)) { at = p; tg = P; }
+    }
+    if (!at) {
+      const near = ships.filter(s => s.base.dist(this.base) < 7000 && !this.remote.some(r => r.target === s));
+      if (near.length) {
+        tg = near[Math.floor(Math.random() * near.length)];
+        const a = rand(0, 6.28), r = tg.t.len * 0.35 + rand(30, 70);
+        const p = tg.base.clone().add(new Vec3(Math.cos(a) * r, 0, Math.sin(a) * r));
+        if (isSea(p.x, p.z)) at = p;
+      }
+    }
+    if (!at) return;
+    const st = new SeaTentacle(this, at, tg, this.k);
+    world.ground.push(st); this.remote.push(st);
+    if (tg === P) { world.msg('前方海面翻騰！觸手要從海裡竄出 — 拉高！', 'alert', 2.5); world.sound('roar', { pos: at.clone() }); }
+  };
 
   /* =================== 熔岩巨人 =================== */
   const GIANT_T = { name: '熔岩巨人', tag: '巨人', mesh: 'gi_torso', domain: 'land', hp: 1800, armor: 1, gunArmor: 2.5, len: 340, r: 36, h: 260, cy: 140 };
@@ -605,5 +804,5 @@
   const L = FL.MISSIONS, i = L.findIndex(m => m.id === 'survival');
   L.splice(i < 0 ? L.length : i, 0, MONSTER_MISSION, GIANT_MISSION);
 
-  FL.bosses = { SeaMonster, Giant, fireShot, updateShots };
+  FL.bosses = { SeaMonster, SeaTentacle, Giant, fireShot, updateShots, seaPrey };
 })(window.FL);

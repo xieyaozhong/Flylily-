@@ -233,6 +233,16 @@
         if (a.pos.y - FL.terrain.surface(a.pos.x, a.pos.z) > A.maxAgl) continue;
         bd = d; tg = a;
       }
+      // 沒有敵機時：對浮出水面的巨怪 / 竄出的觸手開火
+      if (!tg) {
+        let bm = A.range * 1.3;
+        for (const u of world.ground) {
+          if (!u.isMonster || !u.alive || u.hidden) continue;
+          const ap = u.eyes ? u.head : u.pos;
+          const d = ap.dist(this.pos);
+          if (d < bm) { bm = d; tg = { pos: ap, vel: u.vel || new Vec3(), monster: u }; }
+        }
+      }
       this.aaaTarget = tg;
       if (!tg) { this.burst = 0; return; }
       if (this.burst > 0) {

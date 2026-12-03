@@ -133,6 +133,15 @@
       if (this.thinkT <= 0) { this.think(world); this.thinkT = 0.2 + Math.random() * 0.15; }
       ac.trigger = false;
 
+      // 剛從航艦彈射：先爬升到安全高度
+      if (ac.launchT > 0) {
+        ac.launchT -= dt;
+        const h = ac.vel.clone(); h.y = 0; if (h.lenSq() < 1) h.set(0, 0, -1); h.normalize();
+        this.flyDir(h.addScaled(new Vec3(0, 1, 0), 0.4).normalize(), this.sk.stick, 0.5);
+        ac.ctl.throttle = 1;
+        return;
+      }
+
       if (this.terrainCheck()) {
         const h = ac.vel.clone(); h.y = 0; h.normalize();
         const dir = h.addScaled(new Vec3(0, 1, 0), 1.2).normalize();
