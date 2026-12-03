@@ -349,15 +349,16 @@
       if (h < 0 && !deck) return '墜海';
       if (sink > 12 || this.data.gs > 125) return '撞擊地面（' + Math.round(this.data.gs * 1.944) + ' kt，下沉率 ' + Math.round(sink * 196.85).toLocaleString() + ' fpm）';
       if (!gearDown) return this.gearPos > 0.05 ? '起落架未完全放下' : '機腹觸地（未放起落架）';
-      if (sink > 4.2) return '重落地，起落架斷裂（下沉率 ' + Math.round(sink * 196.85) + ' fpm）';
-      if (Math.abs(e.roll) > 13 * DEG) return '翼尖觸地';
-      if (e.pitch < -5 * DEG && sink > 1) return '前輪先著地，起落架斷裂';
+      // 降落容許值放寬：下沉率 6.5 m/s（約 1,280 fpm）、坡度 20°、低頭 8°
+      if (sink > 6.5) return '重落地，起落架斷裂（下沉率 ' + Math.round(sink * 196.85) + ' fpm）';
+      if (Math.abs(e.roll) > 20 * DEG) return '翼尖觸地';
+      if (e.pitch < -8 * DEG && sink > 1) return '前輪先著地，起落架斷裂';
       const paved = FL.terrain.onPavement(this.pos.x, this.pos.z);
       if (!paved) {
         const s = 6;
         const slope = Math.hypot(FL.terrain.surface(this.pos.x + s, this.pos.z) - FL.terrain.surface(this.pos.x - s, this.pos.z),
           FL.terrain.surface(this.pos.x, this.pos.z + s) - FL.terrain.surface(this.pos.x, this.pos.z - s)) / (2 * s);
-        if (slope > 0.08) return '迫降於崎嶇地形';
+        if (slope > 0.12) return '迫降於崎嶇地形';
         if (this.data.gs > 95) return '高速衝出跑道外';
       }
       void surf;

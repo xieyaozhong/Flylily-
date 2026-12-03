@@ -71,6 +71,7 @@
       this.stackY = game.touchUI ? this.safe.t + 30 * this.s : 12 * this.s;   // 畫面上方中央的資訊堆疊
       if (game.hudOn) this.theaterInfo();
       if (game.hudOn && game.pursuit) this.pursuitInfo(game.pursuit);
+      if (game.hudOn && game.autoland) this.autolandInfo(game.autoland);
       if (game.hudOn) { this.bossBar(); this.supplyMarkers(); this.threatMarkers(); this.rearmBar(); this.carrierGuide(); }
       this.messages();
       this.warnings();
@@ -87,6 +88,16 @@
         if (t) { const p = this.R.project(t.pos); if (p && p.x > 0 && p.y > 0 && p.x < this.W && p.y < this.H) a = { x: p.x, y: p.y, r: 22 }; }
       }
       if (name === 'stickzone') a = { x: Math.min(this.W * 0.2, 170), y: this.H * 0.68, r: 60 };
+      if (name === 'supplyBtn' || name === 'landBtn') {
+        const el = document.querySelector(name === 'supplyBtn' ? '#t-supply' : '#t-land');
+        if (el && el.classList.contains('show')) { const r = el.getBoundingClientRect(); a = { x: r.left + r.width / 2, y: r.top + r.height / 2, r: Math.max(r.width, r.height) / 2 / this.s + 6 }; }
+        else a = this.anchors.status;
+      }
+      if (name === 'crate') {
+        const d = this.world.supply && this.world.supply.drops[0];
+        const p = d && this.R.project(d.pos);
+        if (p && p.x > 0 && p.y > 0 && p.x < this.W && p.y < this.H) a = { x: p.x, y: p.y, r: 24 };
+      }
       if (!a) return;
       const k = (this.game.time * 1.6) % 1;
       const r = (a.r || 26) * s * (1 + k * 0.5);
@@ -545,6 +556,23 @@
     }
 
     // 自動追擊狀態列
+    autolandInfo(AL) {
+      const g = this.g, s = this.s, I = AL.info, P = this.P;
+      const st = { route: '前往進場點', final: '最後進場', flare: '拉平', rollout: '減速停妥' }[I.phase] || '';
+      const kt = Math.round((P.data.V || P.vel.len()) * 1.944);
+      const txt = '🛬 自動降落 ' + I.name + '  ' + st + '  ' + (I.phase === 'route' ? '' : (I.dist / 1000).toFixed(1) + ' km  ') + kt + ' kt';
+      const y = this.stackY + 12 * s;
+      this.stackY += 28 * s;
+      g.globalAlpha = 1; g.shadowBlur = 0;
+      g.font = `700 ${Math.round(13 * s)}px "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif`;
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      const w = g.measureText(txt).width + 22 * s;
+      g.fillStyle = 'rgba(6,18,34,0.75)'; g.fillRect(this.W / 2 - w / 2, y - 12 * s, w, 24 * s);
+      g.strokeStyle = '#8cc8ff'; g.lineWidth = 1.2; g.strokeRect(this.W / 2 - w / 2, y - 12 * s, w, 24 * s);
+      g.fillStyle = '#d6ecff';
+      g.fillText(txt, this.W / 2, y);
+    }
+
     pursuitInfo(Pu) {
       const g = this.g, s = this.s, T = Pu.target, P = this.P;
       if (!T) return;
@@ -707,23 +735,24 @@
 
     // 航艦進場指引（駕駛艙與外部視角都顯示）：距離、甲板上方高度、下滑道光球、左右修正
     carrierGuide() {
-      const cg = FL.carrier && FL.carrier.guide(this.world);
+      if (this.game.autoland) return;
+      const cg = (FL.autoland && FL.autoland.guide(this.world)) || (FL.carrier && FL.carrier.guide(this.world));
       if (!cg || cg.along > 9000) return;
       const g = this.g, s = this.s, P = this.P;
-      const want = Math.tan(3.5 * DEG) * cg.along;
-      const w = 300 * s, h = 64 * s, x = this.W / 2 - w / 2, y = this.H * (this.compact ? 0.66 : 0.7);
+      const want = Math.tan(cg.slope || 3.5 * DEG) * cg.along;
+      const w = 340 * s, h = 64 * s, x = this.W / 2 - w / 2, y = this.H * (this.compact ? 0.66 : 0.7);
       g.save(); g.shadowBlur = 0; g.globalAlpha = 1;
       g.fillStyle = 'rgba(6,14,8,0.66)'; g.fillRect(x, y, w, h);
       g.font = `700 ${Math.round(12.5 * s)}px "PingFang TC", "Noto Sans TC", sans-serif`; g.textAlign = 'left'; g.textBaseline = 'top';
       g.fillStyle = '#c8ffd4';
       const kt = Math.round((P.data.V || P.vel.len()) * 1.944);
-      g.fillText('航艦進場 ' + (cg.along / 1000).toFixed(1) + ' km　甲板上方 ' + Math.round(cg.h) + ' m（理想 ' + Math.round(want) + '）', x + 10 * s, y + 7 * s);
+      g.fillText((cg.title || '航艦進場') + ' ' + (cg.along / 1000).toFixed(1) + ' km　離地 ' + Math.round(cg.h) + ' m（理想 ' + Math.round(want) + '）', x + 10 * s, y + 7 * s);
       const spd = kt > 175 ? '太快' : kt < 125 ? '太慢' : '正常';
       const lat = Math.abs(cg.locDev) < 1 ? '對準' : cg.locDev > 0 ? '偏右 → 往左修' : '偏左 → 往右修';
       g.fillStyle = spd === '正常' ? '#c8ffd4' : '#ffd479';
       g.fillText(kt + ' kt（' + spd + '，建議 135–165）', x + 10 * s, y + 25 * s);
       g.fillStyle = lat === '對準' ? '#c8ffd4' : '#ffd479';
-      g.fillText(lat + (P.gearPos < 0.98 ? '　放下起落架！' : ''), x + 10 * s, y + 43 * s);
+      g.fillText(lat + (P.gearPos < 0.98 ? '　放下起落架！' : '') + (this.game.touchUI ? '　（可點「自動降落」）' : '　（J：自動降落）'), x + 10 * s, y + 43 * s);
       // 光學助降鏡：中間綠色基準線，光球在上 = 太高、在下 = 太低
       const bx = x + w - 28 * s, bh = h - 12 * s, by = y + 6 * s;
       g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(bx - 9 * s, by, 18 * s, bh);

@@ -469,7 +469,8 @@
             if (ac.data.gs > 40) for (const sx of [-1.2, 1.2]) this.fx.tireSmoke(ac.toWorld([sx, -ac.t.gearH, 0.6]));
             if (isP) {
               const fpm = Math.round(ev.sink * 196.85);
-              const grade = fpm < 200 ? '完美' : fpm < 400 ? '良好' : fpm < 600 ? '偏重' : '重落地';
+              const deckLand = FL.terrain.deckAt && FL.terrain.deckAt(ac.pos.x, ac.pos.z);
+              const grade = deckLand ? (fpm < 950 ? '航艦降落良好' : '偏重') : fpm < 200 ? '完美' : fpm < 450 ? '良好' : fpm < 800 ? '偏重' : '重落地';
               this.msg('接地：下沉率 ' + fpm + ' fpm（' + grade + '）', fpm < 600 ? 'ok' : 'warn', 5);
               this.stats.landing = { fpm, grade, onRunway: FL.terrain.onRunway(ac.pos.x, ac.pos.z) };
               this.sound('touchdown');
