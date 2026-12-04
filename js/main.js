@@ -117,6 +117,7 @@
       const d = FL.MISSILES[k];
       R.addMesh(k, FL.models.missile(d.len, d.dia, d.fin, [...(md[k] || [0.85, 0.85, 0.85]), 0.4]));
     }
+    for (const [k, f] of Object.entries(FL.flyers.MESHES)) R.addMesh(k, f());   // 飛龍、達文西飛行器、火球、禮物（蓋掉通用飛彈模型）
     game.input.attachLook($('#gl'));
     applySettings();
     // 測試存檔：?save=boss（或 #boss）
@@ -220,9 +221,11 @@
     game.view = w.player.isJetpack ? 'chase' : 'cockpit'; game.padlock = false; game.zoom = false;
     setJetpackUI(w.player.isJetpack);
     if (w.player.isJetpack) {
-      w.msg('噴射背包：' + (game.touchUI ? '搖桿往上 / 往下 = 上升 / 下降、左右 = 轉向' : '↑ / ↓ 上升下降、← / → 轉向') + '，油門控制速度（收到 0 就懸停）', 'info', 9);
-      if (w.player.loadout.length) w.msg('手持火箭筒：' + (game.touchUI ? '「武器」' : 'Tab') + ' 切換，對準目標發射，火箭彈會自動追蹤', 'dim', 9);
+      const PT = w.player.t;
+      w.msg(PT.tip || (PT.name + '：' + (game.touchUI ? '搖桿往上 / 往下 = 上升 / 下降、左右 = 轉向' : '↑ / ↓ 上升下降、← / → 轉向') + '，油門控制速度（收到 0 就懸停）'), 'info', 9);
+      if (w.player.loadout.length && w.player.loadout[0].type === 'RPG') w.msg('手持火箭筒：' + (game.touchUI ? '「武器」' : 'Tab') + ' 切換，對準目標發射，火箭彈會自動追蹤', 'dim', 9);
     }
+    if (w.player.beams && w.player.beams.LASER && !w.player.isJetpack) w.msg('電漿雷射砲已裝載：' + (game.touchUI ? '「武器」' : 'Tab') + ' 切換到 LASER，按住開火', 'dim', 7);
     game.pursuit = null; game.autoland = null; game.scope = false; game.scopeView = null; game.scopeDir = null;
     game.input.look.yaw = 0; game.input.look.pitch = 0;
     game.camRel = null; game.flybyPos = null;
@@ -368,7 +371,7 @@
       else if (!game.autoland.update(dt)) { const r = game.autoland.endReason; game.autoland = null; if (r) w.msg(r, 'ok', 4); }
       game.input.syncThrottle(P.ctl.throttle);
     }
-    if (c.gear && P.isJetpack) w.msg('噴射背包沒有起落架：按住 ↓ 就能降落', 'dim', 2);
+    if (c.gear && P.isJetpack) w.msg(P.t.name + '沒有起落架：按住 ↓ 就能降落', 'dim', 2);
     else if (c.gear) {
       if (P.onGround) w.msg('地面上無法收起落架', 'warn', 2);
       else { P.ctl.gear = !P.ctl.gear; w.sound('gear'); w.msg(P.ctl.gear ? '起落架放下' : '起落架收起', 'dim', 1.5); }
@@ -381,8 +384,11 @@
     if (c.weapon) av.cycle();
     if (c.lock) av.lock();
     if (c.unlock) av.unlock();
+    const beamW = FL.isBeam(av.weapon);
+    P.beamOn = beamW && !!inp.trigger;
+    if (beamW) P.beamType = av.weapon;
     if (av.weapon === 'GUN') { P.trigger = !!inp.trigger; }
-    else { P.trigger = false; if (c.fire) { const n = w.missiles.length; av.fire(); if (w.missiles.length > n) vib(30); } }
+    else { P.trigger = false; if (!beamW && c.fire) { const n = w.missiles.length; av.fire(); if (w.missiles.length > n) vib(30); } }
     if (c.cm || (inp.cmHeld && w.time - game.lastCM > 0.33)) {
       w.dispense(P, 'flare'); w.dispense(P, 'chaff');
       game.lastCM = w.time;
@@ -394,7 +400,7 @@
     const P = w.player, av = w.avionics;
     if (game.pursuit) { endPursuit('解除自動追擊'); return; }
     if (!P.alive) return;
-    if (P.isJetpack) { w.msg('噴射背包不能自動追擊：對準目標直接開火（衝鋒槍會自動修正瞄準）', 'dim', 3); return; }
+    if (P.isJetpack) { w.msg(P.t.name + '不能自動追擊：對準目標直接開火（會自動修正瞄準）', 'dim', 3); return; }
     if (P.onGround) { w.msg('地面上無法使用自動追擊', 'warn', 2); return; }
     if (game.autoland) endAutoland('');
     const t = FL.Pursuit.pick(w, P);
@@ -409,7 +415,7 @@
     const P = w.player;
     if (game.autoland) { endAutoland('解除自動降落'); return; }
     if (!P.alive) return;
-    if (P.isJetpack) { w.msg('噴射背包：按住 ↓ 就能直接降落在任何地方', 'dim', 3); return; }
+    if (P.isJetpack) { w.msg(P.t.name + '：按住 ↓ 就能直接降落在任何地方', 'dim', 3); return; }
     if (P.onGround) { w.msg('已經在地面上了', 'dim', 2); return; }
     if (game.pursuit) endPursuit('');
     const al = new FL.AutoLand(w, P);
@@ -508,7 +514,7 @@
       }
       game.camRel = game.camRel ? Vec3.lerp(game.camRel, rel, 1 - Math.exp(-5 * dt)) : rel;
       cam.pos = P.pos.clone().add(game.camRel);
-      const lookAt = P.pos.clone().addScaled(fwd, P.isJetpack ? 5 : 12);
+      const lookAt = P.pos.clone().addScaled(fwd, (P.t.chaseK || 1) < 0.5 ? 5 : 12);
       const upB = Vec3.lerp(new Vec3(0, 1, 0), up, 0.7).normalize();
       cam.q = Quat.lookRotation(Vec3.sub(lookAt, cam.pos).normalize(), upB);
     } else if (view === 'target') {
@@ -674,6 +680,27 @@
         else parts.push({ p: f.pos, size: 5 + Math.random() * 2, col: [1, 0.92, 0.75, 0.9], add: true });
       }
       for (const b of w.bullets) if (b.snow) parts.push({ p: b.pos, size: 0.45, col: [1, 1, 1, 0.95], add: false });
+      // 光束武器
+      for (const a of w.aircraft) {
+        const B = a.beamFiring && a.beamVis;
+        if (!B) continue;
+        const d = Vec3.sub(B.to, B.from), L = d.len();
+        if (L < 1) continue;
+        d.scale(1 / L);
+        const fl = 0.85 + Math.random() * 0.3, c = B.cfg.col, gl = B.cfg.glow || c;
+        if (B.cfg.kind === 'laser') {
+          parts.push({ p: B.to, size: 1.8 * fl * B.cfg.width, col: [gl[0], gl[1], gl[2], 0.5], add: true, dir: d, len: L });
+          parts.push({ p: B.to, size: 0.5 * B.cfg.width, col: [0.95, 0.98, 1, 1], add: true, dir: d, len: L });
+          // 沿著光束往前跑的電漿脈衝（從後方也看得清楚）
+          for (let i = 0; i < 10; i++) {
+            const k = (game.time * 1.6 + i / 10) % 1;
+            parts.push({ p: B.from.clone().addScaled(d, L * k * k), size: (1.6 + 2.2 * k) * B.cfg.width, col: [c[0], c[1], c[2], 0.75 * (1 - k * 0.5)], add: true });
+          }
+          parts.push({ p: B.from, size: 2.2 * fl, col: [c[0], c[1], c[2], 0.9], add: true });
+          if (B.hit) parts.push({ p: B.to, size: 4 * fl, col: [c[0], c[1], c[2], 0.85], add: true });
+        } else parts.push({ p: B.from, size: 2.4 * fl, col: [1, 0.6, 0.2, 0.9], add: true });
+      }
+      for (const m of w.missiles) if (m.d.fireball) { parts.push({ p: m.pos, size: 3.2 + Math.random(), col: [1, 0.55, 0.15, 0.85], add: true }); parts.push({ p: m.pos, size: 1.4, col: [1, 0.95, 0.7, 1], add: true }); }
       // UFO 旋轉邊緣燈與底部光暈
       for (const a of w.aircraft) {
         if (!a.isUFO || a.crashed) continue;
@@ -964,7 +991,10 @@
     A.update({
       active: P.alive || !P.crashed, cockpit: game.view === 'cockpit',
       rpm: P.alive ? P.eng.rpm : 0, ab: P.alive ? P.eng.ab : 0, qbar: P.data.qbar || 0,
-      gun: P.firing, seeker: av.seeker.state, missileWarn: !!av.missileWarn && P.alive, pullUp: game.hud.pullUp, ufo: game.ufoNear || 0
+      gun: P.firing, seeker: av.seeker.state, missileWarn: !!av.missileWarn && P.alive, pullUp: game.hud.pullUp,
+      ufo: Math.max(game.ufoNear || 0, P.t.ufoHum && P.alive ? 0.6 + P.ctl.throttle * 0.4 : 0),
+      engMul: P.t.engSound !== undefined ? P.t.engSound : 1,
+      beam: P.beamFiring ? (P.beamVis && P.beamVis.cfg.kind === 'breath' ? 2 : 1) : 0
     });
     if (P.alive && game.hud.pullUp) A.speak('Pull up', 3);
     if (P.alive && P.fuel < Math.min(700, P.t.fuelMax * 0.2) && P.fuel > 0) A.speak('Bingo', 30);

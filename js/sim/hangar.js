@@ -10,7 +10,7 @@
   const T = FL.AIRCRAFT_TYPES;
   const TEST = (() => { try { return new URLSearchParams(location.search).get('save') === 'rich'; } catch (e) { return false; } })();
   const KEY = TEST ? 'flylily-hangar-test' : 'flylily-hangar';
-  const UP0 = { ammo: 0, evade: 0, armor: 0, engine: 0 };
+  const UP0 = { ammo: 0, evade: 0, armor: 0, engine: 0, fuel: 0, agility: 0, seeker: 0, gunpow: 0, repair: 0, logistics: 0, fpbonus: 0 };
   const DEF = () => ({ fp: TEST ? 99999 : 0, total: 0, flights: 0, owned: ['F16'], equip: [], up: Object.assign({}, UP0), sel: 'F16', found: {} });
 
   function load() {
@@ -42,11 +42,24 @@
       desc: '大型重戰機：油量是 F-16 的 1.7 倍，機身耐打（傷害再 -15%）。' },
     { key: 'F16V', name: 'F-16V（國軍）', price: 6000, tag: '最強改良型', st: [5, 5, 4, 4], chaseK: 0.75, thrMul: 1.12, gunMul: 1.25, evadeBonus: 0.1,
       desc: 'F-16 的最新改良型：推力 +12%、機砲彈藥 +25%、閃避 +10%。' },
-    { key: 'JETPACK', name: '噴射背包', price: 2500, tag: '親自上陣', st: [2, 5, 1, 1], evadeBonus: 0.2,
-      desc: '背上噴射背包親自飛！上下左右簡單操作：↑ 上升、↓ 下降、← → 轉向，油門控制速度，收到 0 就懸停。可以降落在任何地方；附會自動瞄準的衝鋒槍。' }
+    { key: 'JETPACK', name: '噴射背包', price: 2500, tag: '親自上陣', st: [2, 5, 1, 1], evadeBonus: 0.2, arcade: true,
+      desc: '背上噴射背包親自飛！上下左右簡單操作：↑ 上升、↓ 下降、← → 轉向，油門控制速度，收到 0 就懸停。可以降落在任何地方；附會自動瞄準的衝鋒槍。' },
+    { key: 'DAVINCI', name: '達文西飛行器', price: 1200, tag: '文藝復興', st: [1, 5, 1, 1], evadeBonus: 0.15, arcade: true,
+      desc: '照達文西手稿做的撲翼機：趴著踩踏讓木頭與帆布的翅膀拍動。很慢、很靈活；沒有引擎，紅外線飛彈幾乎鎖不到你。武器是弩箭。' },
+    { key: 'GEAGLE', name: '巨鷹', price: 3500, tag: '猛禽', st: [3, 5, 2, 2], evadeBonus: 0.15, arcade: true,
+      desc: '翼展 14 公尺的巨鷹：連射羽箭，從敵人旁邊俯衝掠過會用利爪攻擊；熱焰彈變成發熱羽毛。' },
+    { key: 'SLEIGH_P', name: '聖誕老人雪橇', price: 3000, tag: '魔法飛行', st: [3, 4, 3, 3], evadeBonus: 0.15, arcade: true,
+      desc: '換你當聖誕老人！馴鹿拉著雪橇灑金粉：雪球機槍、會追蹤的禮物炸彈（炸出彩色紙花），熱焰彈變成禮物誘餌。' },
+    { key: 'WYVERN', name: '飛龍', price: 5000, tag: '傳說生物', st: [4, 4, 3, 4], evadeBonus: 0.1, arcade: true,
+      desc: '騎上綠色飛龍：近距離的火焰吐息（按住噴火）、會追蹤的火球；鱗片很硬（傷害 -30%）。' },
+    { key: 'SAUCER', name: '外星飛碟', price: 8000, tag: '外星科技', st: [5, 5, 3, 4], evadeBonus: 0.25, arcade: true,
+      desc: '從秘密基地「借」來的飛碟：懸停自如，全速可達時速 1,500 公里；內建外星雷射，能量回充很快。' }
   ];
+  const isArcade = (k) => !!(CRAFT.find(c => c.key === k) || {}).arcade;
   const EQUIP = [
-    { key: 'RPG', name: '手持火箭筒', price: 1500, needs: 'JETPACK',
+    { key: 'LASER', name: '電漿雷射砲', price: 3500, needs: 'PLANE', needLabel: '戰機',
+      desc: '裝在所有戰機上的新武器（Tab 切換）：按住開火射出一道光束，打到就持續傷害，射程 3 km、會微微自動對準。能量用完要等回充，機砲火力升級也會加強它。' },
+    { key: 'RPG', name: '手持火箭筒', price: 1500, needs: 'JETPACK', needLabel: '噴射背包',
       desc: '噴射背包專用：扛在肩上的火箭筒，6 發會追蹤的火箭彈（彈藥量升級每級 +3），飛機、戰車、船都打得動。' }
   ];
   const UPGRADES = [
@@ -57,7 +70,21 @@
     { key: 'armor', name: '機體裝甲', prices: [300, 700, 1400],
       eff: (L) => '受到的傷害 -' + 10 * L + '%' },
     { key: 'engine', name: '引擎推力', prices: [300, 700, 1400],
-      eff: (L) => '推力 +' + 6 * L + '%（噴射背包速度 +' + 10 * L + '%）' }
+      eff: (L) => '推力 +' + 6 * L + '%（特殊飛行單位速度 +' + 10 * L + '%）' },
+    { key: 'fuel', name: '油箱容量', prices: [250, 600, 1200],
+      eff: (L) => '油料 / 體力 +' + 20 * L + '%' },
+    { key: 'agility', name: '機動性', prices: [400, 900, 1800],
+      eff: (L) => 'G 限制 +' + (0.5 * L) + '、滾轉 / 轉向速度 +' + 10 * L + '%' },
+    { key: 'seeker', name: '飛彈導引', prices: [400, 900, 1800],
+      eff: (L) => '飛彈射程 +' + 12 * L + '%、轉彎能力 +' + 10 * L + '%、抗干擾 +' + 8 * L + '%' },
+    { key: 'gunpow', name: '機砲火力', prices: [350, 800, 1600],
+      eff: (L) => '機砲 / 弩箭 / 雪球 / 雷射 / 火焰傷害 +' + 20 * L + '%' },
+    { key: 'repair', name: '自動修復', prices: [500, 1100, 2200],
+      eff: (L) => '4 秒沒被打中後，每秒修復機體 ' + (0.6 * L).toFixed(1) + '%' },
+    { key: 'logistics', name: '後勤支援', prices: [300, 700, 1400],
+      eff: (L) => '空投冷卻 -' + 8 * L + ' 秒、地勤整備時間 -' + L + ' 秒' },
+    { key: 'fpbonus', name: '點數加成', prices: [600, 1500, 3000],
+      eff: (L) => '每次飛行獲得的飛行點數 +' + 10 * L + '%' }
   ];
   const EGGS = [
     { key: 'alien', name: '山頂秘密基地', hint: '南方山區有一座山頂被削平了……飛低一點看看' },
@@ -79,12 +106,15 @@
     const base = T[key], c = craftOf(key), L = D.up;
     const t = Object.assign({}, base);
     t.gun = Object.assign({}, base.gun, { rounds: Math.round(base.gun.rounds * (1 + 0.4 * L.ammo) * (c.gunMul || 1)) });
+    t.gun.dmg = base.gun.dmg * (1 + 0.2 * L.gunpow);
     const k = (1 + 0.06 * L.engine) * (c.thrMul || 1);
     t.thrMil = base.thrMil * k; t.thrAB = base.thrAB * k;
+    t.fuelMax = base.fuelMax * (1 + 0.2 * L.fuel);
+    if (!c.arcade) { t.gMax = base.gMax + 0.5 * L.agility; t.rollMax = base.rollMax * (1 + 0.1 * L.agility); t.pitchMax = base.pitchMax * (1 + 0.1 * L.agility); }
     t.stations = { tip: base.stations.tip.slice(), wing: base.stations.wing.slice() };
     t.chaseK = base.chaseK || c.chaseK || 1;
     t.playerKey = key;
-    const tk = key === 'JETPACK' ? 'PLAYER_JP' : 'PLAYER';
+    const tk = c.arcade ? 'PLAYER_JP' : 'PLAYER';
     T[tk] = t;
     return tk;
   }
@@ -92,23 +122,39 @@
     const c = craftOf(key), L = D.up;
     p.evade = Math.min(0.6, 0.12 * L.evade + (c.evadeBonus || 0));
     p.armorMul = Math.max(0.4, 1 - 0.1 * L.armor - (c.armorBonus || 0));
-    p.cmMax = (key === 'JETPACK' ? 20 + 10 * L.ammo : 30 + 15 * L.ammo);
+    p.cmMax = (c.arcade ? 20 + 10 * L.ammo : 30 + 15 * L.ammo);
     p.flares = p.chaff = p.cmMax;
     p.craftKey = key;
+    p.agiMul = 1 + 0.1 * L.agility;
+    p.mslBoost = L.seeker;
+    p.regen = 0.6 * L.repair;
+    p.supplyCdMul = Math.max(0.4, 1 - 8 * L.logistics / 40);
+    p.groundTMul = Math.max(0.4, 1 - L.logistics / 5);
+    // 光束武器：戰機加裝電漿雷射砲；飛龍 / 飛碟內建
+    const bm = p.t.beam ? FL.BEAMS[p.t.beam] : (!c.arcade && D.equip.includes('LASER') ? FL.BEAMS.LASER : null);
+    if (bm) {
+      p.beams = {}; p.beams[bm.key] = Object.assign({}, bm, { dps: bm.dps * (1 + 0.2 * L.gunpow), pos: p.t.beamPos || p.t.gun.pos });
+      p.energy = 100;
+    }
   }
   function spawnPlayer(world, pos, hdg, speed, ld, onGround) {
     let key = D.owned.includes(D.sel) ? D.sel : 'F16';
     const M = world.mission;
-    if (key === 'JETPACK' && M && M.id === 'pattern') { key = 'F16'; world.msg('起降訓練需要飛機：這次改用 F-16C', 'dim', 5); }
+    if (isArcade(key) && M && M.id === 'pattern') { key = 'F16'; world.msg('起降訓練需要飛機：這次改用 F-16C', 'dim', 5); }
     const tk = playerType(key);
     let p;
-    if (key === 'JETPACK') {
-      p = new FL.Jetpack({ side: 'blue', callsign: 'JET 1', player: true, typeKey: tk });
+    if (isArcade(key)) {
+      const Cls = key === 'JETPACK' ? FL.Jetpack : FL.flyers.CLASSES[key];
+      p = new Cls({ side: 'blue', callsign: key === 'JETPACK' ? 'JET 1' : craftOf(key).name, player: true, typeKey: tk });
       p.spdMul = 1 + 0.1 * D.up.engine;
       p.loadout = [];
-      if (D.equip.includes('RPG')) {
+      const ms = p.t.missile;
+      if (key === 'JETPACK' && D.equip.includes('RPG')) {
         const n = 6 + 3 * D.up.ammo;
         for (let i = 0; i < n; i++) p.loadout.push({ type: 'RPG', pos: p.t.rpgPos, fired: false });
+      } else if (ms) {
+        const n = ms.n + 3 * D.up.ammo;
+        for (let i = 0; i < n; i++) p.loadout.push({ type: ms.type, pos: ms.pos, fired: false });
       }
       p.place(pos, hdg, 0, 0, speed, onGround);
     } else {
@@ -156,6 +202,8 @@
     let total = L.reduce((s, x) => s + x[1], 0);
     const diff = w.settings && w.settings.difficulty, mul = diff === 'ace' ? 1.3 : diff === 'rookie' ? 0.8 : 1;
     if (mul !== 1 && total > 0) { const extra = Math.round(total * (mul - 1)); L.push([(mul > 1 ? '王牌難度 ×1.3' : '新手難度 ×0.8'), extra]); total += extra; }
+    const fb = D.up.fpbonus;
+    if (fb && total > 0) { const extra = Math.round(total * 0.1 * fb); L.push(['點數加成 +' + 10 * fb + '%', extra]); total += extra; }
     return { total, lines: L };
   }
   // 發放（同一趟飛行可多次呼叫，只發增加的部分）
@@ -190,7 +238,8 @@
   function spend(n) { if (D.fp < n) return false; D.fp -= n; return true; }
   function buyCraft(k) { const c = craftOf(k); if (D.owned.includes(k) || !spend(c.price)) return false; D.owned.push(k); D.sel = k; save(); notify(); return true; }
   function select(k) { if (!D.owned.includes(k)) return false; D.sel = k; save(); notify(); return true; }
-  function buyEquip(k) { const e = EQUIP.find(x => x.key === k); if (!e || D.equip.includes(k) || !spend(e.price)) return false; D.equip.push(k); save(); notify(); return true; }
+  function buyEquip(k) { const e = EQUIP.find(x => x.key === k); if (!e || D.equip.includes(k) || !canEquip(e) || !spend(e.price)) return false; D.equip.push(k); save(); notify(); return true; }
+  function canEquip(e) { return e.needs === 'PLANE' || D.owned.includes(e.needs); }
   function buyUpgrade(k) {
     const u = UPGRADES.find(x => x.key === k), L = D.up[k];
     if (!u || L >= u.prices.length || !spend(u.prices[L])) return false;
@@ -210,13 +259,14 @@
       : '<button class="hg-buy poor" disabled>還差 ' + num(price - fp) + ' 點</button>';
     let h = '<div class="hg-fp"><div><span>飛行點數</span><b>' + num(fp) + '</b></div><small>每次飛行依表現獲得：擊落、摧毀目標、完成任務、平穩落地、發現彩蛋…' +
       (TEST ? '<br><em>測試存檔（?save=rich）：不影響正式存檔</em>' : '') + '</small></div>';
-    h += '<h4 class="hg-h">飛行器</h4><div class="hg-craft">';
-    for (const c of CRAFT) {
+    const card = (c) => {
       const own = D.owned.includes(c.key), on = D.sel === c.key;
-      h += '<div class="hg-card' + (on ? ' on' : '') + (own ? '' : ' locked') + '"><div class="hg-top"><b>' + esc(c.name) + '</b><small>' + esc(c.tag) + '</small></div>' +
+      return '<div class="hg-card' + (on ? ' on' : '') + (own ? '' : ' locked') + '"><div class="hg-top"><b>' + esc(c.name) + '</b><small>' + esc(c.tag) + '</small></div>' +
         '<p>' + esc(c.desc) + '</p><div class="hg-st">' + ['速度', '機動', '彈藥', '耐打'].map((n, i) => '<span>' + n + '<em>' + bars(c.st[i]) + '</em></span>').join('') + '</div>' +
         (on ? '<span class="hg-using">✓ 使用中</span>' : own ? '<button class="hg-sel" data-sel="' + c.key + '">選用</button>' : buyBtn('data-buy="' + c.key + '"', c.price, '購買')) + '</div>';
-    }
+    };
+    h += '<h4 class="hg-h">戰機</h4><div class="hg-craft">' + CRAFT.filter(c => !c.arcade).map(card).join('') + '</div>';
+    h += '<h4 class="hg-h">特殊飛行單位<small>上下左右簡單操作</small></h4><div class="hg-craft">' + CRAFT.filter(c => c.arcade).map(card).join('');
     h += '</div><h4 class="hg-h">升級<small>所有飛行器通用</small></h4><div class="hg-up">';
     for (const u of UPGRADES) {
       const L = D.up[u.key], max = L >= u.prices.length;
@@ -224,11 +274,11 @@
         '<small>' + (L ? '目前：' + esc(u.eff(L)) : '尚未升級') + (max ? '' : '<br>下一級：' + esc(u.eff(L + 1))) + '</small>' +
         (max ? '<span class="hg-using">已滿級</span>' : buyBtn('data-up="' + u.key + '"', u.prices[L], '升級')) + '</div>';
     }
-    h += '</div><h4 class="hg-h">噴射背包裝備</h4><div class="hg-up">';
+    h += '</div><h4 class="hg-h">裝備</h4><div class="hg-up">';
     for (const e of EQUIP) {
-      const own = D.equip.includes(e.key), can = D.owned.includes(e.needs);
-      h += '<div class="hg-row"><div class="hg-name"><b>' + esc(e.name) + '</b></div><small>' + esc(e.desc) + '</small>' +
-        (own ? '<span class="hg-using">✓ 已擁有</span>' : !can ? '<button class="hg-buy poor" disabled>先買噴射背包</button>' : buyBtn('data-eq="' + e.key + '"', e.price, '購買')) + '</div>';
+      const own = D.equip.includes(e.key), can = canEquip(e);
+      h += '<div class="hg-row"><div class="hg-name"><b>' + esc(e.name) + '</b><span class="pips">' + esc(e.needLabel) + '</span></div><small>' + esc(e.desc) + '</small>' +
+        (own ? '<span class="hg-using">✓ 已擁有</span>' : !can ? '<button class="hg-buy poor" disabled>先買' + esc(e.needLabel) + '</button>' : buyBtn('data-eq="' + e.key + '"', e.price, '購買')) + '</div>';
     }
     const nf = EGGS.filter(e => D.found[e.key]).length;
     h += '</div><h4 class="hg-h">彩蛋圖鑑<small>' + nf + ' / ' + EGGS.length + '</small></h4><div class="hg-eggs">';
@@ -258,12 +308,13 @@
   function render() { if (root) root.innerHTML = html(); }
   function craftLabel() {
     const c = craftOf(D.owned.includes(D.sel) ? D.sel : 'F16');
-    const ups = UPGRADES.filter(u => D.up[u.key]).map(u => u.name + ' ' + D.up[u.key]);
-    return c.name + (c.key === 'JETPACK' && D.equip.includes('RPG') ? ' + 火箭筒' : '') + (ups.length ? ' · ' + ups.join('、') : '');
+    const lv = UPGRADES.reduce((n, u) => n + D.up[u.key], 0);
+    const ups = lv ? ['已升級 ' + lv + ' 級'] : [];
+    return c.name + (c.key === 'JETPACK' && D.equip.includes('RPG') ? ' + 火箭筒' : '') + (!c.arcade && D.equip.includes('LASER') ? ' + 電漿雷射砲' : '') + (ups.length ? ' · ' + ups[0] : '');
   }
 
   FL.hangar = {
-    CRAFT, EQUIP, UPGRADES, EGGS, TEST,
+    CRAFT, EQUIP, UPGRADES, EGGS, TEST, isArcade,
     get data() { return D; }, get fp() { return D.fp; }, get selected() { return D.owned.includes(D.sel) ? D.sel : 'F16'; },
     reload() { D = load(); notify(); },
     spawnPlayer, playerType, score, award, discover, buyCraft, buyEquip, buyUpgrade, select,

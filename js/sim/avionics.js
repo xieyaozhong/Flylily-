@@ -2,6 +2,8 @@
 /* 玩家航電：雷達（RWS/STT）、AIM-9X 尋標頭、武器選擇、雷達警告接收器（RWR） */
 (function (FL) {
   const { Vec3, DEG, clamp } = FL;
+  const isBeam = (w) => w === 'LASER' || w === 'BREATH';
+  const isMsl = (w) => w !== 'GUN' && !isBeam(w);
 
   class Avionics {
     constructor(ac, world) {
@@ -11,7 +13,11 @@
       for (const s of ac.loadout) if (!types.includes(s.type)) types.push(s.type);
       const ord = { ARH: 0, IR: 1, EO: 2 };
       types.sort((a, b) => ord[FL.MISSILES[a].seeker] - ord[FL.MISSILES[b].seeker]);
-      this.weapons = [...types, 'GUN'];
+      // 光束武器（電漿雷射 / 火焰吐息）；沒有機砲彈的飛行單位不列 GUN
+      const beams = ac.beams ? Object.keys(ac.beams) : [];
+      const gun = ac.t.gun && ac.t.gun.rounds > 0 ? ['GUN'] : [];
+      this.weapons = ac.isJetpack ? [...beams, ...gun, ...types] : [...types, ...beams, ...gun];
+      if (!this.weapons.length) this.weapons = ['GUN'];
       this.sel = 0;
       this.seeker = { state: 'off', target: null };
       this.ag = { target: null, state: 'off' };   // 空對地：光電尋標鎖定的地面目標
@@ -20,9 +26,10 @@
       this.lastSide = 1;
     }
     get weapon() { return this.weapons[this.sel]; }
-    get isAG() { const w = this.weapon; return w !== 'GUN' && !!FL.MISSILES[w].ag; }
+    get isAG() { const w = this.weapon; return isMsl(w) && !!FL.MISSILES[w].ag; }
     count(type) {
       if (type === 'GUN') return this.ac.gunRounds;
+      if (isBeam(type)) return Math.round(this.ac.energy || 0) + '%';
       return this.ac.loadout.filter(s => s.type === type && !s.fired).length;
     }
     cycle() { this.sel = (this.sel + 1) % this.weapons.length; this.world.sound('click'); if (this.isAG && !this.ag.target) this.world.msg('空對地模式：按 T 鎖定地面目標', 'dim', 2.5); }
@@ -55,7 +62,7 @@
       // AIM-9X 尋標頭
       const w = this.weapon;
       const S = this.seeker;
-      if (w !== 'GUN' && FL.MISSILES[w].seeker === 'IR') {
+      if (isMsl(w) && FL.MISSILES[w].seeker === 'IR') {
         const d = FL.MISSILES[w];
         let cand = null;
         if (R.target) {
@@ -144,7 +151,7 @@
     lock() {
       if (this.isAG) return this.lockGround();
       const R = this.radar;
-      const md = this.weapon !== 'GUN' && FL.MISSILES[this.weapon];
+      const md = isMsl(this.weapon) && FL.MISSILES[this.weapon];
       if (md && md.rocket && !R.contacts.length) return this.lockGround();   // 火箭筒：沒有空中目標時改鎖地面
       if (!R.contacts.length) { this.world.msg('雷達無目標', 'dim'); return; }
       const list = R.contacts.slice().sort((a, b) => a.ang - b.ang || a.R - b.R);
@@ -181,11 +188,11 @@
       if (!t || !t.alive) return;
       if (t.isGround) {
         this.ag.target = t;
-        if (!this.isAG) { const w = this.weapons.find(x => x !== 'GUN' && FL.MISSILES[x].ag); if (w) this.sel = this.weapons.indexOf(w); }
+        if (!this.isAG) { const w = this.weapons.find(x => isMsl(x) && FL.MISSILES[x].ag); if (w) this.sel = this.weapons.indexOf(w); }
         this.world.msg('鎖定地面目標：' + t.t.name, 'ok');
       } else {
         this.radar.target = t;
-        if (this.isAG) { const i = this.weapons.findIndex(x => x === 'GUN' || !FL.MISSILES[x].ag); if (i >= 0) this.sel = i; }
+        if (this.isAG) { const i = this.weapons.findIndex(x => !isMsl(x) || !FL.MISSILES[x].ag); if (i >= 0) this.sel = i; }
         this.world.msg('鎖定 ' + t.callsign, 'ok');
       }
       this.world.sound('lock');
@@ -193,10 +200,10 @@
 
     fire() {
       const w = this.weapon;
-      if (w === 'GUN') return;
+      if (!isMsl(w)) return;
       const ac = this.ac;
       const stations = ac.loadout.filter(s => s.type === w && !s.fired);
-      if (!stations.length) { this.world.msg('無 ' + w, 'warn'); this.world.sound('click'); return; }
+      if (!stations.length) { this.world.msg('無 ' + (FL.MISSILES[w].rocket ? FL.MISSILES[w].name : w), 'warn'); this.world.sound('click'); return; }
       stations.sort((a, b) => (Math.sign(a.pos[0]) === this.lastSide) - (Math.sign(b.pos[0]) === this.lastSide));
       const st = stations[0];
       this.lastSide = Math.sign(st.pos[0]);

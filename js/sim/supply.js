@@ -14,6 +14,7 @@
     for (const s of ac.loadout) s.fired = false;
     ac.gunRounds = ac.t.gun.rounds;
     ac.flares = Math.max(ac.flares, ac.cmMax || 30); ac.chaff = Math.max(ac.chaff, ac.cmMax || 30);
+    if (ac.beams) { ac.energy = 100; ac.beamLock = false; }
     if (kind === 'ground') { ac.fuel = ac.t.fuelMax; ac.hp = 100; }
     else { ac.fuel = Math.min(ac.t.fuelMax, ac.fuel + ac.t.fuelMax * 0.4); ac.hp = Math.min(100, ac.hp + 20); }
   }
@@ -48,7 +49,7 @@
       const floor = FL.terrain.surface(pos.x, pos.z) + 300;
       pos.y = Math.max(P.pos.y + 15, floor);
       this.drops.push({ pos, t: 0, fall: 3, landed: false, smokeT: 0 });
-      this.cooldown = COOLDOWN;
+      this.cooldown = COOLDOWN * (P.supplyCdMul || 1);   // 機庫升級：後勤支援
       this.count++;
       w.msg('空投補給已投放：正前方 3 km（綠色煙霧）— 保持航向飛過去就能拿到', 'ok', 5);
       w.sound('lock');
@@ -77,9 +78,10 @@
           this.idleWarnT -= dt;
           if (this.idleWarnT <= 0) { this.idleWarnT = 6; w.msg(crew + '待命：油門收到一半以下即開始整備', 'info', 3); }
         } else {
-          if (this.groundT === 0) { w.msg(crew + '整備中：掛彈、加油、檢修（約 ' + GROUND_T + ' 秒）', 'info', 3); w.sound('click'); }
+          const GT = GROUND_T * (P.groundTMul || 1);
+          if (this.groundT === 0) { w.msg(crew + '整備中：掛彈、加油、檢修（約 ' + Math.round(GT) + ' 秒）', 'info', 3); w.sound('click'); }
           this.groundT += dt;
-          if (this.groundT >= GROUND_T) {
+          if (this.groundT >= GT) {
             rearm(P, 'ground');
             this.groundT = 0; this.count++; this.groundDone = (this.groundDone || 0) + 1;
             w.msg('整備完成：彈藥、油料補滿，機體修復' + (deck ? '。推到全推力即可彈射起飛' : ''), 'ok', 4);
