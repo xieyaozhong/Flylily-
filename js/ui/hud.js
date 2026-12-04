@@ -420,7 +420,7 @@
       const tg = R.target;
       // 武器狀態
       const wy = bs.y + hudR * 0.82;
-      const name = w === 'GUN' ? 'GUN' : w.replace('AIM-', '');
+      const name = this.wname(w, true);
       this.pen(1);
       this.text(name + '  ' + av.count(w), bs.x, wy, 16);
       if (!this.compact) this.text(av.isAG ? 'A-G' : R.mode, bs.x - hudR * 0.95, wy, 13, 'left');
@@ -943,7 +943,7 @@
       this.text('M ' + d.mach.toFixed(2) + '   G ' + P.nz.toFixed(1), x, y + 40 * s, 14, 'left');
       this.text('HDG ' + String(Math.round(d.hdg / DEG) % 360).padStart(3, '0'), x, y + 60 * s, 14, 'left');
       const w = this.av.weapon;
-      this.text((w === 'GUN' ? 'GUN' : w) + ' ×' + this.av.count(w), x, y + 80 * s, 14, 'left');
+      this.text(this.wname(w) + ' ×' + this.av.count(w), x, y + 80 * s, 14, 'left');
       const tg = this.av.isAG ? this.av.ag.target : this.av.radar.target;
       if (tg) {
         const p = this.R.project(tg.pos);
@@ -1093,7 +1093,11 @@
       const ab = e.ab > 0.02 ? 'AB' + Math.max(1, Math.ceil(e.ab * 5)) : (thr > FL.MIL_DETENT - 0.01 ? 'MIL' : Math.round(thr / FL.MIL_DETENT * 100) + '%');
       const fuel = this.metric ? fmt(Math.round(P.fuel)) + ' kg' : fmt(Math.round(P.fuel * 2.20462 / 10) * 10) + ' lb';
       const ff = this.metric ? (e.flow * 60).toFixed(0) + ' kg/min' : fmt(Math.round(e.flow * 3600 * 2.20462 / 100) * 100) + ' pph';
-      const line = this.compact ? ab + '  FF ' + ff + '  ' + fuel : 'RPM ' + Math.round(e.rpm * 100) + '%   ' + ab + '   FF ' + ff + '   FUEL ' + fuel;
+      let line = this.compact ? ab + '  FF ' + ff + '  ' + fuel : 'RPM ' + Math.round(e.rpm * 100) + '%   ' + ab + '   FF ' + ff + '   FUEL ' + fuel;
+      if (P.isJetpack) {
+        const pw = e.ab > 0.02 ? '衝刺 ' + Math.round(e.ab * 100) + '%' : thr < 0.02 ? '懸停' : '推力 ' + Math.round(thr / FL.MIL_DETENT * 100) + '%';
+        line = '噴射背包  ' + pw + '   燃料 ' + Math.round(P.fuel / P.t.fuelMax * 100) + '%' + (P.onGround ? '   著陸中' : '');
+      }
       const y = this.game.touchUI ? this.safe.t + 12 * s : this.H - 14 * s;
       this.anchors.status = { x: this.W / 2, y, r: 34 };
       g.globalAlpha = 0.95; g.shadowBlur = 0;
@@ -1109,6 +1113,13 @@
         g.fillStyle = thr > FL.MIL_DETENT ? '#ffcf6b' : '#bfffcf';
         g.fillRect(bx, y + bh / 2 - bh * thr, 8 * s, bh * thr);
       }
+    }
+
+    // 武器顯示名稱（噴射背包：衝鋒槍 / 火箭筒）
+    wname(w, short) {
+      if (w === 'GUN') return this.P && this.P.isJetpack ? (short ? 'SMG' : '衝鋒槍') : 'GUN';
+      if (w === 'RPG') return short ? 'RPG' : '火箭筒';
+      return short ? w.replace('AIM-', '') : w;
     }
 
     /* ================= 訊息 ================= */
@@ -1138,7 +1149,7 @@
     warnings() {
       const g = this.g, s = this.s, P = this.P, d = P.data, av = this.av;
       const list = [];
-      if (P.alive && !P.onGround) {
+      if (P.alive && !P.onGround && !P.isJetpack) {
         let ttg = Infinity;
         for (const t of [0.5, 1, 2, 3, 4, 5]) {
           const p = P.pos.clone().addScaled(P.vel, t);
@@ -1152,7 +1163,8 @@
         if (P.gearPos > 0.2 && d.cas * KT > 300) list.push(['GEAR SPEED', '#ffd35a', true]);
         this.pullUp = ttg < 5 && !landing;
       } else this.pullUp = false;
-      if (P.fuel < 700 && P.alive) list.push([P.fuel <= 0 ? 'FUEL OUT' : 'BINGO FUEL', '#ffd35a', P.fuel < 300]);
+      const bingo = Math.min(700, P.t.fuelMax * 0.2);
+      if (P.fuel < bingo && P.alive) list.push([P.fuel <= 0 ? 'FUEL OUT' : 'BINGO FUEL', '#ffd35a', P.fuel < bingo * 0.43]);
       if (av.missileWarn && P.alive) list.push(['MISSILE ' + (av.missileWarnDist / 1000).toFixed(1) + 'km', '#ff4b3e', true]);
       if (P.hp < 50 && P.alive) list.push(['DAMAGE ' + Math.round(P.hp) + '%', '#ff8b5e', false]);
       g.shadowBlur = 0; g.textAlign = 'center'; g.textBaseline = 'middle';

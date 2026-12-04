@@ -22,6 +22,8 @@
   const MIG21_LD = [['R-60', 'tip'], ['R-60', 'tip'], ['R-60', 'wing'], ['R-60', 'wing']];
 
   function spawnPlayer(world, pos, hdg, speed, ld, onGround) {
+    // 機庫：使用玩家選的飛行器與升級
+    if (FL.hangar && !world.tutorial) return FL.hangar.spawnPlayer(world, pos, hdg, speed, ld, onGround);
     const p = new FL.Aircraft('F16', { side: 'blue', callsign: 'VIPER 1', player: true });
     loadout(p, ld);
     p.place(pos, hdg, 0, 0, speed, onGround);
@@ -191,11 +193,10 @@
           if (this.nextT === null) {
             this.nextT = 6;
             const p = world.player;
-            loadout(p, F16_MIX);
-            p.gunRounds = p.t.gun.rounds; p.flares = 30; p.chaff = 30;
+            for (const st of p.loadout) st.fired = false;
+            p.gunRounds = p.t.gun.rounds; p.flares = Math.max(p.flares, p.cmMax || 30); p.chaff = Math.max(p.chaff, p.cmMax || 30);
             p.fuel = Math.min(p.t.fuelMax, p.fuel + p.t.fuelMax * 0.5);
             p.hp = Math.min(100, p.hp + 30);
-            world.avionics.weapons = ['AIM-120C', 'AIM-9X', 'GUN'];
             if (this.wave > 0) world.msg('波次清除！重新掛彈、補油', 'ok', 5);
           }
           this.nextT -= dt;

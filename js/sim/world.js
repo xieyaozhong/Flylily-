@@ -75,7 +75,8 @@
       const isIR = m.d.seeker === 'IR';
       if (ac === this.player) {
         this.stats.missiles++;
-        this.msg((isIR ? 'FOX 2 — ' : 'FOX 3 — ') + m.type + (target ? '' : '（無鎖定）'), 'ok');
+        if (m.d.rocket) this.msg('火箭彈發射！' + (target ? '' : '（未鎖定，直射）'), 'ok', 2);
+        else this.msg((isIR ? 'FOX 2 — ' : 'FOX 3 — ') + m.type + (target ? '' : '（無鎖定）'), 'ok');
       } else if (target === this.player && !isIR) {
         this.msg('飛彈發射！' + m.type, 'alert', 4);
         this.sound('launchWarn');
@@ -116,6 +117,7 @@
           if (!m.alive || m.target !== ac || m.d.seeker !== 'IR') continue;
           let p = m.dud ? 0.85 : 0.5 * (1 - m.d.ccm) * (ac.eng.ab > 0.05 ? 0.5 : 1);
           if (m.pos.dist(ac.pos) < 600) p *= 0.5;
+          if (ac.evade) p = Math.min(0.95, p * (1 + ac.evade * 2.5));   // 閃避能力升級：熱焰彈更有效
           if (Math.random() < p) { m.origTarget = ac; m.target = f; }
         }
       } else {
@@ -320,7 +322,7 @@
         this.fx.explosion(u.pos, null, 2.5);
         this.sound('roar', { pos: u.pos.clone() });
         this.sound('boom', { pos: u.pos.clone(), size: 3 });
-        if (killer === this.player) { this.stats.kills++; this.stats.groundKills++; this.msg('擊敗 ' + u.t.name + '！（' + weapon + '）', 'ok', 5); this.sound('splash'); }
+        if (killer === this.player) { this.stats.kills++; this.stats.groundKills++; this.stats.bosses = (this.stats.bosses || 0) + 1; this.msg('擊敗 ' + u.t.name + '！（' + weapon + '）', 'ok', 5); this.sound('splash'); }
         return;
       }
       const sea = u.t.domain === 'sea';
@@ -338,10 +340,10 @@
     updateGun(ac, dt) {
       const g = ac.t.gun;
       ac.gunSpin = ac.gunSpin || 0;
-      if (ac.trigger && ac.gunRounds > 0 && ac.alive && !ac.onGround) {
+      if (ac.trigger && ac.gunRounds > 0 && ac.alive && (!ac.onGround || ac.isJetpack)) {
         ac.gunSpin = Math.min(1, ac.gunSpin + dt * 3.5);
         ac.gunAcc = (ac.gunAcc || 0) + g.rate * ac.gunSpin * dt;
-        const fwd = ac.q.forward(), up = ac.q.up(), right = ac.q.right();
+        const fwd = ac.gunDir || ac.q.forward(), up = ac.q.up(), right = ac.q.right();   // gunDir：噴射背包衝鋒槍的自動瞄準
         while (ac.gunAcc >= 1 && ac.gunRounds > 0) {
           ac.gunAcc -= 1;
           ac.gunRounds--;
@@ -477,6 +479,7 @@
             }
             break;
           case 'liftoff': if (isP) this.msg('離地', 'dim', 2); break;
+          case 'evaded': if (isP) { this.msg('閃避成功！' + (ev.cause || '飛彈') + ' 在身後爆炸', 'ok', 3); this.sound('whoosh'); } break;
           case 'crash':
             if (ac.isUFO) { this.fx.alienBlast(ac.pos, null); this.msg('UFO 殘骸墜地……現場已被不明人士封鎖', 'dim', 5); break; }
             if (ac.isDragon) {
@@ -568,6 +571,7 @@
       if (this.bossShots.length) FL.bosses.updateShots(this, dt);
       if (this.birds && this.player) this.birds.update(dt);
       if (this.supply) this.supply.update(dt);
+      if (FL.secrets && !this.isDemo && !this.tutorial && this.player) FL.secrets.update(this, dt);
       this.updateBullets(dt);
       this.updateCM(dt);
       this.checkCollisions();

@@ -301,6 +301,7 @@
       if (this.state === 'join' && target.dist(H.pos) < 80) {
         this.state = 'form';
         world.msg('左翼外面那是……一個人？！背著噴射背包的阿伯正在向你揮手', 'ok', 6);
+        if (FL.hangar) FL.hangar.discover('hero', world);
         world.sound('whoosh');
       }
       // 來襲飛彈：攔截
@@ -473,5 +474,6 @@
     if (!E.hero && (mode('hero') ? E.t > 15 : (kind === 'free' && E.t > 100 && E.heroRoll < 0.25))) { E.hero = true; spawnHero(world); }
   }
 
-  FL.eggs = { ufoMesh, heroMesh, f16rocMesh, idfMesh, chuteMesh, hook, mode, setMode, spawnUFO, spawnHero, spawnROC, updateChutes };
+  FL.eggs = { ufoMesh, heroMesh, f16rocMesh, idfMesh, chuteMesh, hook, mode, setMode, spawnUFO, spawnHero, spawnROC, updateChutes,
+    geo: { MB, lathe, obox, sphere } };
 })(window.FL);

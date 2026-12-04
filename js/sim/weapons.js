@@ -74,6 +74,7 @@
       this.pos = owner.toWorld(station);
       this.vel = owner.vel.clone();
       if (this.d.seeker === 'ARH') this.vel.addScaled(owner.q.up(), -4);
+      if (this.d.rocket) this.vel.addScaled(owner.q.forward(), 30);   // 火箭筒：發射藥把火箭推出筒口（懸停時也能發射）
       this.q = owner.q.clone();
       this.mass = this.d.mass;
       this.t = 0;

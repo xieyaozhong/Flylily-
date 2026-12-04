@@ -63,7 +63,7 @@
           if (FL.angleBetween(los, fwd) < d.gimbal * DEG && los.len() < d.range * 1.2) cand = R.target;
         }
         if (!cand) {
-          let bestA = 6 * DEG;
+          let bestA = (d.rocket ? 15 : 6) * DEG;
           for (const h of this.hostiles()) {
             const los = Vec3.sub(h.pos, ac.pos);
             const a = FL.angleBetween(los, fwd);
@@ -144,6 +144,8 @@
     lock() {
       if (this.isAG) return this.lockGround();
       const R = this.radar;
+      const md = this.weapon !== 'GUN' && FL.MISSILES[this.weapon];
+      if (md && md.rocket && !R.contacts.length) return this.lockGround();   // 火箭筒：沒有空中目標時改鎖地面
       if (!R.contacts.length) { this.world.msg('雷達無目標', 'dim'); return; }
       const list = R.contacts.slice().sort((a, b) => a.ang - b.ang || a.R - b.R);
       let idx = 0;
@@ -209,6 +211,20 @@
         target = this.ag.target;
       } else if (d.seeker === 'IR') target = this.seeker.state === 'lock' ? this.seeker.target : null;
       else target = this.radar.target;
+      // 火箭筒：沒有空中鎖定時，追蹤前方（或已鎖定）的地面 / 海上目標
+      if (d.rocket && !target) {
+        const fwd = ac.q.forward(), ok = (u) => u && u.alive && !u.hidden && u.pos.dist(ac.pos) < d.range * 1.1 && FL.angleBetween(Vec3.sub(u.pos, ac.pos), fwd) < 30 * DEG;
+        if (ok(this.ag.target)) target = this.ag.target;
+        else {
+          let ba = 16 * DEG;
+          for (const u of this.world.groundTargets(ac.side)) {
+            const los = Vec3.sub(u.pos, ac.pos);
+            if (los.len() > d.range) continue;
+            const a = FL.angleBetween(los, fwd);
+            if (a < ba) { ba = a; target = u; }
+          }
+        }
+      }
       if (target) {
         const rng = target.pos.dist(ac.pos);
         if (rng < d.minRange) this.world.msg('距離過近', 'warn');
