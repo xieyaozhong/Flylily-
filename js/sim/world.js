@@ -71,11 +71,15 @@
       if (station.fired || !ac.alive) return null;
       station.fired = true;
       const m = new FL.Missile(station.type, ac, target, station.pos);
+      if (ac.mslBoost) {   // 機庫升級：飛彈導引
+        const L = ac.mslBoost, d = m.d;
+        m.d = Object.assign({}, d, { range: d.range * (1 + 0.12 * L), maxG: d.maxG * (1 + 0.1 * L), ccm: Math.min(0.97, (d.ccm || 0) + 0.08 * L) });
+      }
       this.missiles.push(m);
       const isIR = m.d.seeker === 'IR';
       if (ac === this.player) {
         this.stats.missiles++;
-        if (m.d.rocket) this.msg('火箭彈發射！' + (target ? '' : '（未鎖定，直射）'), 'ok', 2);
+        if (m.d.rocket) this.msg(m.d.name + '發射！' + (target ? '' : '（未鎖定，直射）'), 'ok', 2);
         else this.msg((isIR ? 'FOX 2 — ' : 'FOX 3 — ') + m.type + (target ? '' : '（無鎖定）'), 'ok');
       } else if (target === this.player && !isIR) {
         this.msg('飛彈發射！' + m.type, 'alert', 4);
@@ -112,6 +116,9 @@
         ac.flares--;
         const v = ac.vel.clone().scale(0.92).addScaled(ac.q.up(), -18).addScaled(ac.q.right(), rand(-8, 8));
         const f = { pos, vel: v, t: 0, life: 4.2, alive: true, isFlare: true };
+        // 特殊飛行單位：巨鷹灑發熱羽毛、聖誕雪橇丟禮物誘餌
+        if (ac.t.cm === 'feather') { f.isFeather = true; f.ph = rand(0, 6); f.life = 5; }
+        else if (ac.t.cm === 'gift') { const cols = [[0.85, 0.1, 0.1, 1], [0.1, 0.6, 0.2, 1], [0.2, 0.4, 0.95, 1], [1, 0.8, 0.15, 1]]; f.isGift = true; f.col = cols[Math.floor(Math.random() * cols.length)]; f.life = 6; }
         this.flares.push(f);
         for (const m of this.missiles) {
           if (!m.alive || m.target !== ac || m.d.seeker !== 'IR') continue;
@@ -214,6 +221,7 @@
         const h = FL.terrain.height(m.pos.x, m.pos.z);
         if (h < 0) this.fx.waterSplash(m.pos); else this.fx.groundImpact(m.pos, 0.4);
       } else this.fx.explosion(m.pos, m.vel.clone().scale(0.15), 0.55);
+      if (m.d.gift) this.fx.confetti(m.pos, m.vel);
       this.sound('boom', { pos: m.pos.clone(), size: 0.6 });
       if (m.dud) { if (m.target === this.player) this.msg('訓練飛彈引爆（無傷害）', 'dim', 2.5); return; }
       if (this.birds) this.birds.blast(m.pos, m.d.lethal * 1.5, m.owner === this.player);
@@ -224,7 +232,7 @@
         if (d > m.d.lethal) continue;
         const dmg = d < 2 ? m.d.dmg : m.d.dmg * (1 - (d - 2) / (m.d.lethal - 2)) * 0.85 + 10;
         hitAny = true;
-        if (u.damage(dmg, m.type, false, m.pos)) this.onGroundKill(u, m.owner, m.type);
+        if (u.damage(dmg, m.type, false, m.pos)) this.onGroundKill(u, m.owner, m.d.rocket ? m.d.name : m.type);
         else if (m.owner === this.player && !u.isBoss) this.msg(m.type + ' 命中 ' + u.t.tag + '（受損 ' + Math.round((1 - u.hp / u.t.hp) * 100) + '%）', 'ok', 3);
       }
       if ((m.target && m.target.isGround) || m.d.ag) {
@@ -249,7 +257,7 @@
         const wasAlive = a.alive;
         a.damage(dmg, m.type, m.pos);
         hitAny = true;
-        if (wasAlive && !a.alive) this.onKill(a, m.owner, m.type);
+        if (wasAlive && !a.alive) this.onKill(a, m.owner, m.d.rocket ? m.d.name : m.type);
         else if (a === this.player) this.msg('機體受損！', 'alert');
       }
       if (m.owner === this.player) {
@@ -351,7 +359,7 @@
           const dir = fwd.clone().addScaled(up, rand(-1, 1) * g.disp).addScaled(right, rand(-1, 1) * g.disp).normalize();
           const pos = ac.toWorld(g.pos).addScaled(ac.vel, rand(0, dt));
           this.bullets.push({ pos, prev: pos.clone(), vel: ac.vel.clone().addScaled(dir, g.mv), t: 0, owner: ac, dmg: g.dmg,
-            tracer: ac.gunCount % 5 === 0, cal30: g.mv < 900 });
+            tracer: g.tracerAll || ac.gunCount % 5 === 0, cal30: g.mv < 900, snow: !!g.snow, life: g.snow ? 2.2 : undefined });
           if (ac === this.player) this.stats.rounds++;
         }
         ac.firing = true;
@@ -359,6 +367,108 @@
         ac.gunSpin = Math.max(0, ac.gunSpin - dt * 2);
         ac.firing = false;
       }
+    }
+
+    /* ---------- 光束武器：電漿雷射砲 / 外星雷射 / 火焰吐息 ---------- */
+    updateBeam(ac, dt) {
+      const cfg = ac.beams[ac.beamType] || ac.beams[Object.keys(ac.beams)[0]];
+      ac.beamFiring = false;
+      if (!cfg) return;
+      const firing = ac.beamOn && ac.alive && !ac.beamLock && ac.energy > 0;
+      if (!firing) {
+        ac.beamIdle = (ac.beamIdle || 0) + dt;
+        if (ac.beamIdle > cfg.delay) ac.energy = Math.min(100, ac.energy + cfg.regen * dt);
+        if (ac.beamLock && ac.energy >= 35) { ac.beamLock = false; if (ac === this.player) this.msg(cfg.name + '能量回充完畢', 'dim', 2); }
+        ac.beamVis = null;
+        return;
+      }
+      ac.beamIdle = 0;
+      ac.energy = Math.max(0, ac.energy - cfg.use * dt);
+      if (ac.energy <= 0) { ac.beamLock = true; if (ac === this.player) { this.msg(cfg.kind === 'breath' ? '喘口氣！火焰要等一下才能再噴' : cfg.name + '過熱！等能量回充到 35%', 'warn', 2.5); this.sound('unlock'); } }
+      ac.beamFiring = true;
+      const from = ac.toWorld(cfg.pos), fwd = ac.q.forward();
+      // 自動對準：準星附近最近的敵人
+      let dir = fwd, best = null, ba = cfg.assist;
+      const hostile = (a) => a !== ac && a.alive && a.side !== ac.side && !a.isHero && !(a.easter && !a.isUFO && !a.isSanta);
+      for (const a of this.aircraft) {
+        if (!hostile(a)) continue;
+        const los = Vec3.sub(a.pos, from), R = los.len();
+        if (R > cfg.range) continue;
+        const ang = FL.angleBetween(los, fwd);
+        if (ang < ba) { ba = ang; best = a; }
+      }
+      for (const u of this.groundTargets(ac.side)) {
+        const los = Vec3.sub(u.pos, from), R = los.len();
+        if (R > cfg.range) continue;
+        const ang = FL.angleBetween(los, fwd);
+        if (ang < ba) { ba = ang; best = u; }
+      }
+      if (best) dir = Vec3.sub(best.pos, from).normalize();
+      // 光束長度：地形
+      let len = cfg.range;
+      for (let d = 20; d < len; d += 20) {
+        const p = from.clone().addScaled(dir, d);
+        if (p.y < FL.terrain.surface(p.x, p.z)) { len = Math.max(0, d - 10); break; }
+      }
+      const end = () => from.clone().addScaled(dir, len);
+      let hitA = null, hitU = null, hitP = null;
+      const wide = cfg.kind === 'breath' ? cfg.width : cfg.width + 1;
+      for (const a of this.aircraft) {
+        if (a === ac || a.crashed || !a.alive || a.side === ac.side) continue;
+        const rel = Vec3.sub(a.pos, from), tc = rel.dot(dir);
+        if (tc < 0 || tc > len + 60) continue;
+        const r = (a.t.radius || 6) * 0.7 + wide * (cfg.kind === 'breath' ? tc / cfg.range : 1);
+        let h = null;
+        if (a.segHit) { const R0 = Math.max(0, tc - 80), R1 = Math.min(len, tc + 80); h = a.segHit(from.clone().addScaled(dir, R0), from.clone().addScaled(dir, R1)); }
+        else if (rel.clone().addScaled(dir, -tc).len() < r) h = from.clone().addScaled(dir, Math.max(0, tc - (a.t.radius || 6) * 0.5));
+        if (h) { const d = h.dist(from); if (d <= len) { len = d; hitA = a; hitU = null; hitP = h; } }
+      }
+      for (const u of this.ground) {
+        if (!u.alive || u.hidden || u.side === ac.side) continue;
+        const rel = Vec3.sub(u.pos, from), tc = rel.dot(dir), R = (u.t.len || 20) / 2 + 40;
+        if (tc < -R || tc > len + R) continue;
+        if (rel.clone().addScaled(dir, -tc).len() > R + (cfg.kind === 'breath' ? wide : 0)) continue;
+        const h = u.segHit(from.clone().addScaled(dir, Math.max(0, tc - R)), from.clone().addScaled(dir, Math.min(len, tc + R)));
+        if (h) { const d = h.dist(from); if (d <= len) { len = d; hitU = u; hitA = null; hitP = h; } }
+      }
+      if (!hitP && this.birds && this.birds.flocks.length) {
+        const bd = this.birds.hitTest(from, end());
+        if (bd) this.birds.kill(bd, ac === this.player, 'gun');
+      }
+      const dmg = cfg.dps * dt;
+      ac.beamFx = (ac.beamFx || 0) + dt;
+      const spark = ac.beamFx > 0.06;
+      if (spark) ac.beamFx = 0;
+      if (hitA) {
+        if (hitA.isUFO && hitA.shield > 0) {
+          hitA.shieldAcc = (hitA.shieldAcc || 0) + dt;
+          if (hitA.shieldAcc > 0.15) { hitA.shieldAcc = 0; hitA.shield--; if (hitA.shield <= 0 && ac === this.player) this.msg('UFO 護盾崩潰！繼續照射！', 'ok', 3); }
+          if (spark) this.fx.shieldHit(hitP, hitA.vel);
+        } else {
+          const was = hitA.alive;
+          hitA.damage(dmg, cfg.name, hitP, false);
+          if (spark) { if (cfg.kind === 'breath') this.fx.burning(hitP, hitA.vel, false); else this.fx.hitSparks(hitP, hitA.vel); }
+          if (was && !hitA.alive) this.onKill(hitA, ac, cfg.name);
+        }
+        if (ac === this.player && spark) { this.stats.beamHits = (this.stats.beamHits || 0) + 1; }
+      } else if (hitU) {
+        if (hitU.damage(dmg, cfg.name, false, hitP)) this.onGroundKill(hitU, ac, cfg.name);
+        if (spark) { if (cfg.kind === 'breath') this.fx.burning(hitP, new Vec3(), false); else this.fx.hitSparks(hitP, new Vec3()); }
+      } else if (spark && len < cfg.range - 5) {
+        const p = end();
+        if (FL.terrain.height(p.x, p.z) < 0) this.fx.waterSplash(p); else this.fx.dust(p);
+      }
+      // 火焰吐息：往前噴的火焰粒子
+      if (cfg.kind === 'breath') {
+        ac.breathT = (ac.breathT || 0) + dt;
+        while (ac.breathT > 0.012) {
+          ac.breathT -= 0.012;
+          const sp = new Vec3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).scale(20);
+          this.fx.spawn({ p: from.clone().addScaled(dir, rand(1, 4)), v: ac.vel.clone().addScaled(dir, rand(240, 300)).add(sp), life: rand(1.1, 1.6), s0: 0.9, s1: rand(5, 8),
+            c0: [1, 0.55, 0.15, 0.42], c1: [0.6, 0.12, 0.03, 0], add: true, drag: 0.9 });
+        }
+      }
+      ac.beamVis = { from, to: from.clone().addScaled(dir, len), cfg, hit: !!hitP };
     }
 
     updateBullets(dt) {
@@ -551,6 +661,9 @@
         if (ac.crashed) continue;
         ac.step(dt, this);
         this.updateGun(ac, dt);
+        if (ac.beams) this.updateBeam(ac, dt);
+        // 機庫升級：自動修復（4 秒沒被打中後慢慢修復）
+        if (ac.regen && ac.alive && ac.hp < 100 && ac.time - (ac.lastHitT || -99) > 4) ac.hp = Math.min(100, ac.hp + ac.regen * dt);
         this.emitFx(ac, dt);
         this.handleEvents(ac);
       }
@@ -559,7 +672,10 @@
         if (!m.alive) { this.missiles.splice(i, 1); continue; }
         m.update(dt, this);
         m.fxAcc = (m.fxAcc || 0) + dt;
-        if (m.motorOn) {
+        if (m.d.gift || m.d.fireball) {
+          // 禮物炸彈灑金粉、火球拖著火焰
+          if (m.fxAcc > 0.03) { m.fxAcc = 0; if (m.d.gift) this.fx.sparkle(m.pos, m.vel); else this.fx.spawn({ p: m.pos.clone(), v: m.vel.clone().scale(0.1), life: rand(0.3, 0.6), s0: 1.6, s1: 3.5, c0: [1, 0.6, 0.2, 0.9], c1: [0.6, 0.15, 0.05, 0], add: true, drag: 2 }); }
+        } else if (m.motorOn) {
           const tail = m.pos.clone().addScaled(m.q.forward(), -m.d.len * 0.55);
           if (m.fxAcc > 0.022) { m.fxAcc = 0; this.fx.missileSmoke(tail, m.vel); }
           this.fx.missileFlame(tail);

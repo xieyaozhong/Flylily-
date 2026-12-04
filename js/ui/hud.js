@@ -453,12 +453,28 @@
       }
 
       if (w === 'GUN') this.gunSight(bs, P, tg);
+      else if (FL.isBeam(w)) this.beamSight(bs, hudR, P);
       else {
         const d = FL.MISSILES[w];
         if (d.seeker === 'IR') this.irSeeker(bs, hudR);
         if (tg) this.dlzScale(bs, hudR, w, P, tg);
       }
       this.inFlight(bs, wy, P);
+    }
+
+    // 光束武器：準星圈 + 能量條（過熱時閃爍）
+    beamSight(bs, hudR, P) {
+      const g = this.g, s = this.s, cfg = P.beams && P.beams[this.av.weapon];
+      if (!cfg) return;
+      const r = Math.tan(cfg.assist) * this.f;
+      this.pen(1, 1.6);
+      g.beginPath(); g.arc(bs.x, bs.y, Math.max(r, 10 * s), 0, Math.PI * 2); g.stroke();
+      this.line(bs.x - 4 * s, bs.y, bs.x + 4 * s, bs.y); this.line(bs.x, bs.y - 4 * s, bs.x, bs.y + 4 * s);
+      const e = (P.energy || 0) / 100, w = 120 * s, h = 7 * s, x = bs.x - w / 2, y = bs.y + hudR * 0.5;
+      g.strokeRect(x, y, w, h);
+      if (!P.beamLock || this.blink) g.fillRect(x, y, w * e, h);
+      this.text(P.beamLock ? '過熱 · 回充中' : (cfg.kind === 'breath' ? '火焰' : '能量') + ' ' + Math.round(e * 100) + '%', bs.x, y + h + 14 * s, 12);
+      if (P.beamVis && P.beamVis.hit && this.blink) this.cue('HIT', bs.x, bs.y - hudR * 0.3);
     }
 
     // 飛行中飛彈：剩餘時間
@@ -721,7 +737,7 @@
     rearmBar() {
       const S = this.world.supply;
       if (!S || S.groundT <= 0) return;
-      const g = this.g, s = this.s, k = Math.min(1, S.groundT / FL.supply.GROUND_T);
+      const g = this.g, s = this.s, k = Math.min(1, S.groundT / (FL.supply.GROUND_T * (this.P.groundTMul || 1)));
       const w = 240 * s, h = 12 * s, x = this.W / 2 - w / 2, y = this.H * 0.62;
       g.save(); g.shadowBlur = 0; g.globalAlpha = 1;
       g.fillStyle = 'rgba(6,14,8,0.72)'; g.fillRect(x - 10 * s, y - 26 * s, w + 20 * s, h + 36 * s);
@@ -943,7 +959,7 @@
       this.text('M ' + d.mach.toFixed(2) + '   G ' + P.nz.toFixed(1), x, y + 40 * s, 14, 'left');
       this.text('HDG ' + String(Math.round(d.hdg / DEG) % 360).padStart(3, '0'), x, y + 60 * s, 14, 'left');
       const w = this.av.weapon;
-      this.text(this.wname(w) + ' ×' + this.av.count(w), x, y + 80 * s, 14, 'left');
+      this.text(this.wname(w) + (FL.isBeam(w) ? (this.P.beamLock ? ' 過熱' : ' ') : ' ×') + this.av.count(w), x, y + 80 * s, 14, 'left');
       const tg = this.av.isAG ? this.av.ag.target : this.av.radar.target;
       if (tg) {
         const p = this.R.project(tg.pos);
@@ -1096,7 +1112,7 @@
       let line = this.compact ? ab + '  FF ' + ff + '  ' + fuel : 'RPM ' + Math.round(e.rpm * 100) + '%   ' + ab + '   FF ' + ff + '   FUEL ' + fuel;
       if (P.isJetpack) {
         const pw = e.ab > 0.02 ? '衝刺 ' + Math.round(e.ab * 100) + '%' : thr < 0.02 ? '懸停' : '推力 ' + Math.round(thr / FL.MIL_DETENT * 100) + '%';
-        line = '噴射背包  ' + pw + '   燃料 ' + Math.round(P.fuel / P.t.fuelMax * 100) + '%' + (P.onGround ? '   著陸中' : '');
+        line = P.t.name + '  ' + pw + '   ' + (P.t.fuelLabel || '燃料') + ' ' + Math.round(P.fuel / P.t.fuelMax * 100) + '%' + (P.onGround ? '   著陸中' : '');
       }
       const y = this.game.touchUI ? this.safe.t + 12 * s : this.H - 14 * s;
       this.anchors.status = { x: this.W / 2, y, r: 34 };
@@ -1117,8 +1133,12 @@
 
     // 武器顯示名稱（噴射背包：衝鋒槍 / 火箭筒）
     wname(w, short) {
-      if (w === 'GUN') return this.P && this.P.isJetpack ? (short ? 'SMG' : '衝鋒槍') : 'GUN';
+      const P = this.P;
+      if (w === 'GUN') return P && P.isJetpack ? (P.t.gun.name === '衝鋒槍' && short ? 'SMG' : P.t.gun.name) : 'GUN';
       if (w === 'RPG') return short ? 'RPG' : '火箭筒';
+      if (w === 'LASER') return short ? 'LASER' : (P && P.beams && P.beams.LASER ? P.beams.LASER.name : '電漿雷射');
+      if (w === 'BREATH') return short ? 'FIRE' : '火焰吐息';
+      if (FL.MISSILES[w] && FL.MISSILES[w].rocket) return FL.MISSILES[w].name;
       return short ? w.replace('AIM-', '') : w;
     }
 

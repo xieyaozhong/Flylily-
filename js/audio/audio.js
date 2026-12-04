@@ -62,6 +62,17 @@
       this.ufoLfo.connect(ufoLg); ufoLg.connect(this.ufoOsc.frequency);
       this.ufoG = c.createGain(); this.ufoG.gain.value = 0;
       this.ufoOsc.connect(this.ufoG); this.ufoG.connect(this.master); this.ufoOsc.start(); this.ufoLfo.start();
+      // 電漿雷射：帶顫音的鋸齒波嗡鳴
+      this.lzOsc = c.createOscillator(); this.lzOsc.type = 'sawtooth'; this.lzOsc.frequency.value = 160;
+      this.lzLfo = c.createOscillator(); this.lzLfo.frequency.value = 23;
+      const lzLg = c.createGain(); lzLg.gain.value = 35; this.lzLfo.connect(lzLg); lzLg.connect(this.lzOsc.frequency);
+      this.lzF = c.createBiquadFilter(); this.lzF.type = 'bandpass'; this.lzF.frequency.value = 900; this.lzF.Q.value = 2;
+      this.lzG = c.createGain(); this.lzG.gain.value = 0;
+      this.lzOsc.connect(this.lzF); this.lzF.connect(this.lzG); this.lzG.connect(this.master); this.lzOsc.start(); this.lzLfo.start();
+      // 火焰吐息：低頻噪音轟鳴
+      this.brF = c.createBiquadFilter(); this.brF.type = 'lowpass'; this.brF.frequency.value = 650;
+      this.brG = c.createGain(); this.brG.gain.value = 0;
+      loop(this.brown).connect(this.brF); this.brF.connect(this.brG); this.brG.connect(this.master);
       // 警告音
       this.warnOsc = c.createOscillator(); this.warnOsc.type = 'square'; this.warnOsc.frequency.value = 1000;
       this.warnG = c.createGain(); this.warnG.gain.value = 0;
@@ -77,16 +88,18 @@
       if (!this.ctx) return;
       const t = this.ctx.currentTime, set = (p, v, tc = 0.08) => p.setTargetAtTime(v, t, tc);
       if (!s || !s.active) {
-        for (const g of [this.engG, this.whineG, this.abG, this.windG, this.gunG, this.toneG, this.warnG, this.ufoG]) set(g.gain, 0, 0.2);
+        for (const g of [this.engG, this.whineG, this.abG, this.windG, this.gunG, this.toneG, this.warnG, this.ufoG, this.lzG, this.brG]) set(g.gain, 0, 0.2);
         return;
       }
-      const inside = s.cockpit ? 0.55 : 1;
+      const inside = s.cockpit ? 0.55 : 1, em = s.engMul === undefined ? 1 : s.engMul;   // engMul：飛龍、巨鷹等沒有引擎聲
       set(this.engF.frequency, 60 + s.rpm * 220);
-      set(this.engG.gain, (0.12 + s.rpm * 0.28) * inside);
+      set(this.engG.gain, (0.12 + s.rpm * 0.28) * inside * em);
       set(this.whine.frequency, 1800 + s.rpm * 2600);
       set(this.whineF.frequency, 1800 + s.rpm * 2600);
-      set(this.whineG.gain, s.rpm * 0.018 * inside);
-      set(this.abG.gain, s.ab * 0.9 * inside);
+      set(this.whineG.gain, s.rpm * 0.018 * inside * em);
+      set(this.abG.gain, s.ab * 0.9 * inside * em);
+      set(this.lzG.gain, s.beam === 1 ? 0.09 : 0, 0.03);
+      set(this.brG.gain, s.beam === 2 ? 0.75 : 0, 0.06);
       set(this.abF.frequency, 180 + s.ab * 200);
       const q = Math.min(s.qbar / 40000, 1.5);
       set(this.windF.frequency, 400 + q * 1800);

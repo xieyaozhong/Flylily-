@@ -22,7 +22,8 @@
     radius: 2.2, irSig: 0.4, rcs: 0.03, chaseK: 0.32,
     gun: { name: '衝鋒槍', rate: 12, mv: 560, rounds: 360, dmg: 3.6, pos: [0.3 * SC, 0.22 * SC, -0.75 * SC], disp: 0.0035, mass: 0 },
     stations: { tip: [], wing: [] },
-    vCruise: 75, vBoost: 165, climb: 26, ceiling: 6000,
+    vCruise: 75, vBoost: 165, climb: 26, ceiling: 6000, turn: 1.3, acc: 20, accBoost: 14,
+    fuelLabel: '燃料', tiredMsg: '噴射背包沒油了！自動張開降落傘', glideSink: 7,
     rpgPos: [0.3 * SC, 0.66 * SC, -0.95 * SC]
   };
 
@@ -129,7 +130,7 @@
       // ← → 轉向（地面上也能原地轉）
       const turn = clamp(c.roll + c.yaw * 0.6, -1, 1);
       this.turnIn = turn;
-      const yawRate = turn * (this.onGround ? 1.6 : 1.3);
+      const yawRate = turn * (this.onGround ? 1.6 : (t.turn || 1.3)) * (this.agiMul || 1);
       this.hdg = wrapPi(this.hdg + yawRate * dt);
       // ↑ ↓ 升降（c.pitch：往下拉為正 → 往上推 = 上升）
       const climbIn = clamp(-c.pitch, -1, 1);
@@ -138,9 +139,10 @@
       let vY;
       if (fuelOK) vY = climbIn * t.climb * this.spdMul * (boost ? 1.3 : 1);
       else {
-        vY = -7;    // 沒油：降落傘
-        if (!this.chuteMsg && world) { this.chuteMsg = true; world.msg('噴射背包沒油了！自動張開降落傘', 'warn', 5); }
+        vY = -(t.glideSink || 7);    // 沒油 / 沒體力：降落傘或滑翔
+        if (!this.chuteMsg && world && world.player === this) { this.chuteMsg = true; world.msg(t.tiredMsg || '沒油了！慢慢降落', 'warn', 5); }
       }
+      if (fuelOK) this.chuteMsg = false;
       // 落地輔助：接近地面時自動放慢下降速度，按住 ↓ 也能輕輕著陸
       if (vY < 0) {
         const TRn = FL.terrain, ahead = this.pos.clone().addScaled(this.vel, 0.6);
@@ -150,12 +152,12 @@
       }
       if (this.pos.y > t.ceiling && vY > 0) {
         vY = 0;
-        if (world && this.time - (this.ceilT || -99) > 12) { this.ceilT = this.time; world.msg('太高了，空氣稀薄、背包推力不足（上限 6,000 m）', 'dim', 3); }
+        if (world && world.player === this && this.time - (this.ceilT || -99) > 12) { this.ceilT = this.time; world.msg('太高了，飛不上去了（上限 ' + t.ceiling.toLocaleString() + ' m）', 'dim', 3); }
       }
       // 速度追向目標（像直升機一樣靈活）
       const want = fwd.clone().scale(vF); want.y = vY;
       const dv = Vec3.sub(want, this.vel), dl = dv.len();
-      const acc = (this.onGround ? 16 : 20) + (boost ? 14 : 0);
+      const acc = (this.onGround ? 16 : (t.acc || 20)) + (boost ? (t.accBoost || 14) : 0);
       if (dl > acc * dt) dv.scale(acc * dt / dl);
       this.vel.add(dv);
       if (this.onGround && climbIn > 0.05) this.vel.y = Math.max(this.vel.y, 3);
@@ -190,7 +192,7 @@
       } else if (this.onGround && this.pos.y - feet > surf + 0.3) this.onGround = false;
       // 油耗（kg/s；滿油 100 kg：懸停約 25 分、巡航約 9 分、衝刺約 4 分）
       const parked = this.onGround && thr < 0.05 && Math.abs(climbIn) < 0.05;
-      this.eng.flow = parked ? 0.004 : 0.065 + 0.12 * Math.min(thr, M) / M + (boost ? 0.25 * (thr - M) / (1 - M) : 0);
+      this.eng.flow = (parked ? 0.004 : 0.065 + 0.12 * Math.min(thr, M) / M + (boost ? 0.25 * (thr - M) / (1 - M) : 0)) * (t.flowMul || 1);
       this.fuel = Math.max(0, this.fuel - this.eng.flow * dt);
       this.eng.rpm = parked ? 0.32 : (fuelOK ? 0.66 + 0.34 * Math.min(1, thr / M) : 0.2);
       this.eng.core = parked ? 0.1 : 0.75; this.eng.ab = boost ? (thr - M) / (1 - M) : 0;
@@ -227,7 +229,16 @@
         const ang = FL.angleBetween(los, fwd);
         if (ang < ba) { ba = ang; best = u; }
       }
-      return best && FL.gunLead ? FL.gunLead(this, best, mv).dir : null;
+      if (!best) return null;
+      // 從槍口算前置量 + 重力下墜 + 空氣阻力（弩箭、雪球比較慢，差很多）
+      const mz = this.toWorld(this.t.gun.pos), kv = 3.7e-4 * mv;
+      let t = best.pos.dist(mz) / mv, aim = null;
+      for (let i = 0; i < 4; i++) {
+        aim = Vec3.sub(best.pos, mz).addScaled(Vec3.sub(best.vel || new Vec3(), this.vel), t);
+        aim.y += 0.5 * 9.81 * t * t;
+        t = aim.len() / mv * (1 + kv * t * 0.5);
+      }
+      return aim.normalize();
     }
 
     // 由 main.js 的物件繪製階段呼叫
