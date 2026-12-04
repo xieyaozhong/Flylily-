@@ -102,7 +102,7 @@
     /* ---------- 友軍航艦：攔截索、彈射器 ---------- */
     deckOps(dt, w) {
       const P = w.player, G = this.G;
-      if (!P || !this.alive) { this.cat = null; this.arrest = false; return; }
+      if (!P || !this.alive || P.isJetpack) { this.cat = null; this.arrest = false; return; }   // 噴射背包直接降落在甲板上，不用攔截索 / 彈射器
       const onThis = P.alive && P.onGround && TR.deckAt(P.pos.x, P.pos.z) === this;
       const l = this.local(P.pos);
       if (onThis && !this.pOn && !this.cat) {

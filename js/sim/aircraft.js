@@ -416,9 +416,15 @@
       }
     }
 
-    damage(amount, cause) {
+    damage(amount, cause, at, isGun) {
       if (!this.alive) return;
       if (this.invulnerable) { this.lastHitT = this.time; return; }
+      // 機庫升級：閃避能力（有機率閃過飛彈、減輕機砲傷害）與機體裝甲
+      if (this.evade && !this.onGround) {
+        if (isGun) amount *= 1 - this.evade * 0.6;
+        else if (FL.MISSILES && FL.MISSILES[cause] && Math.random() < this.evade) { this.events.push({ type: 'evaded', cause }); return; }
+      }
+      if (this.armorMul) amount *= this.armorMul;
       amount /= this.t.armor || 1;   // 大型機（轟炸機）、裝甲直升機較耐打
       this.hp -= amount;
       this.lastHitT = this.time;

@@ -13,7 +13,7 @@
   function rearm(ac, kind) {
     for (const s of ac.loadout) s.fired = false;
     ac.gunRounds = ac.t.gun.rounds;
-    ac.flares = Math.max(ac.flares, 30); ac.chaff = Math.max(ac.chaff, 30);
+    ac.flares = Math.max(ac.flares, ac.cmMax || 30); ac.chaff = Math.max(ac.chaff, ac.cmMax || 30);
     if (kind === 'ground') { ac.fuel = ac.t.fuelMax; ac.hp = 100; }
     else { ac.fuel = Math.min(ac.t.fuelMax, ac.fuel + ac.t.fuelMax * 0.4); ac.hp = Math.min(100, ac.hp + 20); }
   }

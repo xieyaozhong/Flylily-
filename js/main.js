@@ -109,8 +109,10 @@
     for (const [k, f] of Object.entries(FL.models3.MESHES)) R.addMesh(k, f());
     for (const [k, f] of Object.entries(FL.models4.MESHES)) R.addMesh(k, f());
     for (const [k, f] of Object.entries(FL.models5.MESHES)) R.addMesh(k, f());
+    for (const [k, f] of Object.entries(FL.secrets.MESHES)) R.addMesh(k, f());
+    for (const [k, f] of Object.entries(FL.jetpack.MESHES)) R.addMesh(k, f());
     const md = { 'AIM-9X': [0.88, 0.88, 0.86], 'AIM-120C': [0.9, 0.9, 0.88], 'R-73': [0.78, 0.8, 0.74], 'R-77': [0.76, 0.78, 0.74],
-      'R-60': [0.8, 0.8, 0.76], 'AGM-65': [0.62, 0.64, 0.58], 'SA-8': [0.86, 0.86, 0.82], 'SA-N-7': [0.88, 0.88, 0.86] };
+      'R-60': [0.8, 0.8, 0.76], 'AGM-65': [0.62, 0.64, 0.58], 'SA-8': [0.86, 0.86, 0.82], 'SA-N-7': [0.88, 0.88, 0.86], 'RPG': [0.42, 0.48, 0.3] };
     for (const k in FL.MISSILES) {
       const d = FL.MISSILES[k];
       R.addMesh(k, FL.models.missile(d.len, d.dia, d.fin, [...(md[k] || [0.85, 0.85, 0.85]), 0.4]));
@@ -160,6 +162,7 @@
   /* ---------- 示範（選單背景） ---------- */
   function startDemo() {
     const w = new FL.World({ difficulty: 'ace' });
+    w.isDemo = true;
     const a = new FL.Aircraft('F16', { side: 'blue', callsign: 'VIPER 2' });
     FL.missionUtil.loadout(a, [['AIM-9X', 'tip'], ['AIM-9X', 'tip'], ['AIM-120C', 'wing'], ['AIM-120C', 'wing']]);
     a.place(new Vec3(-2500, 900, 5000), 20 * DEG, 0, 0, 200);
@@ -209,12 +212,17 @@
     w.fx.setMax(game.renderer.q.particles);
     w.ui = { touch: game.touchUI, pad: game.input.lastDevice === 'gp', syncThrottle: (v) => game.input.syncThrottle(v) };
     const M = Object.create(def);
-    w.mission = M;
+    w.mission = M; w.missionObj = M; w.missionDef = def;
     M.setup(w);
     game.world = w;
     game.mission = def;
     game.input.syncThrottle(w.player.ctl.throttle);
-    game.view = 'cockpit'; game.padlock = false; game.zoom = false;
+    game.view = w.player.isJetpack ? 'chase' : 'cockpit'; game.padlock = false; game.zoom = false;
+    setJetpackUI(w.player.isJetpack);
+    if (w.player.isJetpack) {
+      w.msg('噴射背包：' + (game.touchUI ? '搖桿往上 / 往下 = 上升 / 下降、左右 = 轉向' : '↑ / ↓ 上升下降、← / → 轉向') + '，油門控制速度（收到 0 就懸停）', 'info', 9);
+      if (w.player.loadout.length) w.msg('手持火箭筒：' + (game.touchUI ? '「武器」' : 'Tab') + ' 切換，對準目標發射，火箭彈會自動追蹤', 'dim', 9);
+    }
     game.pursuit = null; game.autoland = null; game.scope = false; game.scopeView = null; game.scopeDir = null;
     game.input.look.yaw = 0; game.input.look.pitch = 0;
     game.camRel = null; game.flybyPos = null;
@@ -234,7 +242,19 @@
     }
   }
 
+  // 飛行點數：中途離開也照表現發放
+  function awardFlight() {
+    if (game.world && FL.hangar) { try { FL.hangar.award(game.world); } catch (e) { console.error(e); } }
+  }
+  // 噴射背包：隱藏用不到的觸控按鈕，「減速板」改成「懸停」
+  function setJetpackUI(on) {
+    document.body.classList.toggle('jetpack', !!on);
+    const b = document.querySelector('#touch [data-key="KeyB"]');
+    if (b) b.textContent = on ? '懸停' : '減速板';
+  }
   function endMission() {
+    awardFlight();
+    setJetpackUI(false);
     game.pursuit = null; game.autoland = null; game.scopeView = null;
     game.state = 'menu';
     game.world = null;
@@ -274,7 +294,21 @@
     if (w.birds && w.birds.kills) rows.push(['擊落鳥類', String(w.birds.kills)]);
     if (S.eagle) rows.push(['隱藏 Boss', '擊敗巨鷹王' + (S.eagle > 1 ? ' ×' + S.eagle : '') + ' ✓']);
     if (S.dragon) rows.push(['真・最終 Boss', '擊敗尼格霍格 ✓']);
+    const sec = S.secrets || {}, SN = { alien: '山頂秘密基地', camp: '山坡露營客', island: '孤島 SOS', rescue: '孤島救援', hero: '噴射阿伯' };
+    const found = Object.keys(SN).filter(k => sec[k]).map(k => SN[k] + (sec[k] === 'first' ? '（新！）' : ''));
+    if (found.length) rows.push(['隱藏彩蛋', found.join('、')]);
     $('#d-stats').innerHTML = rows.map(r => '<tr><td>' + r[0] + '</td><td>' + String(r[1]).replace(/[<>&]/g, '') + '</td></tr>').join('');
+    // 飛行點數
+    const fpBox = $('#d-fp');
+    const fp = FL.hangar ? FL.hangar.award(w) : null;
+    if (fpBox) {
+      if (fp) {
+        const esc = (t) => String(t).replace(/[<>&]/g, '');
+        fpBox.innerHTML = '<div class="d-fp-head"><span>飛行點數</span><b>+' + fp.delta.toLocaleString() + '</b><small>累計 ' + fp.fp.toLocaleString() + ' 點 · 到選單「機庫」兌換升級與新機種</small></div>' +
+          '<div class="d-fp-list">' + fp.lines.map(l => '<span>' + esc(l[0]) + ' <b>+' + l[1] + '</b></span>').join('') + '</div>';
+        fpBox.hidden = false;
+      } else fpBox.hidden = true;
+    }
     $('#d-cont').style.display = win && w.player.alive && !game.mission.tutorial ? '' : 'none';
     const nx = nextMissionOf(game.mission);
     $('#d-next').style.display = win && nx ? '' : 'none';
@@ -321,6 +355,7 @@
       P.ctl.roll = clamp(-P.data.roll * 1.4, -0.7, 0.7);
     }
     P.ctl.throttle = inp.throttle;
+    if (P.isJetpack) P.ctl.pitch = inp.pitch * (game.input.invert ? -1 : 1);   // 噴射背包：往上推一定是上升（不受反轉俯仰影響）
     // 自動追擊：接手駕駛桿與油門；駕駛桿動超過一半即解除
     if (game.pursuit) {
       if (Math.abs(inp.pitch) > 0.5 || Math.abs(inp.roll) > 0.5) endPursuit('手動操控：解除自動追擊');
@@ -333,11 +368,13 @@
       else if (!game.autoland.update(dt)) { const r = game.autoland.endReason; game.autoland = null; if (r) w.msg(r, 'ok', 4); }
       game.input.syncThrottle(P.ctl.throttle);
     }
-    if (c.gear) {
+    if (c.gear && P.isJetpack) w.msg('噴射背包沒有起落架：按住 ↓ 就能降落', 'dim', 2);
+    else if (c.gear) {
       if (P.onGround) w.msg('地面上無法收起落架', 'warn', 2);
       else { P.ctl.gear = !P.ctl.gear; w.sound('gear'); w.msg(P.ctl.gear ? '起落架放下' : '起落架收起', 'dim', 1.5); }
     }
-    if (c.brake) {
+    if (c.brake && P.isJetpack) { P.ctl.throttle = 0; game.input.syncThrottle(0); w.msg('懸停', 'dim', 1.5); }
+    else if (c.brake) {
       if (P.onGround) { P.ctl.brake = !P.ctl.brake; w.msg(P.ctl.brake ? '煞車' : '放開煞車', 'dim', 1.5); }
       else { P.ctl.speedbrake = !P.ctl.speedbrake; w.msg(P.ctl.speedbrake ? '減速板展開' : '減速板收回', 'dim', 1.5); }
     }
@@ -357,6 +394,7 @@
     const P = w.player, av = w.avionics;
     if (game.pursuit) { endPursuit('解除自動追擊'); return; }
     if (!P.alive) return;
+    if (P.isJetpack) { w.msg('噴射背包不能自動追擊：對準目標直接開火（衝鋒槍會自動修正瞄準）', 'dim', 3); return; }
     if (P.onGround) { w.msg('地面上無法使用自動追擊', 'warn', 2); return; }
     if (game.autoland) endAutoland('');
     const t = FL.Pursuit.pick(w, P);
@@ -371,6 +409,7 @@
     const P = w.player;
     if (game.autoland) { endAutoland('解除自動降落'); return; }
     if (!P.alive) return;
+    if (P.isJetpack) { w.msg('噴射背包：按住 ↓ 就能直接降落在任何地方', 'dim', 3); return; }
     if (P.onGround) { w.msg('已經在地面上了', 'dim', 2); return; }
     if (game.pursuit) endPursuit('');
     const al = new FL.AutoLand(w, P);
@@ -461,7 +500,7 @@
       cam.fov = 50 * DEG;
     } else if (view === 'chase' || P.crashed || view === 'target' && !viewTarget(w)) {
       const fwd = P.crashed ? new Vec3(0, 0, -1) : P.q.forward(), up = P.crashed ? new Vec3(0, 1, 0) : P.q.up();
-      const d = game.orbitDist * (P.t.mesh === 'f16' ? 0.75 : 1);
+      const d = game.orbitDist * (P.t.chaseK || (P.t.mesh === 'f16' ? 0.75 : 1));
       let rel = fwd.clone().scale(-d).addScaled(up, d * 0.18);
       if (Math.abs(look.yaw) > 0.01 || Math.abs(look.pitch) > 0.01) {
         const rq = Quat.axisAngle(up, look.yaw).mul(Quat.axisAngle(P.q.right(), -look.pitch));
@@ -469,7 +508,7 @@
       }
       game.camRel = game.camRel ? Vec3.lerp(game.camRel, rel, 1 - Math.exp(-5 * dt)) : rel;
       cam.pos = P.pos.clone().add(game.camRel);
-      const lookAt = P.pos.clone().addScaled(fwd, 12);
+      const lookAt = P.pos.clone().addScaled(fwd, P.isJetpack ? 5 : 12);
       const upB = Vec3.lerp(new Vec3(0, 1, 0), up, 0.7).normalize();
       cam.q = Quat.lookRotation(Vec3.sub(lookAt, cam.pos).normalize(), upB);
     } else if (view === 'target') {
@@ -545,6 +584,7 @@
     for (let i = 0; i < 3; i++) {
       R.drawObject('f16', Quat.fromEuler(270 * DEG, 0, 0), new Vec3(400, FL.terrain.AIRPORT.elev + 2.0, -150 + i * 35));
     }
+    FL.secrets.draw(R, w && !w.isDemo ? w : null, w ? w.time : game.time);
     if (w) {
       const P = w.player;
       for (const a of w.aircraft) {
@@ -592,6 +632,7 @@
       for (const a of w.aircraft) {
         if (a.crashed || !a.alive) continue;
         if (a === P && o.hideSelf) continue;
+        if (a.isJetpack) { a.drawFlames(R); continue; }
         if (a.isHero) {
           // 噴射背包火焰（往下後方噴）
           const qf = a.q.mul(Quat.axisAngle(new Vec3(1, 0, 0), 53 * DEG)), sc = a.t.meshScale;
@@ -651,6 +692,7 @@
       for (const sh of w.bossShots) if (sh.kind === 'water') { parts.push({ p: sh.pos, size: 9, col: [0.45, 0.85, 1, 0.7], add: true }); parts.push({ p: sh.pos, size: 4, col: [0.95, 1, 1, 0.95], add: true }); }
       if (w.supply) for (const d of w.supply.drops) if (Math.floor(game.time * 2.5) % 2) parts.push({ p: d.pos.clone().add(new Vec3(0, 1.4, 0)), size: 2.6, col: [0.6, 1, 0.65, 1], add: true });
     }
+    FL.secrets.glow(parts, w && !w.isDemo ? w : null, w ? w.time : game.time, game.renderer.cam.pos);
     runwayLights(parts);
     if (o.snow) snowfall(parts);
     R.drawParticles(parts);
@@ -847,7 +889,7 @@
     render();
     // 備用機升空（換了一架玩家飛機）：回座艙視角、結束自動追擊
     if (w && w.player && game.lastPlayer !== w.player) {
-      if (game.lastPlayer && game.state === 'playing') { game.view = 'cockpit'; game.padlock = false; endPursuit(''); game.autoland = null; game.scopeAuto = null; if (game.input.syncThrottle) game.input.syncThrottle(w.player.ctl.throttle); }
+      if (game.lastPlayer && game.state === 'playing') { game.view = w.player.isJetpack ? 'chase' : 'cockpit'; setJetpackUI(w.player.isJetpack); game.padlock = false; endPursuit(''); game.autoland = null; game.scopeAuto = null; if (game.input.syncThrottle) game.input.syncThrottle(w.player.ctl.throttle); }
       game.lastPlayer = w.player;
     }
     // 觸控版：瞄準鏡在左上，訊息往下排
@@ -898,7 +940,7 @@
     const show = playing && !!(w.supply && w.supply.canCall && (w.supply.needs(P) || w.tutorialSupply));
     if (togBtns.s.classList.contains('show') !== show) togBtns.s.classList.toggle('show', show);
     // 自動降落：需要補給、放下起落架、教學降落步驟時出現；進行中可再按解除
-    const showL = playing && P.alive && (!!game.autoland || (!P.onGround && (w.tutorialLand || P.ctl.gear || (w.supply && w.supply.needs(P)))));
+    const showL = playing && P.alive && !P.isJetpack && (!!game.autoland || (!P.onGround && (w.tutorialLand || P.ctl.gear || (w.supply && w.supply.needs(P)))));
     if (togBtns.l.classList.contains('show') !== showL) togBtns.l.classList.toggle('show', showL);
     togBtns.l.classList.toggle('on', !!game.autoland);
     const lt = game.autoland ? '✋ 解除自動降落' : '🛬 自動降落';
@@ -925,7 +967,7 @@
       gun: P.firing, seeker: av.seeker.state, missileWarn: !!av.missileWarn && P.alive, pullUp: game.hud.pullUp, ufo: game.ufoNear || 0
     });
     if (P.alive && game.hud.pullUp) A.speak('Pull up', 3);
-    if (P.alive && P.fuel < 700 && P.fuel > 0) A.speak('Bingo', 30);
+    if (P.alive && P.fuel < Math.min(700, P.t.fuelMax * 0.2) && P.fuel > 0) A.speak('Bingo', 30);
     if (P.alive && av.missileWarn && av.missileWarnDist < 6000) A.speak('Missile', 4);
   }
 
@@ -1038,6 +1080,7 @@
     box.addEventListener('click', e => {
       const b = e.target.closest('.mission'); if (!b) return;
       selectMission(FL.MISSIONS[+b.dataset.i]);
+      openTab('brief');
       game.audio.init();
     });
     box.addEventListener('dblclick', e => { const b = e.target.closest('.mission'); if (b) startMission(FL.MISSIONS[+b.dataset.i]); });
@@ -1083,6 +1126,20 @@
     });
     $('#b-diff').textContent = FL.AI_SKILLS[game.settings.difficulty].label;
     $('#helpbody').innerHTML = $('#tab-controls').innerHTML;
+    // 機庫：飛行點數、升級、機種
+    const syncHangar = () => {
+      const chip = $('#fp-chip b'); if (chip) chip.textContent = FL.hangar.fp.toLocaleString();
+      const bc = $('#b-craft'); if (bc) bc.textContent = FL.hangar.craftLabel();
+    };
+    FL.hangar.buildUI($('#hangar-ui'));
+    FL.hangar.onChange(syncHangar);
+    syncHangar();
+    $('#fp-chip').addEventListener('click', () => { openTab('hangar'); game.audio.init(); const t = $('#tab-hangar'); if (t && t.scrollIntoView) t.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
+    $('#b-craft-link').addEventListener('click', (e) => { e.preventDefault(); openTab('hangar'); });
+  }
+  function openTab(name) {
+    $$('.tab').forEach(x => x.classList.toggle('on', x.dataset.tab === name));
+    $$('.tabpane').forEach(p => p.classList.toggle('on', p.id === 'tab-' + name));
   }
   function selectMission(m) {
     selMission = m;
@@ -1122,14 +1179,14 @@
       if (!b) return;
       const act = b.dataset.act;
       if (act === 'resume') setPause(false);
-      else if (act === 'restart') { hideAll(); startMission(game.mission); }
+      else if (act === 'restart') { awardFlight(); hideAll(); startMission(game.mission); }
       else if (act === 'menu') { hideAll(); endMission(); }
       else if (act === 'help') { $('#pause').classList.remove('show'); toggleHelp(true); }
       else if (act === 'closehelp') { toggleHelp(false); if (game.state === 'playing') setPause(false); }
       else if (act === 'portrait') { game.allowPortrait = true; }
       else if (act === 'closetouchhelp') { $('#touchhelp').classList.remove('show'); store.set('flylily-touchhelp', '1'); game.paused = false; }
       else if (act === 'calibrate') { game.input.calibrateTilt(); setPause(false); if (game.world) game.world.msg('已校正傾斜中立位置', 'ok', 2); }
-      else if (act === 'nextmission') { const nx = nextMissionOf(game.mission); hideAll(); if (nx) { selectMission(nx); startMission(nx); } }
+      else if (act === 'nextmission') { awardFlight(); const nx = nextMissionOf(game.mission); hideAll(); if (nx) { selectMission(nx); startMission(nx); } }
       else if (act === 'continue') {
         $('#debrief').classList.remove('show');
         game.state = 'playing'; game.world.over = null; game.world.mission = null; game.overT = null;

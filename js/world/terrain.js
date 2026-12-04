@@ -37,9 +37,42 @@
     return h;
   }
 
+  /*
+   * 隱藏彩蛋地點（secrets.js）：
+   *  alien  南方山頂的秘密基地（削平成平台）
+   *  camp   西邊山坡的露營地（小塊平地）
+   *  island 海灣西側的孤島（從海床隆起，中央有小山丘與沙灘）
+   */
+  const SITES = {
+    alien: { x: -8500, z: 11500, flat: 210, blend: 460 },
+    camp: { x: -15000, z: 6000, flat: 60, blend: 190 },
+    island: { x: -17500, z: -13500, r: 1500 }
+  };
+  function islandProfile(d) {
+    if (d < 170) return 7 + 24 * (1 - (d / 170) * (d / 170));   // 小山丘（頂端約 31 m）
+    if (d < 320) return 7 - (d - 170) / 150 * 5.5;               // 沙灘
+    return 1.5 - (d - 320) * 0.12;                               // 淺海坡
+  }
+  function siteMods(x, z, h) {
+    for (const k of ['alien', 'camp']) {
+      const S = SITES[k], dx = x - S.x, dz = z - S.z;
+      if (dx > S.blend || dx < -S.blend || dz > S.blend || dz < -S.blend) continue;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      if (d >= S.blend) continue;
+      if (S.h === undefined) S.h = rawHeight(S.x, S.z);
+      h = lerp(h, S.h, 1 - smoothstep(S.flat, S.blend, d));
+    }
+    const I = SITES.island, ix = x - I.x, iz = z - I.z;
+    if (ix < I.r && ix > -I.r && iz < I.r && iz > -I.r) {
+      const d = Math.sqrt(ix * ix + iz * iz);
+      if (d < I.r) h = lerp(islandProfile(d), h, smoothstep(600, I.r, d));
+    }
+    return h;
+  }
+
   // 真實地形高度（可能 < 0 表示海床）
   function height(x, z) {
-    let h = rawHeight(x, z);
+    let h = siteMods(x, z, rawHeight(x, z));
     const d = Math.sqrt(x * x + z * z);
     // 進場走廊：跑道延長線上壓低地形
     const ax = Math.abs(x), az = Math.abs(z);
@@ -206,6 +239,6 @@
     return clamp(d * prof * 1.4, 0, 1);
   }
 
-  FL.terrain = { WORLD, AIRPORT, CHUNK, rawHeight, height, surface, onRunway, onPavement, buildChunk, noiseTexture, sampleTex };
+  FL.terrain = { WORLD, AIRPORT, SITES, CHUNK, rawHeight, height, surface, onRunway, onPavement, buildChunk, noiseTexture, sampleTex };
   FL.weather = { WEATHER, cloudDensity, inCloud };
 })(window.FL);
