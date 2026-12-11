@@ -102,7 +102,7 @@
     R.addMesh('mig29', FL.models.mig29());
     R.addMesh('flame', FL.models.flame());
     R.addMesh('buildings', FL.models.airportBuildings());
-    R.addMesh('sleigh', FL.santa.mesh());
+    for (const [k, f] of Object.entries(FL.santa.MESHES)) R.addMesh(k, f());   // 雪橇 + 分節麋鹿隊伍
     R.addMesh('ufo', FL.eggs.ufoMesh());
     R.addMesh('hero', FL.eggs.heroMesh());
     R.addMesh('f16roc', FL.eggs.f16rocMesh());
@@ -120,7 +120,7 @@
       const d = FL.MISSILES[k];
       R.addMesh(k, FL.models.missile(d.len, d.dia, d.fin, [...(md[k] || [0.85, 0.85, 0.85]), 0.4]));
     }
-    for (const [k, f] of Object.entries(FL.flyers.MESHES)) R.addMesh(k, f());   // 飛龍、達文西飛行器、火球、禮物（蓋掉通用飛彈模型）
+    for (const [k, f] of Object.entries(FL.flyers.MESHES)) R.addMesh(k, f());   // 飛龍、達文西腳踏螺旋飛行器、火球、禮物（蓋掉通用飛彈模型）
     game.input.attachLook($('#gl'));
     applySettings();
     // 測試存檔：?save=boss（或 #boss）

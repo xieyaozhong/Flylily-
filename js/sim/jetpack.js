@@ -130,7 +130,7 @@
       // ← → 轉向（地面上也能原地轉）
       const turn = clamp(c.roll + c.yaw * 0.6, -1, 1);
       this.turnIn = turn;
-      // 拍翅單位（飛龍 / 巨鷹 / 撲翼機）低速靠翅膀與尾巴轉向，比高速更靈活
+      // 拍翅單位（飛龍 / 巨鷹）低速靠翅膀與尾巴轉向，比高速更靈活
       const hsp0 = Math.hypot(this.vel.x, this.vel.z);
       const lowBoost = t.flap && !this.onGround ? 1 + 0.38 * clamp(1 - hsp0 / 75, 0, 1) : 1;
       const yawRate = turn * (this.onGround ? 1.6 : (t.turn || 1.3) * lowBoost) * (this.agiMul || 1);

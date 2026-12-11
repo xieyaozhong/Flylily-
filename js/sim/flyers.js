@@ -2,8 +2,8 @@
 /*
  * 特殊飛行單位（機庫購買；操作和噴射背包一樣：↑↓ 升降、←→ 轉向、油門 = 速度）：
  *  - 飛龍：火焰吐息（光束武器，近距離扇形噴火）+ 會追蹤的火球
- *  - 達文西飛行器：文藝復興時代的撲翼機，慢、靈活、紅外線飛彈很難鎖定（沒有引擎），用弩箭射擊
- *  - 聖誕老人雪橇：雪球機槍 + 會追蹤的禮物炸彈（爆出彩色紙花），熱焰彈變成禮物誘餌
+ *  - 達文西腳踏螺旋飛行器：坐著踩腳踏車曲柄、鏈條帶動後推螺旋槳，慢、靈活、紅外線飛彈很難鎖定，用弩箭射擊
+ *  - 聖誕老人雪橇：四隻麋鹿在空中踏步拉橇，雪球機槍 + 會追蹤的禮物炸彈，熱焰彈變成禮物誘餌
  *  - 外星飛碟：極速、懸停自如，內建外星雷射
  *  - 巨鷹：羽箭連射；俯衝掠過敵人時用利爪攻擊，熱焰彈變成發熱羽毛
  * 也定義光束武器（電漿雷射砲、外星雷射、火焰吐息）的參數，由 world.updateBeam 處理。
@@ -43,16 +43,16 @@
     tip: '飛龍：↑↓ 升降、←→ 轉向，油門控制速度。按住開火 = 火焰吐息（近距離）；切換武器可發射會追蹤的火球'
   });
   T.DAVINCI = base({
-    name: '達文西飛行器', short: '撲翼機', tag: '達文西飛行器', mesh: 'dv_body', empty: 160, radius: 5, irSig: 0.12, rcs: 0.4, armor: 0.75,
-    eye: [0, 0.8, -2.0], gearH: 0.95, belly: 0.95, vCruise: 38, vBoost: 64, climb: 12, turn: 1.7, acc: 12, accBoost: 8, ceiling: 4000, chaseK: 0.42,
-    gun: { name: '弩箭', rate: 2.5, mv: 300, rounds: 60, dmg: 16, pos: [0.25, 0.45, -2.6], disp: 0.0015, mass: 0, tracerAll: true },
-    fuelLabel: '體力', tiredMsg: '踩不動了！撲翼機慢慢滑翔降落', glideSink: 4, engSound: 0, flowMul: 0.8,
-    flap: { hz: 1.5, base: 0.1, amp: 0.6, fold: 0.5, sound: 'wingbeat' },
-    tip: '達文西飛行器：↑↓ 升降、←→ 轉向，油門 = 踩踏速度。沒有引擎，紅外線飛彈很難鎖定你；開火射弩箭'
+    name: '達文西腳踏螺旋飛行器', short: '腳踏螺旋機', tag: '達文西腳踏螺旋飛行器', mesh: 'dv_body', empty: 170, radius: 6, span: 13.5, len: 8,
+    irSig: 0.12, rcs: 0.4, armor: 0.75,
+    eye: [0, 1.55, 0.3], gearH: 1.05, belly: 1.05, vCruise: 42, vBoost: 68, climb: 13, turn: 1.55, acc: 9, accBoost: 7, ceiling: 4000, chaseK: 0.42,
+    gun: { name: '弩箭', rate: 2.5, mv: 300, rounds: 60, dmg: 16, pos: [0.3, 1.0, -1.25], disp: 0.0015, mass: 0, tracerAll: true },
+    fuelLabel: '體力', tiredMsg: '踩不動了！腳踏螺旋飛行器慢慢滑翔降落', glideSink: 3.2, engSound: 0, flowMul: 0.8,
+    tip: '達文西腳踏螺旋飛行器：↑↓ 升降、←→ 轉向，油門 = 踩踏速度，鏈條帶動後方螺旋槳。沒有引擎，紅外線飛彈很難鎖定你；開火射弩箭'
   });
   T.SLEIGH_P = base({
-    name: '聖誕老人雪橇', short: '雪橇', tag: '聖誕雪橇', mesh: 'sleigh', meshScale: 1.4, empty: 700, radius: 7, irSig: 0.5, rcs: 0.5, armor: 1.1,
-    eye: [0, 3.1, 2.0], gearH: 0.15, belly: 0.15, vCruise: 110, vBoost: 220, climb: 32, turn: 1.4, acc: 24, accBoost: 18, ceiling: 9000, chaseK: 0.6,
+    name: '聖誕老人雪橇', short: '雪橇', tag: '聖誕雪橇', mesh: 'sleigh', meshScale: 1.4, empty: 700, radius: 8.5, span: 6, len: 17, irSig: 0.5, rcs: 0.5, armor: 1.1,
+    eye: [0, 3.4, 2.6], gearH: 0.28, belly: 0.28, vCruise: 110, vBoost: 220, climb: 32, turn: 1.4, acc: 24, accBoost: 18, ceiling: 9000, chaseK: 0.6,
     gun: { name: '雪球', rate: 8, mv: 320, rounds: 400, dmg: 4.5, pos: [0, 3.0, 1.0], disp: 0.006, mass: 0, snow: true },
     missile: { type: 'GIFT', n: 8, pos: [0, 2.2, 1.6] }, cm: 'gift',
     fuelLabel: '魔法', tiredMsg: '魔法用完了！雪橇慢慢飄落', glideSink: 5, engSound: 0, bells: true,
@@ -217,53 +217,177 @@
     return mb.build();
   }
 
+  /* ---------- 達文西腳踏螺旋飛行器 ----------
+   * 固定翼（木骨架＋帆布）＋腳踏車曲柄 → 鏈條 → 傘齒輪箱 → 後推螺旋槳。
+   * 後推式不擋前方視野與弩箭；駕駛員雙腿、曲柄、齒盤、螺旋槳分開繪製並連動。 */
+  const DV = {
+    wood: [0.55, 0.38, 0.2, 0.2], wood2: [0.44, 0.29, 0.15, 0.2], can: [0.92, 0.86, 0.68, 0.1], can2: [0.84, 0.76, 0.57, 0.1],
+    rope: [0.72, 0.64, 0.47, 0.1], metal: [0.45, 0.47, 0.5, 0.75], dark: [0.16, 0.15, 0.14, 0.5],
+    tunic: [0.6, 0.16, 0.12, 0.15], hose: [0.24, 0.2, 0.16, 0.15], skin: [0.93, 0.76, 0.62, 0.1],
+    cap: [0.2, 0.15, 0.3, 0.2], leather: [0.42, 0.26, 0.14, 0.3], red: [0.72, 0.14, 0.1, 0.3]
+  };
+  const DV_CRANK = new Vec3(0, 0.42, -0.05), DV_PROP = new Vec3(0, 0.78, 3.82), DV_HIP_Y = 0.8, DV_HIP_Z = 0.58;
+  function dvWheel(mb, x, y, z, r) {
+    const V = (a, b, c) => new Vec3(a, b, c);
+    for (let i = 0; i < 10; i++) {
+      const a0 = i / 10 * Math.PI * 2, a1 = (i + 1) / 10 * Math.PI * 2;
+      seg(mb, V(x, y + Math.cos(a0) * r, z + Math.sin(a0) * r), V(x, y + Math.cos(a1) * r, z + Math.sin(a1) * r), 0.028, DV.dark);
+      if (i % 2 === 0) seg(mb, V(x, y, z), V(x, y + Math.cos(a0) * r, z + Math.sin(a0) * r), 0.014, DV.wood2);
+    }
+    geo().obox(mb, x, y, z, 0.05, 0.07, 0.07, 0, DV.metal);
+  }
   function davinciBody() {
     const mb = geo().MB();
-    const WOOD = [0.55, 0.38, 0.2, 0.2], WOOD2 = [0.45, 0.3, 0.16, 0.2], CAN = [0.9, 0.84, 0.66, 0.1], ROPE = [0.75, 0.68, 0.5, 0.1];
-    const TUNIC = [0.6, 0.16, 0.12, 0.15], HOSE = [0.22, 0.18, 0.14, 0.15], SKIN = [0.93, 0.76, 0.62, 0.1], CAP = [0.2, 0.15, 0.3, 0.2];
     const V = (x, y, z) => new Vec3(x, y, z);
-    // 木架：兩根縱樑 + 橫木
-    for (const sx of [-1, 1]) seg(mb, V(sx * 0.42, 0, -2.6), V(sx * 0.42, 0, 3.2), 0.07, WOOD);
-    for (const z of [-2.4, -1.2, 0, 1.2, 2.4]) seg(mb, V(-0.48, 0, z), V(0.48, 0, z), 0.05, WOOD2);
-    seg(mb, V(0, 0, 3.2), V(0, 0.1, 4.2), 0.06, WOOD);
-    // 桅桿與滑輪架
-    seg(mb, V(0, 0, -0.5), V(0, 1.7, -0.5), 0.07, WOOD);
-    seg(mb, V(-0.7, 1.6, -0.5), V(0.7, 1.6, -0.5), 0.05, WOOD2);
-    for (const sx of [-1, 1]) { seg(mb, V(sx * 0.7, 1.6, -0.5), V(sx * 0.48, 0.92, -0.5), 0.015, ROPE); seg(mb, V(sx * 0.3, 1.6, -0.5), V(sx * 0.18, 0.4, 1.6), 0.012, ROPE); }
-    // 趴著的飛行員：紅色上衣、紫色帽子
-    seg(mb, V(0, 0.32, -1.55), V(0, 0.32, 0.2), 0.2, TUNIC, 0.18);
+    // 木骨架機身：縱樑、橫木、斜撐
     for (const sx of [-1, 1]) {
-      seg(mb, V(sx * 0.1, 0.3, 0.2), V(sx * 0.13, 0.25, 1.25), 0.075, HOSE);
-      seg(mb, V(sx * 0.13, 0.25, 1.25), V(sx * 0.14, 0.38, 1.7), 0.06, HOSE);
-      seg(mb, V(sx * 0.22, 0.4, -1.4), V(sx * 0.3, 0.28, -2.2), 0.05, TUNIC);
-      seg(mb, V(sx * 0.3, 0.28, -2.2), V(sx * 0.42, 0.1, -2.4), 0.04, WOOD2);   // 操縱桿
+      seg(mb, V(sx * 0.38, 0, -2.5), V(sx * 0.38, 0.08, 3.3), 0.065, DV.wood);
+      seg(mb, V(sx * 0.38, 0.55, -1.7), V(sx * 0.38, 0.62, 2.4), 0.045, DV.wood2);
+      seg(mb, V(sx * 0.38, 0, -2.5), V(sx * 0.38, 0.55, -1.7), 0.04, DV.wood2);
+      seg(mb, V(sx * 0.38, 0.62, 2.4), V(sx * 0.38, 0.08, 3.3), 0.04, DV.wood2);
+      // 尾樑（繞過後推螺旋槳）
+      seg(mb, V(sx * 0.38, 0.35, 2.7), V(sx * 0.58, 0.62, 4.95), 0.045, DV.wood);
+      // 翼支柱與張線
+      seg(mb, V(sx * 0.38, 0.1, -0.55), V(sx * 0.48, 1.58, -0.95), 0.05, DV.wood);
+      seg(mb, V(sx * 0.48, 1.58, -0.95), V(sx * 2.6, 1.72, -0.72), 0.014, DV.rope);
+      seg(mb, V(sx * 0.38, 0, 0.7), V(sx * 2.6, 1.72, 0.35), 0.014, DV.rope);
+      // 起落架 + 車輪
+      seg(mb, V(sx * 0.38, 0, -0.15), V(sx * 0.78, -0.72, 0.18), 0.04, DV.wood2);
+      seg(mb, V(sx * 0.38, 0, 0.75), V(sx * 0.78, -0.72, 0.18), 0.04, DV.wood2);
+      dvWheel(mb, sx * 0.8, -0.72, 0.18, 0.34);
     }
-    geo().sphere(mb, 0, 0.5, -1.85, 0.13, SKIN);
-    geo().lathe(mb, 0, 0.58, -1.85, [[0.15, 0, CAP], [0.13, 0.06, CAP], [0.001, 0.1, CAP]], 8);
-    // 扇形尾翼（帆布 + 木條）
-    const tc = V(0, 0.1, 4.2);
-    const fan = [V(-1.5, 0.1, 6.2), V(-0.8, 0.1, 6.6), V(0, 0.1, 6.8), V(0.8, 0.1, 6.6), V(1.5, 0.1, 6.2)];
-    for (let i = 0; i < fan.length - 1; i++) mb.tri(tc, fan[i], fan[i + 1], CAN);
-    for (const f of fan) seg(mb, tc, f, 0.025, WOOD2);
-    mb.tri(tc, V(0, 1.1, 6.0), V(0, 0.1, 6.5), CAN);
-    seg(mb, tc, V(0, 1.1, 6.0), 0.02, WOOD2);
+    for (const z of [-2.3, -1.2, 0, 1.2, 2.4]) seg(mb, V(-0.42, 0.02, z), V(0.42, 0.02, z), 0.045, DV.wood2);
+    seg(mb, V(0, 0.1, -2.5), V(0, 0.42, -3.15), 0.055, DV.wood);          // 機鼻骨架
+    seg(mb, V(-0.45, 0.98, -0.78), V(0.45, 0.98, -0.78), 0.035, DV.wood2); // 把手
+    seg(mb, V(0, 0.98, -0.78), V(0, 0.35, -0.55), 0.04, DV.wood2);
+    // 座椅（坐墊 + 靠背）與腳踏曲柄軸座
+    geo().obox(mb, 0, 0.72, 0.62, 0.3, 0.06, 0.34, 0.08, DV.leather);
+    geo().obox(mb, 0, 1.02, 0.98, 0.3, 0.36, 0.06, 0.22, DV.leather);
+    seg(mb, V(-0.3, 0.42, -0.05), V(0.3, 0.42, -0.05), 0.05, DV.metal);
+    for (const sx of [-1, 1]) seg(mb, V(sx * 0.3, 0.42, -0.05), V(sx * 0.38, 0.02, 0.35), 0.035, DV.wood2);
+    // 鏈條：右側齒盤（x=0.30）往後到傘齒輪箱前的從動齒盤，上下兩股
+    seg(mb, V(0.3, 0.42 + 0.33, -0.05), V(0.3, 0.72 + 0.16, 3.32), 0.02, DV.dark);
+    seg(mb, V(0.3, 0.42 - 0.33, -0.05), V(0.3, 0.72 - 0.16, 3.32), 0.02, DV.dark);
+    geo().obox(mb, 0, 0.74, 3.48, 0.24, 0.24, 0.22, 0, DV.wood2);       // 傘齒輪箱
+    seg(mb, V(0, 0.78, 3.48), V(0, 0.78, 3.86), 0.055, DV.metal);       // 螺旋槳軸
+    // 尾翼：帆布水平尾 + 垂直尾，木條骨架
+    const tc = V(0, 0.62, 4.95);
+    const fan = [V(-1.75, 0.62, 5.75), V(-0.9, 0.62, 6.05), V(0, 0.62, 6.15), V(0.9, 0.62, 6.05), V(1.75, 0.62, 5.75)];
+    for (let i = 0; i < fan.length - 1; i++) { mb.tri(tc, fan[i], fan[i + 1], i % 2 ? DV.can : DV.can2); seg(mb, tc, fan[i], 0.025, DV.wood2); }
+    seg(mb, tc, fan[fan.length - 1], 0.025, DV.wood2);
+    mb.tri(tc, V(0, 1.75, 5.55), V(0, 0.62, 6.05), DV.can);
+    mb.tri(tc, V(0, 0.62, 6.05), V(0, -0.05, 5.7), DV.can2);
+    seg(mb, tc, V(0, 1.75, 5.55), 0.025, DV.wood2);
+    dvWheel(mb, 0, -0.35, 5.35, 0.2);                                    // 尾輪
+    seg(mb, V(0, 0.55, 4.95), V(0, -0.35, 5.35), 0.035, DV.wood2);
+    // 駕駛員（坐姿微前傾）：軀幹、頭、帽、護目鏡、手臂扶把手、圍巾
+    seg(mb, V(0, 0.82, 0.62), V(0, 1.34, 0.18), 0.21, DV.tunic, 0.18);
+    geo().obox(mb, 0, 0.92, 0.52, 0.24, 0.07, 0.2, 0.35, DV.dark);      // 腰帶
+    geo().sphere(mb, 0, 1.58, 0.02, 0.16, DV.skin);
+    geo().lathe(mb, 0, 1.66, 0.02, [[0.18, 0, DV.cap], [0.16, 0.07, DV.cap], [0.001, 0.13, DV.cap]], 10);
+    geo().obox(mb, 0, 1.6, -0.14, 0.13, 0.045, 0.035, 0, DV.dark);      // 護目鏡
+    seg(mb, V(0.08, 1.48, 0.18), V(0.22, 1.34, 0.85), 0.055, DV.red, 0.035);   // 圍巾往後飄
+    seg(mb, V(0.22, 1.34, 0.85), V(0.3, 1.42, 1.45), 0.035, DV.red, 0.015);
+    for (const sx of [-1, 1]) {
+      seg(mb, V(sx * 0.24, 1.28, 0.22), V(sx * 0.4, 1.02, -0.32), 0.06, DV.tunic, 0.05);
+      seg(mb, V(sx * 0.4, 1.02, -0.32), V(sx * 0.42, 0.98, -0.76), 0.05, DV.tunic, 0.04);
+      geo().obox(mb, sx * 0.42, 0.98, -0.78, 0.05, 0.05, 0.05, 0, DV.skin);
+    }
+    // 把手上的弩（武器外觀）
+    seg(mb, V(0.3, 1.0, -0.78), V(0.3, 1.02, -1.45), 0.035, DV.wood2);
+    seg(mb, V(0.02, 1.02, -1.38), V(0.58, 1.02, -1.38), 0.025, DV.wood);
+    seg(mb, V(0.02, 1.02, -1.38), V(0.3, 1.02, -0.95), 0.012, DV.rope);
+    seg(mb, V(0.58, 1.02, -1.38), V(0.3, 1.02, -0.95), 0.012, DV.rope);
     return mb.build();
   }
+  // 固定翼：原點在翼根前緣，沿 ±x 展開（木肋 + 帆布分格，微上反角）
   function davinciWing(sx) {
     const mb = geo().MB();
-    const WOOD = [0.5, 0.34, 0.18, 0.2], CAN = [0.92, 0.86, 0.68, 0.1], CAN2 = [0.86, 0.79, 0.6, 0.1];
     const V = (x, y, z) => new Vec3(sx * x, y, z);
-    const lead = [V(0, 0, 0), V(1.8, 0.25, -0.35), V(3.6, 0.4, -0.3), V(5.2, 0.42, 0.1), V(6.6, 0.3, 0.8)];
-    const trail = [V(0, 0, 2.6), V(1.8, 0.1, 2.9), V(3.6, 0.15, 2.7), V(5.2, 0.15, 2.1), V(6.6, 0.3, 0.8)];
-    for (let i = 0; i < lead.length - 1; i++) {
-      seg(mb, lead[i], lead[i + 1], 0.06, WOOD, 0.045);
-      // 蝙蝠翼的扇形帆布（後緣微微凹進去）
-      const mid = Vec3.lerp(trail[i], trail[i + 1], 0.5).add(new Vec3(0, 0.05, -0.35));
-      mb.tri(lead[i], lead[i + 1], trail[i], i % 2 ? CAN : CAN2);
-      mb.tri(lead[i + 1], trail[i + 1], mid, i % 2 ? CAN : CAN2);
-      mb.tri(lead[i + 1], mid, trail[i], i % 2 ? CAN : CAN2);
+    const N = 8, span = 6.2;
+    const lead = [], trail = [];
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, x = span * t;
+      const y = 0.5 * t * t, chord = 1.75 - 0.75 * t * t;
+      lead.push(V(x, y, 0.35 * t * t)); trail.push(V(x, y - 0.04, 0.35 * t * t + chord));
     }
-    for (let i = 1; i < lead.length - 1; i++) seg(mb, lead[i], trail[i], 0.03, WOOD, 0.02);
+    for (let i = 0; i < N; i++) {
+      const col = i % 2 ? DV.can : DV.can2;
+      mb.quad(lead[i], lead[i + 1], trail[i + 1], trail[i], col);
+      const d = new Vec3(0, -0.045, 0);
+      mb.quad(lead[i].clone().add(d), trail[i].clone().add(d), trail[i + 1].clone().add(d), lead[i + 1].clone().add(d), DV.can2);
+      seg(mb, lead[i], lead[i + 1], 0.055, DV.wood, 0.04);
+      seg(mb, trail[i], trail[i + 1], 0.03, DV.wood2, 0.022);
+      seg(mb, lead[i], trail[i], 0.028, DV.wood2, 0.02);               // 翼肋
+    }
+    seg(mb, lead[N], trail[N], 0.028, DV.wood2, 0.02);
+    return mb.build();
+  }
+  // 大腿 / 小腿：原點在髖 / 膝，往下長 0.52（繪製時以二連桿解膝位置）
+  function davinciThigh() {
+    const mb = geo().MB();
+    seg(mb, new Vec3(0, 0.05, 0), new Vec3(0, -0.52, 0), 0.095, DV.hose, 0.07);
+    return mb.build();
+  }
+  function davinciShin() {
+    const mb = geo().MB();
+    seg(mb, new Vec3(0, 0, 0), new Vec3(0, -0.5, 0), 0.065, DV.hose, 0.05);
+    geo().obox(mb, 0, -0.54, -0.09, 0.06, 0.045, 0.15, 0, DV.leather);   // 鞋
+    return mb.build();
+  }
+  // 曲柄 + 齒盤：原點在曲柄軸，繞 x 軸旋轉；齒盤在右側 x=0.30（YZ 平面）
+  function davinciCrank() {
+    const mb = geo().MB();
+    const V = (x, y, z) => new Vec3(x, y, z);
+    for (let i = 0; i < 12; i++) {
+      const a0 = i / 12 * Math.PI * 2, a1 = (i + 1) / 12 * Math.PI * 2;
+      seg(mb, V(0.3, Math.cos(a0) * 0.34, Math.sin(a0) * 0.34), V(0.3, Math.cos(a1) * 0.34, Math.sin(a1) * 0.34), 0.022, DV.metal);
+      if (i % 2 === 0) geo().obox(mb, 0.3, Math.cos(a0) * 0.375, Math.sin(a0) * 0.375, 0.018, 0.03, 0.03, -a0, DV.metal);
+      if (i % 3 === 0) seg(mb, V(0.3, 0, 0), V(0.3, Math.cos(a0) * 0.34, Math.sin(a0) * 0.34), 0.016, DV.metal);
+    }
+    for (const sx of [-1, 1]) {
+      const dir = sx > 0 ? 1 : -1;                                        // 左右曲柄相差 180°
+      seg(mb, V(sx * 0.2, 0, 0), V(sx * 0.2, dir * 0.26, 0), 0.032, DV.metal, 0.026);
+      seg(mb, V(sx * 0.2, dir * 0.26, 0), V(sx * 0.34, dir * 0.26, 0), 0.022, DV.metal);
+      geo().obox(mb, sx * 0.36, dir * 0.26, 0, 0.09, 0.025, 0.13, 0, DV.dark);   // 踏板
+    }
+    geo().obox(mb, 0, 0, 0, 0.24, 0.06, 0.06, 0, DV.metal);
+    return mb.build();
+  }
+  // 從動齒盤：原點在傘齒輪箱前，繞 x 軸旋轉（鏈條帶動）
+  function davinciSprocket() {
+    const mb = geo().MB();
+    const V = (x, y, z) => new Vec3(x, y, z);
+    for (let i = 0; i < 10; i++) {
+      const a0 = i / 10 * Math.PI * 2, a1 = (i + 1) / 10 * Math.PI * 2;
+      seg(mb, V(0, Math.cos(a0) * 0.17, Math.sin(a0) * 0.17), V(0, Math.cos(a1) * 0.17, Math.sin(a1) * 0.17), 0.02, DV.metal);
+      if (i % 3 === 0) seg(mb, V(0, 0, 0), V(0, Math.cos(a0) * 0.17, Math.sin(a0) * 0.17), 0.014, DV.metal);
+    }
+    return mb.build();
+  }
+  // 螺旋槳：原點在槳轂，槳葉在 XY 平面，繞 z 軸旋轉
+  function davinciProp() {
+    const mb = geo().MB();
+    mb.loft([[0.22, 0.07, 0.07, 0], [0.02, 0.13, 0.13, 0], [-0.2, 0.1, 0.1, 0], [-0.34, 0.02, 0.02, 0]], 10, () => DV.wood2);
+    for (let b = 0; b < 3; b++) {
+      const a = b / 3 * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+      const P = (r, w, z) => new Vec3(ca * r - sa * w, sa * r + ca * w, z);
+      // 槳葉帶扭轉（根部迎角大、尖端小），木色 + 紅色尖端
+      mb.quad(P(0.14, -0.09, 0.07), P(0.14, 0.09, -0.07), P(1.05, 0.13, -0.035), P(1.05, -0.13, 0.035), DV.wood);
+      mb.quad(P(1.05, -0.13, 0.035), P(1.05, 0.13, -0.035), P(1.55, 0.07, -0.015), P(1.55, -0.07, 0.015), DV.red);
+      mb.quad(P(0.14, 0.09, -0.07), P(0.14, -0.09, 0.07), P(1.05, -0.13, 0.035), P(1.05, 0.13, -0.035), DV.wood2);
+    }
+    return mb.build();
+  }
+  // 螺旋槳旋轉模糊盤（以加法發光低強度繪製，顏色 alpha 控制濃淡）
+  function davinciPropDisc() {
+    const mb = geo().MB();
+    const col = [0.72, 0.74, 0.72, 0.16];
+    for (let i = 0; i < 28; i++) {
+      const a0 = i / 28 * Math.PI * 2, a1 = (i + 1) / 28 * Math.PI * 2;
+      mb.quad(new Vec3(Math.cos(a0) * 0.3, Math.sin(a0) * 0.3, 0), new Vec3(Math.cos(a1) * 0.3, Math.sin(a1) * 0.3, 0),
+        new Vec3(Math.cos(a1) * 1.58, Math.sin(a1) * 1.58, 0), new Vec3(Math.cos(a0) * 1.58, Math.sin(a0) * 1.58, 0), col);
+    }
     return mb.build();
   }
   function fireballMesh() {
@@ -287,6 +411,8 @@
     wy_tail1: () => wyvernTail(0.5, 0.34, 3.4, false), wy_tail2: () => wyvernTail(0.34, 0.2, 3.4, false), wy_tail3: () => wyvernTail(0.2, 0.07, 3.2, true),
     wy_armR: () => wyvernArm(1), wy_armL: () => wyvernArm(-1), wy_handR: () => wyvernHand(1), wy_handL: () => wyvernHand(-1),
     dv_body: davinciBody, dv_wingR: () => davinciWing(1), dv_wingL: () => davinciWing(-1),
+    dv_thigh: davinciThigh, dv_shin: davinciShin, dv_crank: davinciCrank, dv_sprocket: davinciSprocket,
+    dv_prop: davinciProp, dv_prop_disc: davinciPropDisc,
     FIREBALL: fireballMesh, GIFT: giftMesh
   };
 
@@ -425,32 +551,100 @@
   }
 
   class DaVinci extends Flyer {
-    constructor(opts) { super('DAVINCI', opts); }
+    constructor(opts) {
+      super('DAVINCI', opts);
+      this.pedalPh = rand(0, 6); this.pedalRate = 0; this.propPh = 0; this.propRate = 0; this.chainT = 0;
+    }
+    // 踩踏頻率（rad/s）：油門/爬升決定，滑翔慢踩、沒體力靠氣流帶動螺旋槳
+    pedalTarget() {
+      if (!this.alive) return 0;
+      if (this.fuel <= 0) return this.onGround ? 0 : 0.8;
+      const thrN = clamp(this.ctl.throttle / MIL(), 0, 1);
+      const boost = clamp((this.ctl.throttle - MIL()) / Math.max(1 - MIL(), 0.01), 0, 1);
+      if (this.onGround) return thrN * 4.2;
+      let t = 2.4 + 5.2 * thrN + 2.6 * boost + clamp(this.vel.y, 0, 15) * 0.12;
+      if (this.vel.y < -8 && thrN < 0.25) t = 1.6;      // 俯衝滑翔：慢踩休息
+      return t;
+    }
+    step(dt, w) {
+      super.step(dt, w);
+      this.pedalRate = approach(this.pedalRate, this.pedalTarget(), 1.8, dt);
+      const prev = this.pedalPh;
+      this.pedalPh = (this.pedalPh + this.pedalRate * dt) % (Math.PI * 2);
+      // 螺旋槳 = 踩踏 × 齒比 3.4 + 高速氣流帶動（滑翔時也會轉）
+      const propT = this.pedalRate * 3.4 + (this.onGround ? 0 : Math.max(this.vel.len() - 25, 0) * 0.1);
+      this.propRate = approach(this.propRate, propT, 2.2, dt);
+      this.propPh = (this.propPh + this.propRate * dt) % (Math.PI * 2);
+      // 鏈條聲：每半圈一聲輕響（玩家才聽）
+      if (w && w.player === this && this.alive && this.pedalRate > 3 && Math.floor(prev / Math.PI) !== Math.floor((prev + this.pedalRate * dt) / Math.PI))
+        w.sound('pedal', { pos: this.pos.clone() });
+    }
+    // 二連桿解膝：髖 (hy,hz) 到踏板 (py,pz)，大腿/小腿各 0.52，膝取往上前方解
+    kneePos(hy, hz, py, pz) {
+      const L = 0.52, dy = py - hy, dz = pz - hz;
+      const d = clamp(Math.hypot(dy, dz), 0.2, L * 2 - 0.01);
+      const a = d / 2, h = Math.sqrt(Math.max(L * L - a * a, 0));
+      const uy = dy / (Math.hypot(dy, dz) || 1), uz = dz / (Math.hypot(dy, dz) || 1);
+      // 垂直方向取「上前方」（-z 為前）：兩解中 y 較大者
+      let ky = hy + uy * a - uz * h, kz = hz + uz * a + uy * h;
+      const ky2 = hy + uy * a + uz * h, kz2 = hz + uz * a - uy * h;
+      if (ky2 > ky) { ky = ky2; kz = kz2; }
+      return [ky, kz];
+    }
     draw(R, tint) {
-      const q = this.bodyQ(), P = this.wingPose(), o = this.bodyPos();
+      const q = this.bodyQ(), o = this.bodyPos();
+      const at = (v) => o.clone().add(q.rotate(v));
       R.drawObject('dv_body', q, o, 1, tint);
+      // 固定翼：只隨載荷微彎，不拍翅
+      const flex = this.onGround ? -0.015 : 0.03 + clamp(this.nz - 1, 0, 2) * 0.02 + this.pedalRate * 0.0012;
       for (const sx of [1, -1]) {
-        const a = P.a1 - sx * this.turnSm * 0.15;
-        const wq = q.mul(Quat.axisAngle(AY, -sx * P.sw1 * 0.6)).mul(Quat.axisAngle(AZ, sx * a)).mul(Quat.axisAngle(AX, P.tw * 0.8));
-        R.drawObject(sx > 0 ? 'dv_wingR' : 'dv_wingL', wq, o.clone().add(q.rotate(new Vec3(sx * 0.5, 0.92, -0.9))), 1, tint);
+        const wq = q.mul(Quat.axisAngle(AZ, sx * flex));
+        R.drawObject(sx > 0 ? 'dv_wingR' : 'dv_wingL', wq, at(new Vec3(sx * 0.45, 1.58, -0.95)), 1, tint);
       }
+      // 曲柄 + 從動齒盤 + 螺旋槳（齒比連動）
+      R.drawObject('dv_crank', q.mul(Quat.axisAngle(AX, this.pedalPh)), at(DV_CRANK), 1, tint);
+      R.drawObject('dv_sprocket', q.mul(Quat.axisAngle(AX, this.pedalPh * 2)), at(new Vec3(0.3, 0.72, 3.32)), 1, tint);
+      R.drawObject('dv_prop', q.mul(Quat.axisAngle(AZ, this.propPh)), at(DV_PROP), 1, tint);
+      // 駕駛員雙腿踩踏板：踏板位置由曲柄相位決定，膝以二連桿解
+      for (const sx of [-1, 1]) {
+        const ph = this.pedalPh + (sx > 0 ? 0 : Math.PI);
+        const py = DV_CRANK.y + Math.cos(ph) * 0.26, pz = DV_CRANK.z + Math.sin(ph) * 0.26;
+        const hip = new Vec3(sx * 0.18, DV_HIP_Y, DV_HIP_Z);
+        const [ky, kz] = this.kneePos(DV_HIP_Y, DV_HIP_Z, py, pz);
+        const knee = new Vec3(sx * 0.24, ky, kz);
+        const ang = (dy, dz) => Math.atan2(-dz, -dy);   // 繞 x 軸：把「往下」轉到目標方向
+        R.drawObject('dv_thigh', q.mul(Quat.axisAngle(AX, ang(ky - DV_HIP_Y, kz - DV_HIP_Z))), at(hip), 1, tint);
+        R.drawObject('dv_shin', q.mul(Quat.axisAngle(AX, ang(py - ky, pz - kz))), at(knee), 1, tint);
+      }
+    }
+    // 螺旋槳旋轉模糊盤（物件階段後以加法低強度繪製，轉速越快越明顯）
+    drawFlames(R) {
+      if (!this.alive || this.propRate < 6) return;
+      const q = this.bodyQ(), o = this.bodyPos();
+      const k = clamp((this.propRate - 6) / 22, 0, 1);
+      R.drawGlow('dv_prop_disc', q, o.clone().add(q.rotate(DV_PROP.clone().add(new Vec3(0, 0, 0.06)))), 1, 1, 1, [1, 1, 1], 0.25 + k * 0.75);
     }
   }
 
   class Sleigh extends Flyer {
-    constructor(opts) { super('SLEIGH_P', opts); this.dustT = 0; }
+    constructor(opts) { super('SLEIGH_P', opts); this.dustT = 0; FL.santa.initTeam(this); }
     step(dt, w) {
       super.step(dt, w);
+      FL.santa.updateTeam(this, dt, this.vel.len(), this.vel.y, this.onGround, this.alive);
       if (!this.alive || !w || this.onGround) return;
       // 魔法金粉
       this.dustT += dt;
       if (this.dustT > 0.05 && this.fuel > 0) { this.dustT = 0; w.fx.sparkle(this.pos.clone().add(this.bodyQ().rotate(new Vec3(rand(-1, 1), 0.6, rand(1, 4)))), this.vel.clone().scale(0.2)); }
     }
-    draw(R, tint) { const bob = this.onGround ? 0 : Math.sin(this.time * 2.1) * 0.14; const q = this.bodyQ().mul(Quat.axisAngle(AZ, this.onGround ? 0 : Math.sin(this.time * 1.7) * 0.045)); R.drawObject('sleigh', q, this.pos.clone().add(q.up().scale(bob)), this.t.meshScale, [1, 1, 1]); }
+    draw(R, tint) {
+      const bob = this.onGround ? 0 : Math.sin(this.time * 2.1) * 0.14;
+      const q = this.bodyQ().mul(Quat.axisAngle(AZ, this.onGround ? 0 : Math.sin(this.time * 1.7) * 0.045));
+      FL.santa.drawTeam(R, q, this.pos.clone().add(q.up().scale(bob)), this.t.meshScale, [1, 1, 1], this);
+    }
     glow(parts) {
       if (!this.alive) return;
       const k = this.t.meshScale;
-      parts.push({ p: this.pos.clone().add(this.bodyQ().rotate(new Vec3(0.55 * k, 1.7 * k, -5.62 * k))), size: 0.26 + Math.sin(this.time * 6) * 0.05, col: [1, 0.1, 0.08, 1], add: true });
+      parts.push({ p: this.pos.clone().add(this.bodyQ().rotate(new Vec3(-0.72 * k, 1.78 * k, -6.55 * k))), size: 0.3 + Math.sin(this.time * 6) * 0.06, col: [1, 0.1, 0.08, 1], add: true });
     }
   }
 
