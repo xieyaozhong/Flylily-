@@ -4,18 +4,27 @@
   const { Vec3, rand } = FL;
 
   class Effects {
-    constructor() { this.list = []; this.max = 3000; }
+    constructor() { this.list = []; this.max = 3000; this.pool = []; }
     setMax(n) { this.max = n; }
+    // 依畫質粒子上限縮放發射量：低畫質少生、多保留重要特效
+    dens() { return this.max <= 1200 ? 0.55 : this.max <= 3000 ? 1 : 1.2; }
+    n(base) { return Math.max(1, Math.round(base * this.dens())); }
 
     spawn(o) {
       if (this.list.length >= this.max) {
         if (!o.important) return;
-        this.list[Math.floor(Math.random() * this.list.length)] = this.list[this.list.length - 1];
+        const dead = this.list[Math.floor(Math.random() * this.list.length)];
+        this.list[this.list.indexOf(dead)] = this.list[this.list.length - 1];
         this.list.pop();
+        if (this.pool.length < 600) this.pool.push(dead);
       }
-      o.t = 0;
-      if (!o.v) o.v = new Vec3();
-      this.list.push(o);
+      // 物件池重用，減少 GC（手機上粒子生滅頻繁）
+      const q = this.pool.pop() || {};
+      for (const k in q) delete q[k];
+      Object.assign(q, o);
+      q.t = 0; q.seed = Math.random() * 100;
+      if (!q.v) q.v = new Vec3();
+      this.list.push(q);
     }
 
     update(dt) {
@@ -23,10 +32,17 @@
       for (let i = L.length - 1; i >= 0; i--) {
         const p = L[i];
         p.t += dt;
-        if (p.t >= p.life) { L[i] = L[L.length - 1]; L.pop(); continue; }
+        if (p.t >= p.life) { L[i] = L[L.length - 1]; L.pop(); if (this.pool.length < 600) this.pool.push(p); continue; }
         if (p.g) p.v.y -= p.g * dt;
         if (p.drag) p.v.scale(Math.exp(-p.drag * dt));
         p.p.addScaled(p.v, dt);
+        // 煙霧湍流：緩慢側向漂移，避免煙柱像一串直線圓球
+        if (p.turb) {
+          const a = p.seed + p.t * 1.7;
+          p.p.x += Math.sin(a) * p.turb * dt;
+          p.p.z += Math.cos(a * 0.83) * p.turb * dt;
+          p.p.y += Math.sin(a * 0.61) * p.turb * 0.35 * dt;
+        }
       }
     }
 
@@ -35,7 +51,9 @@
         const k = p.t / p.life;
         const s = p.s0 + (p.s1 - p.s0) * Math.sqrt(k);
         const c0 = p.c0, c1 = p.c1 || p.c0;
-        const fade = p.fadeIn ? Math.min(1, p.t / p.fadeIn) : 1;
+        const fadeIn = p.fadeIn ? Math.min(1, p.t / p.fadeIn) : 1;
+        // 尾段平滑淡出，避免粒子消失時 pop
+        const fade = fadeIn * (k > 0.72 ? Math.max(0, 1 - (k - 0.72) / 0.28) ** 0.7 : 1);
         const col = [
           c0[0] + (c1[0] - c0[0]) * k, c0[1] + (c1[1] - c0[1]) * k, c0[2] + (c1[2] - c0[2]) * k,
           (c0[3] + (c1[3] - c0[3]) * k) * fade
@@ -53,25 +71,31 @@
     /* ----- 發射器 ----- */
     missileSmoke(pos, vel) {
       this.spawn({ p: pos.clone(), v: vel.clone().scale(0.05).add(new Vec3(rand(-1, 1), rand(-0.5, 1), rand(-1, 1))),
-        life: rand(4, 7), s0: 1.0, s1: rand(7, 11), c0: [0.88, 0.88, 0.88, 0.5], c1: [0.82, 0.83, 0.85, 0], drag: 0.6, g: -0.25 });
+        life: rand(4, 7), s0: 0.9, s1: rand(7, 11), c0: [0.92, 0.92, 0.92, 0.46], c1: [0.82, 0.83, 0.85, 0], drag: 0.6, g: -0.25, turb: 1.1 });
+      // 濃芯：近飛彈處較密的白煙，讓煙跡有層次而非均勻圓球串
+      if (Math.random() < 0.55) this.spawn({ p: pos.clone(), v: vel.clone().scale(0.03),
+        life: rand(1.6, 2.6), s0: 0.55, s1: rand(2.5, 4), c0: [0.97, 0.97, 0.97, 0.55], c1: [0.9, 0.9, 0.92, 0], drag: 0.8, turb: 0.5 });
     }
     missileFlame(pos) {
-      this.spawn({ p: pos.clone(), life: 0.05, s0: 1.4, s1: 1.0, c0: [1.0, 0.85, 0.55, 1.0], add: true });
+      this.spawn({ p: pos.clone(), life: 0.05, s0: rand(1.3, 1.8), s1: 0.9, c0: [1.0, 0.82, 0.5, 1.0], add: true, flicker: true });
+      this.spawn({ p: pos.clone(), life: 0.04, s0: 0.75, s1: 0.5, c0: [1.0, 0.98, 0.9, 1.0], add: true });
     }
     explosion(pos, vel, scale = 1) {
       const v0 = vel ? vel.clone().scale(0.3) : new Vec3();
       this.spawn({ p: pos.clone(), v: v0.clone(), life: 0.3, s0: 6 * scale, s1: 40 * scale, c0: [1.0, 0.95, 0.8, 1.0], c1: [1.0, 0.6, 0.2, 0], add: true, important: true });
-      for (let i = 0; i < 18 * scale; i++) {
+      // 衝擊波：快速擴張的低 alpha 亮殼，給爆炸「推開空氣」的層次
+      this.spawn({ p: pos.clone(), v: v0.clone(), life: 0.45, s0: 4 * scale, s1: 85 * scale, c0: [1.0, 0.9, 0.75, 0.34], c1: [1.0, 0.85, 0.7, 0], add: true, important: true });
+      for (let i = 0; i < this.n(18 * scale); i++) {
         const d = new Vec3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().scale(rand(8, 35) * scale);
         this.spawn({ p: pos.clone(), v: d.add(v0), life: rand(0.5, 1.3), s0: rand(3, 6) * scale, s1: rand(9, 16) * scale,
           c0: [1.0, 0.7, 0.3, 0.95], c1: [0.6, 0.15, 0.05, 0], add: true, drag: 2.0, important: true });
       }
-      for (let i = 0; i < 22 * scale; i++) {
+      for (let i = 0; i < this.n(22 * scale); i++) {
         const d = new Vec3(rand(-1, 1), rand(-0.6, 1), rand(-1, 1)).normalize().scale(rand(4, 18) * scale);
         this.spawn({ p: pos.clone(), v: d.add(v0), life: rand(4, 9), s0: rand(4, 8) * scale, s1: rand(22, 38) * scale,
-          c0: [0.16, 0.15, 0.14, 0.75], c1: [0.35, 0.34, 0.33, 0], drag: 1.2, g: -0.6, fadeIn: 0.3, important: true });
+          c0: [0.16, 0.15, 0.14, 0.75], c1: [0.35, 0.34, 0.33, 0], drag: 1.2, g: -0.6, fadeIn: 0.3, turb: 2.2, important: true });
       }
-      for (let i = 0; i < 16 * scale; i++) {
+      for (let i = 0; i < this.n(16 * scale); i++) {
         const d = new Vec3(rand(-1, 1), rand(-0.3, 1), rand(-1, 1)).normalize().scale(rand(50, 160));
         this.spawn({ p: pos.clone(), v: d.add(v0), life: rand(1.2, 3.0), s0: 0.6, s1: 0.3, c0: [1.0, 0.7, 0.3, 1], c1: [0.8, 0.2, 0.05, 0],
           add: true, g: 9.8, drag: 0.4, streak: 0.03, important: true });
@@ -79,14 +103,14 @@
     }
     groundImpact(pos, scale = 1) {
       this.explosion(pos, null, scale);
-      for (let i = 0; i < 12 * scale; i++) {
+      for (let i = 0; i < this.n(12 * scale); i++) {
         const d = new Vec3(rand(-1, 1), rand(0.3, 1.5), rand(-1, 1)).scale(rand(10, 40));
         this.spawn({ p: pos.clone(), v: d, life: rand(3, 6), s0: 6, s1: 25, c0: [0.45, 0.40, 0.33, 0.8], c1: [0.55, 0.5, 0.45, 0], drag: 1.5, g: 2, important: true });
       }
     }
     hitSparks(pos, vel) {
-      for (let i = 0; i < 5; i++) {
-        const d = new Vec3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).scale(rand(20, 60)).add(vel.clone().scale(0.9));
+      for (let i = 0; i < this.n(7); i++) {
+        const d = new Vec3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).scale(rand(20, 70)).add(vel.clone().scale(0.9));
         this.spawn({ p: pos.clone(), v: d, life: rand(0.15, 0.4), s0: 0.5, s1: 0.2, c0: [1, 0.9, 0.5, 1], add: true, streak: 0.02 });
       }
       this.spawn({ p: pos.clone(), v: vel.clone().scale(0.9), life: 0.12, s0: 2.5, s1: 4, c0: [1, 0.85, 0.5, 1], c1: [1, 0.5, 0.2, 0], add: true });
@@ -99,16 +123,19 @@
     }
     flare(pos) {
       this.spawn({ p: pos.clone(), life: 0.06, s0: rand(3, 4.5), s1: 3, c0: [1.0, 0.95, 0.8, 1.0], add: true, flicker: true });
+      this.spawn({ p: pos.clone(), life: 0.06, s0: rand(6, 8), s1: 6, c0: [1.0, 0.8, 0.45, 0.28], add: true, flicker: true });
       if (Math.random() < 0.5) this.spawn({ p: pos.clone(), v: new Vec3(rand(-1, 1), rand(0, 1), rand(-1, 1)), life: rand(2, 3.5), s0: 0.8, s1: 4, c0: [0.92, 0.92, 0.92, 0.45], c1: [0.9, 0.9, 0.9, 0], drag: 0.8 });
     }
     chaff(pos, vel) {
-      for (let i = 0; i < 6; i++) this.spawn({ p: pos.clone(), v: vel.clone().scale(0.2).add(new Vec3(rand(-4, 4), rand(-4, 4), rand(-4, 4))),
+      for (let i = 0; i < this.n(8); i++) this.spawn({ p: pos.clone(), v: vel.clone().scale(0.2).add(new Vec3(rand(-4, 4), rand(-4, 4), rand(-4, 4))),
         life: rand(1.5, 3), s0: 0.35, s1: 0.25, c0: [0.9, 0.9, 0.95, 0.8], c1: [0.8, 0.8, 0.85, 0], add: true, flicker: true, drag: 2, g: 1 });
     }
     burning(pos, vel, heavy) {
       this.spawn({ p: pos.clone(), v: vel.clone().scale(0.85), life: 0.3, s0: heavy ? 3 : 1.8, s1: heavy ? 5 : 3, c0: [1.0, 0.6, 0.25, 0.9], c1: [0.8, 0.2, 0.05, 0], add: true, drag: 3 });
       this.spawn({ p: pos.clone(), v: vel.clone().scale(0.6).add(new Vec3(rand(-2, 2), rand(0, 2), rand(-2, 2))), life: rand(3, 6), s0: heavy ? 3 : 2, s1: heavy ? 18 : 10,
-        c0: [0.12, 0.11, 0.1, heavy ? 0.7 : 0.45], c1: [0.3, 0.3, 0.3, 0], drag: 1.2, g: -0.5, fadeIn: 0.15 });
+        c0: [0.12, 0.11, 0.1, heavy ? 0.7 : 0.45], c1: [0.3, 0.3, 0.3, 0], drag: 1.2, g: -0.5, fadeIn: 0.15, turb: 1.6 });
+      if (Math.random() < 0.3) this.spawn({ p: pos.clone(), v: vel.clone().scale(0.8).add(new Vec3(rand(-4, 4), rand(-2, 4), rand(-4, 4))),
+        life: rand(0.5, 1.1), s0: 0.35, s1: 0.1, c0: [1, 0.65, 0.25, 1], c1: [0.8, 0.25, 0.05, 0], add: true, flicker: true, drag: 1.5 });
     }
     // 車輛行駛揚起的細塵
     trailDust(pos) {
@@ -189,10 +216,10 @@
     }
     contrail(pos, vel) {
       this.spawn({ p: pos.clone(), v: vel.clone().scale(0.02), life: rand(7, 10), s0: 1.2, s1: 9,
-        c0: [0.97, 0.98, 1.0, 0.42], c1: [0.95, 0.96, 1.0, 0], fadeIn: 0.25, drag: 0.3 });
+        c0: [0.97, 0.98, 1.0, 0.40], c1: [0.95, 0.96, 1.0, 0], fadeIn: 0.45, drag: 0.3, turb: 0.9 });
     }
     vapor(pos, vel) {
-      this.spawn({ p: pos.clone(), v: vel.clone().scale(0.85), life: rand(0.25, 0.5), s0: 0.6, s1: 1.8, c0: [1, 1, 1, 0.35], c1: [1, 1, 1, 0], drag: 2 });
+      this.spawn({ p: pos.clone(), v: vel.clone().scale(0.88), life: rand(0.35, 0.65), s0: 0.5, s1: 1.7, c0: [1, 1, 1, 0.30], c1: [1, 1, 1, 0], drag: 2, streak: 0.012, turb: 0.7 });
     }
     // 彩蛋特效
     sparkle(pos, vel) {

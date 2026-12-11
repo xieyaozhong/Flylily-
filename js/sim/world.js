@@ -566,10 +566,15 @@
       if (ac.alive && ac.pos.y > 8300 && ac.eng.core > 0.3) {
         for (const e of engines) this.fx.contrail(ac.toWorld([e[0], e[1], e[2] + 2]), ac.vel);
       }
-      if (ac.alive && ac.nz > 6.2 && ac.pos.y < 7000 && ac.data.V > 140) {
+      if (ac.alive && ac.nz > 4.8 && ac.pos.y < 7000 && ac.data.V > 125) {
         const s = ac.t.span / 2;
         this.fx.vapor(ac.toWorld([s, 0, 1.5]), ac.vel);
         this.fx.vapor(ac.toWorld([-s, 0, 1.5]), ac.vel);
+      }
+      // 穿音速蒸氣錐：Mach 0.92–1.08 低空時機身周圍凝結霧
+      if (ac.alive && ac.data.mach > 0.92 && ac.data.mach < 1.08 && ac.pos.y < 7500 && Math.random() < 0.75) {
+        this.fx.vapor(ac.toWorld([rand(-2.5, 2.5), rand(-0.5, 1), rand(0, 3)]), ac.vel);
+        this.fx.vapor(ac.toWorld([rand(-3.5, 3.5), 0, rand(2, 5)]), ac.vel);
       }
     }
 

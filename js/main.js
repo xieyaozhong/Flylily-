@@ -471,7 +471,9 @@
       look.pitch = approach(look.pitch, 0, 3, dt);
     }
     const baseFov = (game.touchUI ? 62 : 58) * DEG;
-    cam.fov = approach(cam.fov, game.zoom ? 26 * DEG : baseFov, 8, dt);
+    // 速度感：高速/後燃器時 FOV 微幅放大（上限 +6°，不暈）
+    const spdK = P && P.alive ? clamp(((P.data.mach || 0) - 0.75) * 7, 0, 4.5) + (P.eng && P.eng.ab > 0.5 ? 1.5 : 0) : 0;
+    cam.fov = approach(cam.fov, game.zoom ? 26 * DEG : baseFov + spdK * DEG, 3.5, dt);
     cam.near = 1.5;
     game.lookingAway = false;
     if (view === 'cockpit' && !P.crashed) {
@@ -489,7 +491,13 @@
         q = P.q.mul(Quat.axisAngle(new Vec3(0, 1, 0), look.yaw)).mul(Quat.axisAngle(new Vec3(1, 0, 0), look.pitch));
         game.lookingAway = Math.abs(look.yaw) > 0.3 || Math.abs(look.pitch) > 0.25;
       }
-      if (shake > 0) q = q.mul(Quat.axisAngle(new Vec3(1, 0, 0), (Math.random() - 0.5) * shake)).mul(Quat.axisAngle(new Vec3(0, 1, 0), (Math.random() - 0.5) * shake));
+      if (shake > 0) {
+        // 平滑噪聲震動（多頻正弦疊加），比逐幀隨機更像機身顫動、不刺眼
+        const tt = performance.now() / 1000;
+        const sx = Math.sin(tt * 47.3) * 0.6 + Math.sin(tt * 83.7 + 1.7) * 0.4;
+        const sy = Math.sin(tt * 53.1 + 0.6) * 0.6 + Math.sin(tt * 97.3) * 0.4;
+        q = q.mul(Quat.axisAngle(new Vec3(1, 0, 0), sx * shake * 0.5)).mul(Quat.axisAngle(new Vec3(0, 1, 0), sy * shake * 0.5));
+      }
       cam.pos = eye; cam.q = q;
       cam.near = 0.5;
       return;
@@ -980,7 +988,7 @@
 
   function audioFrame(w) {
     const P = w.player, A = game.audio, av = w.avionics;
-    for (const s of w.soundQ.splice(0)) A.play(s.name, s.opts, game.cam.pos);
+    for (const s of w.soundQ.splice(0)) A.play(s.name, s.opts, game.cam);
     let ufo = 0;
     for (const a of w.aircraft) if (a.isUFO && a.alive) ufo = Math.max(ufo, clamp(1 - a.pos.dist(game.cam.pos) / 1500, 0, 1));
     game.ufoNear = ufo;
@@ -988,13 +996,14 @@
     for (const a of w.aircraft) {
       if (!a.isSanta || !a.alive) continue;
       const d = a.pos.dist(game.cam.pos);
-      if (d < 1800 && Math.random() < 0.12) A.play('bells', { pos: a.pos.clone() }, game.cam.pos);
+      if (d < 1800 && Math.random() < 0.12) A.play('bells', { pos: a.pos.clone() }, game.cam);
     }
     if (game.paused || game.state !== 'playing') { A.update(null); return; }
     A.update({
       active: P.alive || !P.crashed, cockpit: game.view === 'cockpit',
       rpm: P.alive ? P.eng.rpm : 0, ab: P.alive ? P.eng.ab : 0, qbar: P.data.qbar || 0,
       gun: P.firing, seeker: av.seeker.state, missileWarn: !!av.missileWarn && P.alive, pullUp: game.hud.pullUp,
+      speed: P.data.V || 0, nz: P.nz || 1, warnDist: av.missileWarnDist || 99999,
       ufo: Math.max(game.ufoNear || 0, P.t.ufoHum && P.alive ? 0.6 + P.ctl.throttle * 0.4 : 0),
       engMul: P.t.engSound !== undefined ? P.t.engSound : 1,
       beam: P.beamFiring ? (P.beamVis && P.beamVis.cfg.kind === 'breath' ? 2 : 1) : 0
