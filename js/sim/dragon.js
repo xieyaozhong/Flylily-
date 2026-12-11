@@ -248,6 +248,12 @@
           w.sound('roar', { pos: ac.pos.clone() }); w.shake = Math.max(w.shake || 0, 1);
           this.cool = Math.min(this.cool, 2);
         }
+        if (this.lastHp >= 25 && ac.hp < 25) {
+          // 最終階段：攻擊更頻繁，但深吸氣預告仍保留給玩家反應窗口
+          w.msg('尼格霍格瀕死掙扎！牠的攻擊將更加瘋狂——把握深吸氣的弱點！', 'alert', 5);
+          w.sound('roar', { pos: ac.pos.clone() }); w.shake = Math.max(w.shake || 0, 1.2);
+          this.cool = Math.min(this.cool, 1.2);
+        }
         this.lastHp = ac.hp;
       }
 
@@ -289,7 +295,7 @@
           if (pAlive || TH) this.cool -= dt;
           if (this.cool <= 0) {
             this.attacks++;
-            this.cool = rage ? rand(3, 5) : rand(5.5, 8);
+            this.cool = ac.hp < 25 ? rand(2.2, 3.8) : rage ? rand(3, 5) : rand(5.5, 8);
             const far = !pAlive || d > 8000;
             if (TH && TH.base > 0 && (far || this.attacks % 4 === 0)) { this.set('raid'); w.msg('尼格霍格轉向飛往基地！快攔住牠！', 'alert', 4); }
             else if (!pAlive) this.cool = 2;

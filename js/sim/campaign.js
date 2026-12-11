@@ -125,8 +125,14 @@
       if (v.side === 'blue') pts = -100;
       if (v.isSanta) pts = 0;
       if (!pts) return;
-      this.score = Math.max(0, this.score + pts);
-      this.lastPts = { pts, t: this.w.time };
+      // 連續擊落加成：20 秒內連殺，每連 +10%（上限 +50%），鼓勵積極進攻
+      const now = this.w.time;
+      this.streak = (now - (this.streakT || -99) < 20) ? (this.streak || 0) + 1 : 1;
+      this.streakT = now;
+      const bonus = pts > 0 ? Math.round(pts * Math.min(0.5, (this.streak - 1) * 0.1)) : 0;
+      this.score = Math.max(0, this.score + pts + bonus);
+      this.lastPts = { pts: pts + bonus, t: now };
+      if (bonus > 0) this.w.msg('連續擊落 ×' + this.streak + '！連段加成 +' + bonus + ' 分', 'ok', 3);
     },
 
     /* ---------- 各種敵人的生成 ---------- */
@@ -283,7 +289,19 @@
       // 戰鬥機波次
       if (this.level >= 3 && !alive(this.fighters).length) {
         this.waveT -= dt * (uavUp ? 2 : 1);
-        if (this.waveT <= 0) { this.waveT = 50; this.spawnWave(); }
+        if (this.waveT < 10 && !this.waveWarned) {
+          this.waveWarned = true;
+          w.msg('雷達警告：下一波敵機即將抵達' + (uavUp ? '（無人機還在空中，出動加速）' : ''), 'warn', 4);
+        }
+        if (this.waveT <= 0) { this.waveT = 50; this.waveWarned = false; this.spawnWave(); }
+      }
+      // 補給提示：飛彈打完或機體受損時提醒一次（每 90 秒最多一次）
+      if (P.alive && this.t - (this.supplyHintT || -99) > 90) {
+        const mslLeft = P.loadout.some(s2 => !s2.fired);
+        if (!mslLeft || P.hp < 45) {
+          this.supplyHintT = this.t;
+          w.msg(!mslLeft ? '飛彈已用完：按 N 呼叫空投補給，或降落回基地/航艦整備' : '機體受損嚴重：考慮按 N 呼叫補給，或回基地整備', 'warn', 5);
+        }
       }
       // 艦隊
       if (this.level >= 3) {
