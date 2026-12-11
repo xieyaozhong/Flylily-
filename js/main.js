@@ -6,7 +6,8 @@
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => [...document.querySelectorAll(s)];
 
-  const DEFAULTS = { difficulty: 'veteran', quality: null, weather: 'scattered', gEffects: true, maws: true, labels: true, invert: false, metric: false, volume: 0.8, assist: null, tilt: false };
+  // 新玩家預設「新手」難度；已儲存過設定的玩家會由 loadSettings 以儲存值覆蓋，不受影響
+  const DEFAULTS = { difficulty: 'rookie', quality: null, weather: 'scattered', gEffects: true, maws: true, labels: true, invert: false, metric: false, volume: 0.8, assist: null, tilt: false };
   const WEATHER = { clear: { cover: 2.0, fog: 0.00005 }, scattered: { cover: 0.56, fog: 0.00007 }, broken: { cover: 0.47, fog: 0.00009 } };
   const VIEWS = ['cockpit', 'chase', 'target', 'flyby', 'orbit'];
   const VIEW_NAMES = { cockpit: '座艙', chase: '追蹤', target: '目標', flyby: '低空通過', orbit: '環繞' };
@@ -41,6 +42,8 @@
   }
   function inFrame() { try { return window.self !== window.top; } catch (e) { return true; } }
   const IOS_BROWSER = IOS && !isStandalone() && !inFrame();
+  // 「加入主畫面」提示只對 iOS Safari 有意義；其他 iOS 瀏覽器（Chrome/Firefox 等）不要顯示
+  const IOS_SAFARI = IOS_BROWSER && /Safari\//.test(navigator.userAgent) && !/(CriOS|FxiOS|EdgiOS|OPiOS|YaBrowser|DuckDuckGo)/.test(navigator.userAgent);
   FL.game = game;
 
   function loadSettings() {
@@ -131,7 +134,7 @@
     setupButtons();
     readSafe();
     window.addEventListener('resize', () => { R.resize(); readSafe(); });
-    if (IOS_BROWSER) $('#ios-tip').hidden = false;
+    if (IOS_SAFARI) $('#ios-tip').hidden = false;
     document.addEventListener('gesturestart', e => e.preventDefault());
     document.addEventListener('visibilitychange', () => { if (document.hidden && game.state === 'playing' && !game.paused) setPause(true); });
     // 選單背景：示範飛行
@@ -236,7 +239,7 @@
     setPause(false);
     hideAll();
     document.body.classList.add('playing');
-    if (IOS_BROWSER && window.innerHeight < 340) {
+    if (IOS_SAFARI && window.innerHeight < 340) {
       w.msg('畫面被 Safari 網址列擠小了：分享 →「加入主畫面」後從主畫面開啟可全螢幕', 'warn', 9);
     }
     if (game.touchUI && !def.tutorial && !store.get('flylily-touchhelp')) {

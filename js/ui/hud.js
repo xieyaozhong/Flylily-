@@ -69,6 +69,8 @@
       }
       if (game.hudOn && game.scopeView) this.scopeOverlay(game.scopeView);
       this.stackY = game.touchUI ? this.safe.t + 30 * this.s : 12 * this.s;   // 畫面上方中央的資訊堆疊
+      // 直向時教學卡片幾乎佔滿上方寬度：狀態列與橫幅堆疊要排在卡片下方，不要被遮住
+      if (game.touchUI && H > W && game.msgTop) this.stackY = Math.max(this.stackY, game.msgTop + 30 * this.s);
       if (game.hudOn) this.theaterInfo();
       if (game.hudOn && game.pursuit) this.pursuitInfo(game.pursuit);
       if (game.hudOn && game.autoland) this.autolandInfo(game.autoland);
@@ -582,11 +584,11 @@
       g.globalAlpha = 1; g.shadowBlur = 0;
       g.font = `700 ${Math.round(13 * s)}px "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif`;
       g.textAlign = 'center'; g.textBaseline = 'middle';
-      const w = g.measureText(txt).width + 22 * s;
+      const w = Math.min(g.measureText(txt).width + 22 * s, this.W - 16);
       g.fillStyle = 'rgba(6,18,34,0.75)'; g.fillRect(this.W / 2 - w / 2, y - 12 * s, w, 24 * s);
       g.strokeStyle = '#8cc8ff'; g.lineWidth = 1.2; g.strokeRect(this.W / 2 - w / 2, y - 12 * s, w, 24 * s);
       g.fillStyle = '#d6ecff';
-      g.fillText(txt, this.W / 2, y);
+      g.fillText(txt, this.W / 2, y, w - 12 * s);
     }
 
     pursuitInfo(Pu) {
@@ -602,11 +604,11 @@
       g.globalAlpha = 1; g.shadowBlur = 0;
       g.font = `700 ${Math.round(13 * s)}px "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif`;
       g.textAlign = 'center'; g.textBaseline = 'middle';
-      const w = g.measureText(txt).width + 22 * s;
+      const w = Math.min(g.measureText(txt).width + 22 * s, this.W - 16);
       g.fillStyle = 'rgba(30,24,4,0.72)'; g.fillRect(this.W / 2 - w / 2, y - 12 * s, w, 24 * s);
       g.strokeStyle = '#f5c518'; g.lineWidth = 1.2; g.strokeRect(this.W / 2 - w / 2, y - 12 * s, w, 24 * s);
       g.fillStyle = Pu.boost > 1.05 ? '#ffcf6b' : '#f5e08a';
-      g.fillText(txt, this.W / 2, y);
+      g.fillText(txt, this.W / 2, y, w - 12 * s);
       // 目標上的追擊圈
       const p = this.R.project(T.pos);
       if (p && p.x > 0 && p.x < this.W && p.y > 0 && p.y < this.H) {
@@ -630,10 +632,10 @@
       g.font = `700 ${Math.round(12 * s)}px "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif`;
       g.textAlign = 'center'; g.textBaseline = 'middle';
       const y = this.stackY + 9 * s;
-      const w = g.measureText(line).width + 18 * s;
+      const w = Math.min(g.measureText(line).width + 18 * s, this.W - 16);
       g.fillStyle = 'rgba(6,10,14,0.62)'; g.fillRect(this.W / 2 - w / 2, y - 9 * s, w, 18 * s);
       g.fillStyle = T.base < 50 ? '#ffb08a' : '#d9ecff';
-      g.fillText(line, this.W / 2, y);
+      g.fillText(line, this.W / 2, y, w - 10 * s);
       // 剛得分
       if (T.lastPts && this.world.time - T.lastPts.t < 2) {
         g.fillStyle = T.lastPts.pts > 0 ? '#8dffa8' : '#ff6b5e';
@@ -1114,7 +1116,9 @@
         const pw = e.ab > 0.02 ? '衝刺 ' + Math.round(e.ab * 100) + '%' : thr < 0.02 ? '懸停' : '推力 ' + Math.round(thr / FL.MIL_DETENT * 100) + '%';
         line = P.t.name + '  ' + pw + '   ' + (P.t.fuelLabel || '燃料') + ' ' + Math.round(P.fuel / P.t.fuelMax * 100) + '%' + (P.onGround ? '   著陸中' : '');
       }
-      const y = this.game.touchUI ? this.safe.t + 12 * s : this.H - 14 * s;
+      const y = this.game.touchUI
+        ? (this.H > this.W && this.game.msgTop ? this.game.msgTop + 14 * s : this.safe.t + 12 * s)
+        : this.H - 14 * s;
       this.anchors.status = { x: this.W / 2, y, r: 34 };
       g.globalAlpha = 0.95; g.shadowBlur = 0;
       g.font = `${Math.round(12 * s)}px "B612", monospace`; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -1148,18 +1152,20 @@
       const now = w.time;
       const list = w.messages.filter(m => now - m.t < m.dur).slice(-4);
       const x0 = this.game.touchUI ? Math.max(62, this.safe.l + 62) : 14 * s;
-      let y = this.game.msgTop ? this.game.msgTop + 16 * s : (this.game.touchUI ? 24 : 22) * s;
+      // 訊息排在上方橫幅堆疊（戰況／追擊／自動降落）之後，避免 FOX·SPLASH 與橫幅疊字
+      let y = Math.max(this.game.msgTop ? this.game.msgTop + 16 * s : (this.game.touchUI ? 24 : 22) * s,
+        (this.stackY || 0) + 14 * s);
       g.shadowBlur = 0; g.textAlign = 'left'; g.textBaseline = 'middle';
       for (const m of list) {
         const age = now - m.t;
         const a = clamp(Math.min(age * 6, (m.dur - age) * 2), 0, 1);
         const col = { ok: '#8dffa8', warn: '#ffd35a', alert: '#ff6b5e', dim: '#b9c6bf', info: '#ffffff' }[m.kind] || '#fff';
         g.font = `600 ${Math.round(14 * s)}px "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif`;
-        const tw = g.measureText(m.text).width + 20 * s;
+        const tw = Math.min(g.measureText(m.text).width + 20 * s, this.W - x0 - 8);
         g.globalAlpha = a * 0.6; g.fillStyle = '#05090a';
         g.fillRect(x0, y - 12 * s, tw, 24 * s);
         g.globalAlpha = a; g.fillStyle = col;
-        g.fillText(m.text, x0 + 10 * s, y);
+        g.fillText(m.text, x0 + 10 * s, y, tw - 16 * s);
         y += 28 * s;
       }
       g.globalAlpha = 1;

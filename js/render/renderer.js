@@ -73,7 +73,9 @@
       const gl = this.gl;
       let r2 = 0;
       for (let i = 0; i < data.length; i += 10) r2 = Math.max(r2, data[i] * data[i] + data[i + 1] * data[i + 1] + data[i + 2] * data[i + 2]);
-      this.meshes.set(name, { buf: G().buffer(gl, data), count: data.length / 10, r: Math.sqrt(r2) + 1 });
+      // 戰機機型啟用 shader 程序化蒙皮細節（面板線/風化）；建築與奇幻單位不套用
+      const detail = /^(f16|su27|mig29|mig21|idf)/.test(name) ? 1 : 0;
+      this.meshes.set(name, { buf: G().buffer(gl, data), count: data.length / 10, r: Math.sqrt(r2) + 1, detail });
     }
 
     /* ---------- 每幀開始 ---------- */
@@ -286,6 +288,7 @@
       gl.uniformMatrix4fv(p.u.uModel, false, this._model(q, pos, scale, scale, scale));
       gl.uniform3f(p.u.uTint, tint[0], tint[1], tint[2]);
       gl.uniform1f(p.u.uShadow, shadow);
+      if (p.u.uDetail) gl.uniform1f(p.u.uDetail, (mesh.detail || 0) * (this.qName === 'low' ? 0.75 : 1));
       G().bindAttribs(gl, p, mesh.buf, [['aPos', 3], ['aNorm', 3], ['aCol', 4]]);
       gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
     }

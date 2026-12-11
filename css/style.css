@@ -340,6 +340,29 @@ body.jetpack #touch [data-key="KeyG"], body.jetpack #touch [data-key="KeyK"] { d
   #t-thr { height: 34vh; }
   body.touch #tut { width: calc(100vw - 76px); }
   .th-stick { height: 40vh; }
+  /* 補給／自動降落：移到右下按鈕格上方並靠右對齊，不要置中壓住開火／追擊按鈕。
+     按鈕格高 282px（5 列 40px + 開火 52px + 間距），故底部偏移 290px 留 8px 間隔。 */
+  #t-supply, #t-land {
+    left: auto; transform: none;
+    right: calc(max(10px, env(safe-area-inset-right)) + 62px);
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 290px);
+    max-width: calc(100vw - 84px); white-space: nowrap;
+  }
+  #t-land.stack { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 340px); }
+  /* iPhone 提示縮小，不要把選單內容推太下面 */
+  .ios-tip { margin: -6px 0 12px; padding: 8px 10px; font-size: 13px; line-height: 1.45; }
+  .ios-tip b { display: inline; margin-right: 6px; }
+}
+/* 直向或矮畫面：起飛按鈕固定在第一屏底部，不必捲動才找得到 */
+@media (orientation: portrait), (max-height: 520px) {
+  #menu { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+  #fly {
+    position: fixed; z-index: 12; margin: 0; width: auto;
+    left: max(16px, env(safe-area-inset-left));
+    right: max(16px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .load-bar i { transition: none; }

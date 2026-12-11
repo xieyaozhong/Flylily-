@@ -236,31 +236,64 @@ uniform mat4 uModel;
 varying vec3 vRel;
 varying vec3 vNorm;
 varying vec4 vCol;
+varying vec3 vLocal;
 void main() {
   vec4 w = uModel * vec4(aPos, 1.0);
   vRel = w.xyz;
   vNorm = (uModel * vec4(aNorm, 0.0)).xyz;
   vCol = aCol;
+  vLocal = aPos;
   gl_Position = uViewProj * w;
 }`;
   const OBJ_FS = PREC + COMMON + `
 uniform vec3 uTint;
 uniform float uShadow;
+uniform float uDetail;
 varying vec3 vRel;
 varying vec3 vNorm;
 varying vec4 vCol;
+varying vec3 vLocal;
+// 程序化蒙皮細節（面板線/風化）：無 UV 貼圖，用機體座標在 shader 生成，
+// 借鑑成熟飛行遊戲以 normal/roughness 貼圖呈現面板線的做法，成本僅數次 ALU。
+float panelLine(float p, float spacing) {
+  float f = abs(fract(p / spacing + 0.5) - 0.5) * spacing;
+  return 1.0 - smoothstep(0.012, 0.045, f);
+}
+float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main() {
   vec3 n = normalize(vNorm);
   vec3 v = normalize(-vRel);
   if (dot(n, v) < 0.0) n = -n;
-  float diff = max(dot(n, uSunDir), 0.0) * uShadow;
+  // wrap diffuse：柔和明暗交界，避免低多邊形硬切面
+  float diff = clamp((dot(n, uSunDir) + 0.28) / 1.28, 0.0, 1.0);
+  diff = diff * diff * (0.35 + 0.65 * diff) * uShadow;
   vec3 h = normalize(uSunDir + v);
   float gloss = vCol.a;
-  float spec = pow(max(dot(n, h), 0.0), mix(18.0, 90.0, gloss)) * mix(0.12, 1.2, gloss) * uShadow;
-  vec3 amb = mix(vec3(0.30, 0.28, 0.25), vec3(0.47, 0.54, 0.64), n.y * 0.5 + 0.5);
-  vec3 col = vCol.rgb * uTint * (amb * 0.8 + vec3(1.0, 0.96, 0.9) * diff * 0.95);
-  float fres = pow(1.0 - max(dot(n, v), 0.0), 4.0) * gloss;
-  col = mix(col, skyCol(reflect(-v, n)) * 0.9, fres * 0.6);
+  float spec = pow(max(dot(n, h), 0.0), mix(18.0, 140.0, gloss)) * mix(0.10, 1.35, gloss) * uShadow;
+  // 半球環境光：天空藍（上）+ 地面暖色反彈（下）
+  vec3 amb = mix(vec3(0.34, 0.31, 0.27), vec3(0.48, 0.56, 0.68), n.y * 0.5 + 0.5);
+  vec3 base = vCol.rgb;
+  if (uDetail > 0.01 && gloss < 0.9) {
+    float lum = dot(base, vec3(0.333));
+    float distFade = 1.0 - smoothstep(180.0, 650.0, length(vRel));
+    float amt = uDetail * distFade * smoothstep(0.10, 0.22, lum);
+    if (amt > 0.003) {
+      float ring = panelLine(vLocal.z, 1.15);                       // 機身框線
+      float span = panelLine(vLocal.x, 1.35) * step(0.55, abs(n.y)); // 翼面蒙皮線
+      float ang = atan(vLocal.y, vLocal.x);
+      float lon = panelLine(ang * 0.85, 0.45) * (1.0 - smoothstep(0.9, 1.45, length(vLocal.xy))); // 機身縱向線
+      float line = max(ring, max(span, lon * 0.8));
+      // 風化：格狀色差 + 沿氣流方向的污漬
+      float cell = hash21(floor(vec2(vLocal.z * 0.9, ang * 2.2)));
+      float streak = hash21(vec2(floor(ang * 9.0), floor(vLocal.z * 0.35)));
+      base *= 1.0 + amt * ((cell - 0.5) * 0.07 + (streak - 0.5) * 0.05 - line * 0.20);
+    }
+  }
+  vec3 col = base * uTint * (amb * 0.82 + vec3(1.0, 0.96, 0.9) * diff * 0.98);
+  float fres = pow(1.0 - max(dot(n, v), 0.0), 4.0);
+  // 座艙罩（gloss≈1）：強 Fresnel 天空反射；塗裝面只給弱環境反射
+  float envK = gloss > 0.9 ? 0.85 : gloss * 0.55;
+  col = mix(col, skyCol(reflect(-v, n)) * 0.95, fres * envK);
   col += spec * vec3(1.0, 0.97, 0.92);
   gl_FragColor = vec4(applyFog(col, vRel), 1.0);
 }`;
@@ -272,6 +305,7 @@ uniform float uIntensity;
 varying vec3 vRel;
 varying vec3 vNorm;
 varying vec4 vCol;
+varying vec3 vLocal;
 void main() {
   vec3 v = normalize(-vRel);
   float rim = abs(dot(normalize(vNorm), v));
