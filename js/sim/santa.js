@@ -128,6 +128,11 @@
       this.spd = speed; this.want = this.q.forward();
       this.eng.core = 0.6; this.eng.ab = 0;
     }
+    draw(R, tint) {
+      const bob = this.alive ? Math.sin(this.time * 2.1) * 0.16 : 0;
+      const q = this.q.mul(Quat.axisAngle(new Vec3(0, 0, 1), this.alive ? Math.sin(this.time * 1.7) * 0.05 : 0));
+      R.drawObject('sleigh', q, this.pos.clone().add(q.up().scale(bob)), this.t.meshScale, tint);
+    }
     step(dt) {
       if (this.crashed) return;
       this.time += dt;

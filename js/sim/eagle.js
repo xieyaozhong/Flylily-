@@ -48,11 +48,11 @@
       const q = this.q, P = this.pose;
       R.drawObject('eg_body', q, this.pos, K, tint);
       for (const sx of [1, -1]) {
-        const qa = q.mul(Quat.axisAngle(AY, -sx * P.sw1)).mul(Quat.axisAngle(AZ, sx * P.a1)).mul(Quat.axisAngle(AX, P.tw));
+        const qa = q.mul(Quat.axisAngle(AY, -sx * (P.sw1e ?? P.sw1))).mul(Quat.axisAngle(AZ, sx * P.a1)).mul(Quat.axisAngle(AX, P.twe ?? P.tw));
         const sh = this.at([sx * MK.sh[0], MK.sh[1], MK.sh[2]]);
         R.drawObject(sx > 0 ? 'eg_armR' : 'eg_armL', qa, sh, K, tint);
         const el = sh.clone().add(qa.rotate(new Vec3(sx * MK.arm * K, 0, 0)));
-        const qh = qa.mul(Quat.axisAngle(AY, -sx * P.sw2)).mul(Quat.axisAngle(AZ, sx * (P.a2 - P.a1)));
+        const qh = qa.mul(Quat.axisAngle(AY, -sx * (P.sw2e ?? P.sw2))).mul(Quat.axisAngle(AZ, sx * (P.a2 - P.a1)));
         R.drawObject(sx > 0 ? 'eg_handR' : 'eg_handL', qh, el, K, tint);
         R.drawObject('eg_leg', q.mul(Quat.axisAngle(AX, P.leg)), this.at([sx * MK.hip[0], MK.hip[1], MK.hip[2]]), K, tint);
       }
@@ -107,12 +107,17 @@
       }[mode];
       const k = Math.min(1, dt * (mode === 'strike' || mode === 'dive' ? 4 : 2.2));
       for (const n of ['hz', 'amp', 'base', 'sw1', 'sw2', 'leg', 'a2off', 'tw']) P[n] += (M[n] - P[n]) * k;
-      const prev = Math.sin(P.ph * Math.PI * 2);
+      // 不對稱拍翅：下拍快、上抬收折，外翼延遲（與飛龍共用原則）
+      const shape = (u) => { u = ((u % 1) + 1) % 1; return u < 0.38 ? Math.cos(Math.PI * u / 0.38) : -Math.cos(Math.PI * (u - 0.38) / 0.62); };
+      const prevU = P.ph;
       P.ph = (P.ph + Math.max(P.hz, P.amp > 0.05 ? 0.3 : 0) * dt) % 1;
-      const s = Math.sin(P.ph * Math.PI * 2);
-      P.a1 = P.base + P.amp * s;
-      P.a2 = P.a1 + P.a2off + P.amp * 0.55 * Math.sin(P.ph * Math.PI * 2 - 0.9);
-      return P.amp > 0.35 && prev > 0 && s <= 0;    // 每次下拍的瞬間
+      const fold = P.ph < 0.38 ? 0 : Math.sin(Math.PI * (P.ph - 0.38) / 0.62);
+      P.a1 = P.base + P.amp * shape(P.ph);
+      P.a2 = P.base + P.a2off + P.amp * 1.12 * shape(P.ph - 0.085);
+      P.sw1e = P.sw1 + 0.24 * fold * P.amp;
+      P.sw2e = P.sw2 + 0.65 * fold * P.amp;
+      P.twe = P.tw - 0.15 * P.amp * (shape(P.ph + 0.04) - shape(P.ph - 0.04));
+      return P.amp > 0.35 && P.ph < prevU;    // 下拍開始瞬間
     }
 
     update(dt, w) {

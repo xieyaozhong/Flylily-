@@ -68,7 +68,7 @@
       for (let i = 0; i < N.n; i++) {
         const f = (i + 1) / N.n;
         let d = Vec3.lerp(base, aim, Math.min(1, f * 1.3)).normalize();
-        d = Quat.axisAngle(up, 0.1 * Math.sin(t * 1.3 - i * 0.6)).rotate(d);
+        d = Quat.axisAngle(up, 0.1 * Math.sin(t * 1.3 - i * 0.6) + 0.05 * P.amp * Math.sin(P.ph * 6.2832 - 0.8 - i * 0.55)).rotate(d);   // 頸波動落後拍翅
         this.neckD.push(d);
         const nj = j.clone().addScaled(d, N.L);
         caps.push({ a: j, b: nj, r: N.r0 + (N.r1 - N.r0) * f + 0.5, mult: 1, name: '頸部' });
@@ -89,7 +89,7 @@
       this.tailJ = [j.clone()]; this.tailD = [];
       for (let i = 0; i < TL.n; i++) {
         const f = (i + 1) / TL.n;
-        let d = Quat.axisAngle(up, (0.08 + 0.05 * i) * Math.sin(t * 1.6 - i * 0.55)).rotate(back);
+        let d = Quat.axisAngle(up, (0.08 + 0.05 * i) * Math.sin(t * 1.6 - i * 0.55) - (this.bankVisual || 0) * (0.1 + i * 0.045) + 0.06 * P.amp * Math.sin(P.ph * 6.2832 - 1.1 - i * 0.5)).rotate(back);   // 尾巴反向平衡轉彎
         d = Quat.axisAngle(q.right(), 0.04 * Math.sin(t * 1.1 - i * 0.4) - (this.alive ? 0 : 0.05 * i)).rotate(d);
         this.tailD.push(d);
         const nj = j.clone().addScaled(d, TL.L);
@@ -99,10 +99,10 @@
       // 翅膀
       this.wing = [];
       for (const sx of [1, -1]) {
-        const qa = q.mul(Quat.axisAngle(AY, -sx * P.sw1)).mul(Quat.axisAngle(AZ, sx * P.a1)).mul(Quat.axisAngle(AX, P.tw));
+        const qa = q.mul(Quat.axisAngle(AY, -sx * (P.sw1e ?? P.sw1))).mul(Quat.axisAngle(AZ, sx * P.a1)).mul(Quat.axisAngle(AX, P.twe ?? P.tw));
         const sh = this.at(sx * D.sh[0], D.sh[1], D.sh[2]);
         const wr = sh.clone().add(qa.rotate(new Vec3(sx * D.arm, 0, 4)));
-        const qh = qa.mul(Quat.axisAngle(AY, -sx * P.sw2)).mul(Quat.axisAngle(AZ, sx * (P.a2 - P.a1)));
+        const qh = qa.mul(Quat.axisAngle(AY, -sx * (P.sw2e ?? P.sw2))).mul(Quat.axisAngle(AZ, sx * (P.a2 - P.a1)));
         this.wing.push({ sx, qa, sh, wr, qh });
         caps.push({ a: sh, b: wr, r: 4, mult: 0.5, name: '翅膀' });
         caps.push({ a: sh.clone().add(qa.rotate(new Vec3(sx * 10, 0, 16))), b: sh.clone().add(qa.rotate(new Vec3(sx * 30, 0, 20))), r: 9, mult: 0.5, name: '翅膀' });
@@ -195,7 +195,7 @@
       const hdg = Math.atan2(ac.vel.x, -ac.vel.z), pitch = Math.asin(clamp(ac.vel.y / nV, -0.9, 0.9));
       const rate = wrapPi(hdg - ac.hdg) / Math.max(dt, 1e-3);
       this.bank += (clamp(Math.atan(nV * rate / 9.8), -0.9, 0.9) - this.bank) * Math.min(1, dt * 1.8);
-      ac.setAttitude(hdg, pitch, this.bank);
+      ac.bankVisual = this.bank; ac.setAttitude(hdg, pitch, this.bank);
     }
     animate(dt, mode) {
       const P = this.ac.pose;
@@ -212,12 +212,17 @@
       }[mode];
       const k = Math.min(1, dt * 1.8);
       for (const n of ['hz', 'amp', 'base', 'sw1', 'sw2', 'leg', 'a2off', 'tw', 'jaw']) P[n] += (M[n] - P[n]) * k;
-      const prev = Math.sin(P.ph * Math.PI * 2);
+      // 不對稱拍翅：下拍 38% 快而有力、上抬 62% 慢而收折；外翼相位延遲
+      const shape = (u) => { u = ((u % 1) + 1) % 1; return u < 0.38 ? Math.cos(Math.PI * u / 0.38) : -Math.cos(Math.PI * (u - 0.38) / 0.62); };
+      const prevU = P.ph;
       P.ph = (P.ph + Math.max(P.hz, P.amp > 0.05 ? 0.2 : 0) * dt) % 1;
-      const s = Math.sin(P.ph * Math.PI * 2);
-      P.a1 = P.base + P.amp * s;
-      P.a2 = P.a1 + P.a2off + P.amp * 0.6 * Math.sin(P.ph * Math.PI * 2 - 0.9);
-      return P.amp > 0.3 && prev > 0 && s <= 0;
+      const fold = P.ph < 0.38 ? 0 : Math.sin(Math.PI * (P.ph - 0.38) / 0.62);
+      P.a1 = P.base + P.amp * shape(P.ph);
+      P.a2 = P.base + P.a2off + P.amp * 1.15 * shape(P.ph - 0.085);
+      P.sw1e = P.sw1 + 0.28 * fold * P.amp;
+      P.sw2e = P.sw2 + 0.75 * fold * P.amp;
+      P.twe = P.tw - 0.16 * P.amp * (shape(P.ph + 0.04) - shape(P.ph - 0.04));
+      return P.amp > 0.3 && P.ph < prevU;   // 下拍開始瞬間
     }
 
     update(dt, w) {

@@ -130,7 +130,10 @@
       // ← → 轉向（地面上也能原地轉）
       const turn = clamp(c.roll + c.yaw * 0.6, -1, 1);
       this.turnIn = turn;
-      const yawRate = turn * (this.onGround ? 1.6 : (t.turn || 1.3)) * (this.agiMul || 1);
+      // 拍翅單位（飛龍 / 巨鷹 / 撲翼機）低速靠翅膀與尾巴轉向，比高速更靈活
+      const hsp0 = Math.hypot(this.vel.x, this.vel.z);
+      const lowBoost = t.flap && !this.onGround ? 1 + 0.38 * clamp(1 - hsp0 / 75, 0, 1) : 1;
+      const yawRate = turn * (this.onGround ? 1.6 : (t.turn || 1.3) * lowBoost) * (this.agiMul || 1);
       this.hdg = wrapPi(this.hdg + yawRate * dt);
       // ↑ ↓ 升降（c.pitch：往下拉為正 → 往上推 = 上升）
       const climbIn = clamp(-c.pitch, -1, 1);
@@ -157,7 +160,7 @@
       // 速度追向目標（像直升機一樣靈活）
       const want = fwd.clone().scale(vF); want.y = vY;
       const dv = Vec3.sub(want, this.vel), dl = dv.len();
-      const acc = (this.onGround ? 16 : (t.acc || 20)) + (boost ? (t.accBoost || 14) : 0);
+      const acc = ((this.onGround ? 16 : (t.acc || 20)) + (boost ? (t.accBoost || 14) : 0)) * (1 + 0.28 * (this.flapPulse || 0));   // 下拍瞬間推力脈衝
       if (dl > acc * dt) dv.scale(acc * dt / dl);
       this.vel.add(dv);
       if (this.onGround && climbIn > 0.05) this.vel.y = Math.max(this.vel.y, 3);
@@ -244,7 +247,8 @@
     // 由 main.js 的物件繪製階段呼叫
     draw(R, tint) {
       const bq = this.bodyQ(), sc = this.t.meshScale;
-      R.drawObject('jetman', bq, this.pos, sc, tint);
+      const bob = this.onGround || !this.alive ? 0 : Math.sin(this.time * 3.2) * 0.03 * (0.4 + this.ctl.throttle);
+      R.drawObject('jetman', bq, this.pos.clone().add(bq.up().scale(bob)), sc, tint);
       const hasRpg = this.loadout.length > 0;
       const at = (v) => this.pos.clone().add(bq.rotate(new Vec3(v[0] * sc, v[1] * sc, v[2] * sc)));
       if (hasRpg) R.drawObject('jet_rpg', this.q, at([0.2, 0.43, -0.12]), sc, tint);
