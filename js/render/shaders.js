@@ -235,8 +235,8 @@ void main() {
   col = mix(col, vec3(0.58, 0.53, 0.31), smoothstep(0.62, 0.80, n2 * 0.6 + n4 * 0.4) * (1.0 - smoothstep(500.0, 1100.0, vH)) * 0.35);
 #endif
   float forest = smoothstep(0.50, 0.60, n1 * 0.55 + n2 * 0.45) * (1.0 - smoothstep(1350.0, 1800.0, vH)) * (1.0 - smoothstep(0.30, 0.45, slope));
-  // 森林樹冠斑駁：16m 格狀明暗，近看有樹冠顆粒感而非平塗色塊
-  float canopy = thash(floor(w / 16.0)) * 0.6 + n3 * 0.4;
+  // 森林樹冠斑駁：遠處用 16m 格狀明暗表現樹冠顆粒感
+  float canopy = mix(texture2D(uNoise, w / 73.0).g, thash(floor(w / 16.0)), smoothstep(1300.0, 2600.0, dist)) * 0.6 + n3 * 0.4; // 近處有立體樹，不需要方格
   col = mix(col, mix(vec3(0.09, 0.16, 0.08), vec3(0.24, 0.34, 0.16), canopy), forest * (0.55 + 0.45 * micro));
   vec3 rock = mix(vec3(0.40, 0.37, 0.33), vec3(0.56, 0.53, 0.49), n2);
   rock *= 1.0 + (0.12 * sin(vH * 0.045 + n2 * 5.0 + n1 * 16.0) - 0.07) * (1.0 - smoothstep(2500.0, 11000.0, dist)); // 岩層條紋（遠處淡出，避免整齊橫紋）
@@ -251,6 +251,13 @@ void main() {
   vec3 sandCol = mix(vec3(0.76, 0.70, 0.53), vec3(0.52, 0.45, 0.34), wet) * (0.92 + 0.16 * n2);
   col = mix(col, sandCol, sand);
   col *= 0.86 + 0.28 * n3;
+#ifndef LOWQ
+  if (dist < 1400.0) { // 低空近看：草叢與碎石顆粒，依像素大小淡出
+    float g1 = texture2D(uNoise, w / 7.3).b - 0.5, g2 = texture2D(uNoise, w.yx / 1.9 + 0.31).r - 0.5, k1 = 1.0 - smoothstep(0.10, 0.55, pw), k2 = 1.0 - smoothstep(0.025, 0.14, pw), veg = (1.0 - rk) * (1.0 - snow) * (1.0 - sand);
+    col *= 1.0 + (g1 * 0.62 * k1 + g2 * 0.70 * k2) * mix(0.45, 1.0, veg);
+    col = mix(col, col * vec3(1.16, 1.06, 0.78), clamp(g1 * 2.2, 0.0, 1.0) * k1 * veg * 0.7);
+  }
+#endif
 
   if (abs(w.x) < 700.0 && abs(w.y) < 1700.0) col = airport(col, w, pw, n3);
 

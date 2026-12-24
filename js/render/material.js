@@ -70,7 +70,22 @@ void main() {
   gl_Position = uViewProj * w;
 }`;
 
+  // 實例化版本（森林、村莊）：iA = 位置與倍率、iB = 轉向 cos / sin、明暗、色偏
+  const OBJ_VSI = OBJ_VS.replace('uniform mat4 uModel;', 'attribute vec4 iA;\nattribute vec4 iB;\nuniform vec3 uOrg;\nuniform vec2 uFade;\nuniform float uSway;\nuniform float uTime;').replace(/  vec4 w = uModel[\s\S]*?vCol = aCol;/, `
+  vec3 o = iA.xyz + uOrg, n = aNorm.xyz;
+  p *= iA.w * (1.0 - smoothstep(uFade.x, uFade.y, length(o)));
+  p.x += uSway * sin(uTime * 1.4 + iA.x * 0.21 + iA.z * 0.17) * 0.0016 * p.y * p.y;
+  vec4 w = vec4(vec3(iB.x * p.x + iB.y * p.z, p.y, iB.x * p.z - iB.y * p.x) + o, 1.0);
+  vRel = w.xyz;
+  vNorm = vec3(iB.x * n.x + iB.y * n.z, n.y, iB.x * n.z - iB.y * n.x);
+  vCol = vec4(clamp(aCol.rgb * vec3(iB.z + iB.w * 0.14, iB.z + iB.w * 0.03, iB.z - iB.w * 0.08), 0.0, 1.0), aCol.a);`);
   // 陰影深度
+  const SHD_VSI = `
+attribute vec3 aPos;
+attribute vec4 iA;
+attribute vec4 iB;
+uniform mat4 uShM;
+void main() { vec3 p = aPos * iA.w; gl_Position = uShM * vec4(vec3(iB.x * p.x + iB.y * p.z, p.y, iB.x * p.z - iB.y * p.x) + iA.xyz, 1.0); }`;
   const SHD_VS = `
 attribute vec3 aPos;
 uniform mat4 uModel;
@@ -324,8 +339,13 @@ void main() {
   } else if (ty > 19.5 && ty < 20.5) {
     vec2 c = vec2(0.62, 1.0) * (pr * 6.6), f = abs(fract(UV / c) - vec2(0.5, 0.52)); if (f.x < 0.36 && f.y < 0.30 && abs(LN.y) < 0.5) { base = vec3(0.10, 0.14, 0.17); gloss = 0.9; if (uTod.y > 0.01 && fract(sin(dot(floor(UV / c), vec2(12.99, 78.23))) * 43758.5) > 0.45) { base = vec3(0.95, 0.78, 0.45); emi = 0.7 * uTod.y; } }
   } else { float n = nz((P.xz + P.yy * 0.7) * 0.35).g; base *= 0.86 + 0.28 * n; }
-  if (ty > 5.5 && ty < 6.5) wrap = 0.3; else if (ty > 16.5 && ty < 18.5) { wrap = 0.24; trans = ty > 17.5 ? 0.6 : 0.1; } else if (ty > 22.5) { wrap = 0.24; trans = 0.55; }
+  if (ty > 5.5 && ty < 6.5) wrap = 0.3; else if (ty > 16.5 && ty < 18.5) { wrap = 0.24; trans = ty > 17.5 ? 0.6 : 0.1; } else if (ty > 22.5 && ty < 23.5) { wrap = 0.24; trans = 0.55; }
 #endif
+  if (ty > 23.5) { // 單扇窗：顏色當亂數種子，夜裡隨機亮燈（每棟、每扇都不同）
+    float q = fract(vCol.r * 419.0 + vCol.g * 733.0);
+    base = vec3(0.10, 0.135, 0.17); gloss = 0.9; trans = 0.0; wrap = 0.10; hgt = 0.0;
+    if (uTod.y + uTod.x > 0.01 && q > 0.40) { base = mix(vec3(1.0, 0.78, 0.44), vec3(0.82, 0.90, 1.0), step(0.88, q)); emi = 0.80 * max(uTod.y, uTod.x * 0.5); }
+  }
 
   base *= uTint;
   if (uFin > 0.5 && (ty < 2.5 || ty > 21.5 && ty < 22.5)) { float lm = dot(base, vec3(0.299, 0.587, 0.114)); base = mix(vec3(0.62, 0.36, 0.06), vec3(1.0, 0.80, 0.34), clamp(0.30 + lm * 1.1, 0.0, 1.0)); metal = 0.92; gloss = 0.84; }   // 黃金塗裝
@@ -401,5 +421,5 @@ void main() {
   gl_FragColor = vec4(vCol.rgb * uTint * a, 1.0);
 }`;
 
-  Object.assign(FL.shaders, { OBJ_VS, objFS, GLOW_FS, SHD_VS, SHD_FS, SHADOW, NOSHADOW });
+  Object.assign(FL.shaders, { OBJ_VS, OBJ_VSI, SHD_VSI, objFS, GLOW_FS, SHD_VS, SHD_FS, SHADOW, NOSHADOW });
 })(window.FL);

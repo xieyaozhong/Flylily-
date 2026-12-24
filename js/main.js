@@ -678,14 +678,17 @@
         if (m.motorOn) R.drawGlow('flame', m.q, m.pos.clone().addScaled(m.q.forward(), -m.d.len * 0.5), m.d.dia * 1.6, m.d.dia * 1.6, 3.5, [1, 1, 1], 1.6);
       }
     }
-    // 物件都排好隊後：陰影 → 天空 → 地形（接收陰影）→ 物件
+    // 物件都排好隊後：陰影 → 天空 → 森林 → 地形（接收陰影）→ 物件
+    if (R.woods) { R.woods.avoid = w && w.ground ? w.ground.filter(u => !u.gone).map(u => u.pos) : null; if (game.wdW !== w) { game.wdW = w; R.woods.fill(w && !w.isDemo ? 220 : 30); } else R.woods.prepare(); R.wdOn = true; }
     if (o.shadows) {
       const P = w && !w.isDemo && w.player, sub = P || (w && game.demo && game.demo.ac), rad = sub ? sub.t.radius || 9 : 9;
       const near = o.hideSelf && !o.selfClip || !sub || game.camOverride;
       const f = near ? R.cam.pos.clone().addScaled(R.cam.q.forward(), 32) : sub.pos;
       R.drawShadows(f, near ? 46 : Math.max(14, Math.min(rad, 60) * 1.6), 300);
     } else R.shOn = false;
+    R.wdOn = false;
     R.drawSky();
+    if (R.woods) R.woods.draw();
     R.drawTerrain(game.frame, o.budget);
     R.endObjects();
     R.drawClouds();
@@ -915,6 +918,8 @@
     if (game.dynT > 1.2) {
       game.dynT = 0;
       const R = game.renderer, minDyn = game.touchUI ? 0.5 : 0.6;
+      // 解析度已降到底還是跑不動：先把森林關掉
+      if (game.frameEma > 1 / 27 && R.dyn <= minDyn + 0.01 && R.woods && !R.woods.off && ++R.woods.slow > 3) { R.woods.off = true; R.woods.reset(); }
       if (game.frameEma > 1 / 36 && R.dyn > minDyn) R.dyn = Math.max(minDyn, R.dyn - 0.1);
       else if (game.frameEma < 1 / 55 && R.dyn < 1) R.dyn = Math.min(1, R.dyn + 0.05);
     }

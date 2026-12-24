@@ -20,6 +20,8 @@
 
 **天色**：設定裡可選白天、黃昏、夜晚，或「自動」跟著你那邊的時間走。夜裡有星空、跑道燈、燈塔光束、城市與橋上的燈火。
 
+**森林與農村**：低空飛過會看到一棵棵立體的樹（平地闊葉、山腰杉木、高處積雪的松），田邊有樹籬，農田間散落著一百多個小村莊：三合院、透天厝、鐵皮屋、小廟和電線桿，夜裡窗戶會隨機亮燈。畫質「低」會縮短森林的可見距離；太吃力時會自動關閉。
+
 ## 手機版
 
 - 橫向遊玩（直向時會提示轉向並暫停，也可以選擇直向繼續）。Android 起飛時會自動進入全螢幕並鎖定橫向。
@@ -345,8 +347,8 @@ js/world/terrain.js 地形高度、機場、地形區塊網格、天氣
 js/render/          WebGL 渲染器（renderer.js，含陽光陰影貼圖與瞄準鏡子畫面）、著色器（shaders.js 地形天空、material.js 二十多種物件材質）、粒子特效（effects.js）
                     forge.js：建模工具（格面、車削、管線、融合曲面、文字、烘焙環境光遮蔽，自動產生三層精細度）
                     hd_*.js：全部模型。hd_air 戰機、hd_heavy 轟炸機與直升機、hd_sea 船艦與海怪、hd_ground 地面單位、hd_folk 人物、hd_cockpit 座艙、
-                             hd_craft 特殊飛行器、hd_beast 巨人與巨鷹、hd_dragon 龍、hd_base 基地、hd_sites 與 hd_eggs 彩蛋場景
-                    depot.js / modelworker.js：背景執行緒建模與精細度切換；rigs.js：可動零件；cockpit.js：座艙儀表；scenery.js：基地周圍樹木
+                             hd_craft 特殊飛行器、hd_beast 巨人與巨鷹、hd_dragon 龍、hd_base 基地、hd_sites 與 hd_eggs 彩蛋場景、hd_wood 樹與農舍
+                    depot.js / modelworker.js：背景執行緒建模與精細度切換；rigs.js：可動零件；cockpit.js：座艙儀表；woods.js：森林與農村的實例化繪製；scenery.js：基地周圍樹木
 js/sim/             大氣、飛行模型、武器、AI、航電、世界、任務、戰區作戰的出動規則（campaign.js）、新手教學（tutorial.js）、聖誕彩蛋（santa.js）、UFO／噴射阿伯／國軍巡邏機（eggs.js）、
                     轟炸機／直升機／無人機（types2.js）、地面與海上目標（ground.js）、自動追擊（pursuit.js）、新任務（missions2.js）、
                     鳥類（birds.js）、補給（supply.js）、Boss（bosses.js）、巨鷹王（eagle.js）、巨龍（dragon.js）、航空母艦（carrier.js）、

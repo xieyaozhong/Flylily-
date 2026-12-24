@@ -16,7 +16,7 @@
 
   /* ================= 材質 =================
    * 材質陣列：[r, g, b, 光澤, 金屬度, 自發光, 紋理類型, 參數] */
-  const TY = { PLAIN: 0, PAINT: 1, METAL: 2, RUBBER: 3, GLASS: 4, SCALE: 5, FUR: 6, ROCK: 7, WOOD: 8, CLOTH: 9, SKIN: 10, HULL: 11, CONC: 12, LEAF: 13, DECK: 14, LAVA: 15, BRICK: 16, FEATHER: 17, MEMB: 18, SNOW: 19, WINDOW: 20, WET: 21, NOZ: 22, SAIL: 23 };
+  const TY = { PLAIN: 0, PAINT: 1, METAL: 2, RUBBER: 3, GLASS: 4, SCALE: 5, FUR: 6, ROCK: 7, WOOD: 8, CLOTH: 9, SKIN: 10, HULL: 11, CONC: 12, LEAF: 13, DECK: 14, LAVA: 15, BRICK: 16, FEATHER: 17, MEMB: 18, SNOW: 19, WINDOW: 20, WET: 21, NOZ: 22, SAIL: 23, PANE: 24 };
   function mat(r, g, b, gloss = 0.2, type = 0, o) { return [r, g, b, gloss, (o && o.m) || 0, (o && o.e) || 0, type, o && o.p !== undefined ? o.p : 0.5]; }
   function mix(a, b, t) {
     const o = new Array(8);
