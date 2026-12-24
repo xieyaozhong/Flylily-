@@ -7,7 +7,7 @@
   const $$ = (s) => [...document.querySelectorAll(s)];
 
   // 新玩家預設「新手」難度；已儲存過設定的玩家會由 loadSettings 以儲存值覆蓋，不受影響
-  const DEFAULTS = { difficulty: 'rookie', quality: null, weather: 'scattered', tod: 'day', gEffects: true, maws: true, labels: true, cockpit3d: true, invert: false, metric: false, volume: 0.8, assist: null, tilt: false };
+  const DEFAULTS = { difficulty: 'rookie', quality: null, weather: 'scattered', tod: 'day', gEffects: true, maws: true, labels: true, cockpit3d: true, invert: false, metric: false, volume: 0.8, assist: null, ctrl: null, gcas: true, tilt: false };
   const WEATHER = { clear: { cover: 2.0, fog: 0.00005 }, scattered: { cover: 0.56, fog: 0.00007 }, broken: { cover: 0.47, fog: 0.00009 } };
   const VIEWS = ['cockpit', 'chase', 'target', 'flyby', 'orbit'];
   const VIEW_NAMES = { cockpit: '座艙', chase: '追蹤', target: '目標', flyby: '低空通過', orbit: '環繞' };
@@ -51,7 +51,8 @@
     try { s = JSON.parse(localStorage.getItem('flylily-settings') || '{}'); } catch (e) { s = {}; }
     game.settings = Object.assign({}, DEFAULTS, s);
     if (!game.settings.quality) game.settings.quality = game.touchUI ? 'low' : 'med';
-    if (game.settings.assist === null) game.settings.assist = game.touchUI;
+    // 操控方式（簡易 / 標準 / 進階）：舊版的「輔助操控」開著的人改用簡易，關著的維持完全手動
+    if (!['easy', 'std', 'pro'].includes(game.settings.ctrl)) game.settings.ctrl = (game.settings.assist === null ? game.touchUI : game.settings.assist) ? 'easy' : 'pro';
   }
   function saveSettings() { try { localStorage.setItem('flylily-settings', JSON.stringify(game.settings)); } catch (e) { /* 忽略 */ } }
 
@@ -69,7 +70,7 @@
     if (game.renderer) game.world && game.world.fx.setMax(game.renderer.q.particles);
     game.hud.metric = S.metric; game.hud.labels = S.labels;
     game.input.invert = S.invert;
-    game.input.assist = !!S.assist;
+    game.input.ctrl = S.ctrl;
     game.input.setTilt(!!(S.tilt && game.touchUI));
     document.body.classList.toggle('tilt', !!(S.tilt && game.touchUI));
     game.audio.setVolume(S.volume);
@@ -203,7 +204,8 @@
     }
     const w = new FL.World({ difficulty: game.settings.difficulty, gEffects: game.settings.gEffects, maws: game.settings.maws });
     w.fx.setMax(game.renderer.q.particles);
-    w.ui = { touch: game.touchUI, pad: game.input.lastDevice === 'gp', syncThrottle: (v) => game.input.syncThrottle(v) };
+    w.ui = { touch: game.touchUI, pad: game.input.lastDevice === 'gp', syncThrottle: (v) => game.input.syncThrottle(v), get ctrl() { return game.settings.ctrl; } };
+    game.gcas = new FL.GCAS(); game.floorT = -99;
     const M = Object.create(def);
     w.mission = M; w.missionObj = M; w.missionDef = def;
     M.setup(w);
@@ -234,6 +236,12 @@
     if (game.touchUI && !def.tutorial && !store.get('flylily-touchhelp')) {
       $('#touchhelp').classList.add('show');
       game.paused = true;
+    }
+    // 操控方式改版後第一次起飛：說明一次新的簡易操控（教學裡會自己教）
+    if (!def.tutorial && game.settings.ctrl === 'easy' && !w.player.isJetpack && !store.get('flylily-ctrl-note')) {
+      store.set('flylily-ctrl-note', '1');
+      w.msg('新的簡易操控：' + (game.touchUI ? '搖桿' : '方向鍵') + '往哪邊推，飛機就往哪邊轉，放開自動改平', 'info', 9);
+      w.msg('想自己控制滾轉（做橫滾、倒飛）：暫停選單把操控方式改成「標準」或「進階」', 'dim', 9);
     }
   }
 
@@ -345,11 +353,22 @@
     }
     if (!P.alive) { P.trigger = false; if (game.pursuit) endPursuit(''); game.autoland = null; return; }
     P.ctl.pitch = inp.pitch; P.ctl.roll = inp.roll; P.ctl.yaw = inp.yaw;
-    // 輔助操控：放開滾轉輸入時，從任何坡度（含倒飛）以最短方向自動改平
-    if (game.settings.assist && !P.onGround && Math.abs(inp.roll) < 0.06) {
-      P.ctl.roll = clamp(-P.data.roll * 1.4, -0.7, 0.7);
-    }
     P.ctl.throttle = inp.throttle;
+    // 操控方式：簡易（左右 = 轉彎，飛控補升力、放開改平）／標準（放開自動改平）／進階（完全手動）
+    const mode = game.settings.ctrl;
+    if (!P.onGround && mode !== 'pro') {
+      if (P.isJetpack) { if (Math.abs(inp.roll) < 0.06) P.ctl.roll = clamp(-P.data.roll * 1.4, -0.7, 0.7); }
+      else if (mode === 'easy') {
+        const S = FL.assist.easy(P, inp, dt, { gEffects: game.settings.gEffects });
+        // 低速保護：收著油門飛到快失速，自動把油門推上去（油門桿會跟著動）
+        const need = S.floor > 1 ? 1 : S.floor ? FL.MIL_DETENT : 0;
+        if (need && inp.throttle < need - 0.01 && !game.pursuit && !game.autoland) {
+          P.ctl.throttle = need; I.syncThrottle(need);
+          if (w.time - game.floorT > 8) { w.msg('低速保護：自動推油門' + (need >= 1 ? '（後燃器）' : ''), 'warn', 3); w.sound('click'); }
+          game.floorT = w.time;
+        }
+      } else FL.assist.std(P, inp, dt);
+    }
     if (P.isJetpack) P.ctl.pitch = inp.pitch * (game.input.invert ? -1 : 1);   // 噴射背包：往上推一定是上升（不受反轉俯仰影響）
     // 自動追擊：接手駕駛桿與油門；駕駛桿動超過一半即解除
     if (game.pursuit) {
@@ -363,6 +382,13 @@
       else if (!game.autoland.update(dt)) { const r = game.autoland.endReason; game.autoland = null; if (r) w.msg(r, 'ok', 4); }
       game.input.syncThrottle(P.ctl.throttle);
     }
+    if (game.pursuit || game.autoland) FL.assist.state(P).rel = 0;   // 自動駕駛結束時，路徑保持以當下的爬升角為準
+    // 自動防撞地：來不及拉起時接手（改平、拉起），安全後交還
+    const gc = game.gcas, was = gc.on;
+    if (!P.isJetpack && gc.update(P, dt, game.settings.gcas && !game.autoland && !game.pursuit)) {   // 自動降落、自動追擊有自己的地形迴避
+      if (!was) { w.msg('自動防撞地系統接手：改平拉起', 'alert', 3); w.gcasSaves = (w.gcasSaves || 0) + 1; vib(60); }
+      FL.assist.state(P).rel = 0;      // 交還時以當下的爬升角為準，不要再壓回原本的路徑
+    } else if (was) w.msg('已脫離危險，駕駛桿交還給你', 'ok', 2.5);
     if (c.gear && P.isJetpack) w.msg(P.t.name + '沒有起落架：按住 ↓ 就能降落', 'dim', 2);
     else if (c.gear) {
       if (P.onGround) w.msg('地面上無法收起落架', 'warn', 2);
@@ -959,6 +985,7 @@
     updateScopeHit(sv);
     updateToggleButtons();
     if ((game.state === 'playing' || game.state === 'debrief') && w) {
+      game.hud.gcasOn = !!(game.gcas && game.gcas.on);
       game.hud.draw({ cockpit: FL.cockpit.screens, world: w, renderer: game.renderer, cam: game.cam, view: game.view, time: game.time, hudOn: game.hudOn, lookingAway: game.lookingAway, touchUI: game.touchUI, deck: FL.deck.L,
         tutPoint: w.tutorial && game.state === 'playing' ? w.tutorial.point : null, msgTop: game.msgTop, safe: game.safe,
         scopeView: game.scopeView, pursuit: game.pursuit, autoland: game.autoland });
@@ -1030,7 +1057,8 @@
       engMul: P.t.engSound !== undefined ? P.t.engSound : 1,
       beam: P.beamFiring ? (P.beamVis && P.beamVis.cfg.kind === 'breath' ? 2 : 1) : 0
     });
-    if (P.alive && game.hud.pullUp) A.speak('Pull up', 3);
+    if (P.alive && game.gcas && game.gcas.on) A.speak('Fly up', 4);
+    else if (P.alive && game.hud.pullUp) A.speak('Pull up', 3);
     if (P.alive && P.fuel < Math.min(700, P.t.fuelMax * 0.2) && P.fuel > 0) A.speak('Bingo', 30);
     if (P.alive && av.missileWarn && av.missileWarnDist < 6000) A.speak('Missile', 4);
   }
@@ -1063,7 +1091,7 @@
     game.audio.play(name === 'ufo' ? 'glitch' : 'whoosh', {});
     void label;
   }
-  function applyModes() { for (const k of ['noir', 'pixel', 'disco']) document.body.classList.toggle('m-' + k, FL.wonders.mode(k)); if (!FL.wonders.mode('pixel') && game.renderer && game.renderer.dyn < 0.5) game.renderer.dyn = 1; }
+  function applyModes() { for (const k of ['noir', 'pixel', 'disco', 'sepia', 'nvg', 'vhs']) document.body.classList.toggle('m-' + k, FL.wonders.mode(k)); if (!FL.wonders.mode('pixel') && game.renderer && game.renderer.dyn < 0.5) game.renderer.dyn = 1; }
   let toastT = 0;
   function toast(text) { let el = $('#toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); } el.textContent = text; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 3600); }
   function setupEasterEgg() {
@@ -1169,14 +1197,20 @@
     }));
     $('#fly').addEventListener('click', () => startMission(selMission));
     // 設定
+    // 同一個設定可以同時出現在設定頁與暫停選單，改一邊另一邊跟著變
+    const syncSet = () => {
+      $$('.seg').forEach(seg => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === game.settings[seg.dataset.set])));
+      $$('input[data-set]').forEach(inp => { if (inp.type === 'checkbox') inp.checked = !!game.settings[inp.dataset.set]; });
+    };
     $$('.seg').forEach(seg => {
       const key = seg.dataset.set;
-      const sync = () => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === game.settings[key]));
+      const sync = syncSet;
       sync();
       seg.addEventListener('click', e => {
         const b = e.target.closest('button'); if (!b) return;
         game.settings[key] = b.dataset.v; sync(); saveSettings(); applySettings();
         if (key === 'difficulty') $('#b-diff').textContent = FL.AI_SKILLS[b.dataset.v].label;
+        if (key === 'ctrl' && game.world && game.state === 'playing') game.world.msg('操控方式：' + { easy: '簡易（左右 = 轉彎，放開改平）', std: '標準（左右 = 滾轉，放開改平）', pro: '進階（完全手動）' }[b.dataset.v], 'info', 4);
       });
     });
     $$('input[data-set]').forEach(inp => {
@@ -1199,7 +1233,7 @@
             }, 900);
           });
         }
-        saveSettings(); applySettings();
+        saveSettings(); applySettings(); syncSet();
       });
     });
     $('#b-diff').textContent = FL.AI_SKILLS[game.settings.difficulty].label;
@@ -1304,28 +1338,35 @@
     gl.addEventListener('touchend', endLook); gl.addEventListener('touchcancel', endLook);
     const stick = $('#t-stick'), knob = stick.querySelector('.knob');
     let sid = null, ox = 0, oy = 0;
-    const R = 70;
+    const travel = () => clamp(64 * (FL.deck.L ? FL.deck.L.u : 1), 54, 82);   // 搖桿行程（px），跟著版面縮放
+    const DZ = 0.08;                                                            // 每一軸的中央死區：直直往左推不會帶到俯仰
+    const axis = (v) => Math.abs(v) <= DZ ? 0 : Math.sign(v) * (Math.abs(v) - DZ) / (1 - DZ);
+    const seat = () => { knob.style.left = ox + 'px'; knob.style.top = (oy - (window.innerHeight - stick.clientHeight)) + 'px'; };
     stick.addEventListener('touchstart', e => {
+      if (sid !== null) return;
       const t = e.changedTouches[0];
       sid = t.identifier; ox = t.clientX; oy = t.clientY;
-      knob.style.display = 'block'; knob.style.left = ox + 'px'; knob.style.top = (oy - (window.innerHeight - stick.clientHeight)) + 'px';
+      knob.style.display = 'block'; seat();
       stick.classList.add('active');
-      T.active = true; game.audio.init();
+      T.active = true; T.stickOn = true; T.stickX = 0; T.stickY = 0; game.audio.init();
       if (e.cancelable) e.preventDefault();
     }, { passive: false });
     stick.addEventListener('touchmove', e => {
       for (const t of e.changedTouches) {
         if (t.identifier !== sid) continue;
-        let dx = (t.clientX - ox) / R, dy = (t.clientY - oy) / R;
-        const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
-        T.stickX = dx; T.stickY = dy;
-        knob.style.setProperty('--kx', dx * 38 + 'px'); knob.style.setProperty('--ky', dy * 38 + 'px');
+        const R = travel();
+        let dx = t.clientX - ox, dy = t.clientY - oy;
+        const l = Math.hypot(dx, dy);
+        // 手指超出行程：原點跟著手指走——之後一往回拉就有反應，不必先拉回原本的圓圈裡
+        if (l > R) { const k = 1 - R / l; ox += dx * k; oy += dy * k; dx -= dx * k; dy -= dy * k; seat(); }
+        T.stickX = axis(dx / R); T.stickY = axis(dy / R);
+        knob.style.setProperty('--kx', dx / R * 38 + 'px'); knob.style.setProperty('--ky', dy / R * 38 + 'px');
       }
       if (e.cancelable) e.preventDefault();
     }, { passive: false });
     const endStick = e => {
       for (const t of e.changedTouches) if (t.identifier === sid) {
-        sid = null; T.stickX = 0; T.stickY = 0; knob.style.display = 'none'; stick.classList.remove('active');
+        sid = null; T.stickOn = false; T.stickX = 0; T.stickY = 0; knob.style.display = 'none'; stick.classList.remove('active');
         knob.style.setProperty('--kx', '0px'); knob.style.setProperty('--ky', '0px');
       }
     };

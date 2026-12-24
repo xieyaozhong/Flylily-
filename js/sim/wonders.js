@@ -194,6 +194,102 @@
       draw(R) { O(R, 'eg_glyph', GL.x, ground(GL.x, GL.z), GL.z); },
       tick(w, P, s, d, rel) { if (d < 1700 && rel > 450 && rel < 6000) once(w, 'glyph', '高原上刻著巨大的線條……是一架飛機！旁邊還有太陽和漩渦', 'warn'); } }
   ];
+  /* ================= 第三批：風場、鑽油平台、雲鯨、飛機墳場、小火車、天文台、跳傘隊、飛天豬、漁火 ================= */
+  const WND = { x: -9500, z: -6000, h: 0.6 }, RIG = { x: -6000, z: -17500, h: 0.4 }, SKW = { x: -22000, z: -9000, y: 6200 }, RL = S.rail, BN = S.bone, DM = S.dome, DZ = { x: -3600, z: 2600 }, SQ = { x: 3000, z: -12500 }, PIG = { x: FM.x + 250, z: FM.z - 150 };
+  const HUB = hq(WND.h).rotate(V(0, 97, -5.6));                       // 葉輪中心相對塔基
+  const turb = (i) => { const c = Math.cos(WND.h), n = Math.sin(WND.h), u = (i % 4 - 1.5) * 540, v = (Math.floor(i / 4) - 0.5) * 660 + (i % 2) * 70; return V(WND.x + u * c - v * n, 0, WND.z + u * n + v * c); };
+  const rigAt = (x, y, z) => hq(RIG.h).rotate(V(x, y, z)).add(V(RIG.x, 0, RIG.z));
+  const PADL = (FL.rigData || { pad: [-41, 43.6, -19], padR: 11.5 }), PAD = rigAt(PADL.pad[0], PADL.pad[1], PADL.pad[2]), FLARE = rigAt(64, 54.2, 40);
+  // 雲鯨：在雲層上慢慢繞圈
+  const skw = (i, t) => { const R0 = [2300, 2750, 2500][i], a = t * (11 / R0) + i * 0.42, k = [9, 11, 5.5][i]; return { p: V(SKW.x + Math.cos(a) * R0, SKW.y + i * 110 + 70 * Math.sin(t * 0.05 + i * 2), SKW.z + Math.sin(a) * R0), h: Math.atan2(-Math.sin(a), -Math.cos(a)), pitch: 0.06 * Math.sin(t * 0.11 + i), roll: 0.10 * Math.sin(t * 0.07 + i * 1.3), k, ph: t * 0.35 + i }; };
+  // 飛機墳場：[機型, 排, 列]；大飛機另外擺
+  const BONES = []; { const T = ['mig21', 'f16', 'mig21', 'mig29', 'mig21', 'su27', 'f16', 'mig21']; for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) if (hash(r * 7 + c, 5) > 0.12) BONES.push([T[(r * 3 + c * 5) % T.length], -88 + c * 34 + (hash(r, c) - 0.5) * 5, -66 + r * 40 + (hash(c, r + 9) - 0.5) * 6, 0.08 * (hash(r + 3, c) - 0.5), (hash(r, c + 5) - 0.5) * 0.14]); BONES.push(['tu95', 150, -40, 1.57, 0.03], ['tu95', 156, 34, 1.50, -0.04], ['mi24', -140, -50, 0.6, 0], ['mi24', -146, -14, 0.9, 0.2]); }
+  const BELLY = { f16: 1.0, mig21: 0.95, mig29: 1.05, su27: 1.2, tu95: 2.4, mi24: 1.5 };
+  // 小火車：繞一圈約 160 秒；i = 0 車頭，1…3 車廂
+  const RR = () => (FL.railData || { R: 232 }).R, car = (i, t) => { const R0 = RR(), a = t * 9 / R0 - (i ? (7.9 + (i - 1) * 6.5) / R0 : 0); return { a, p: V(RL.x + Math.cos(a) * R0, 0, RL.z + Math.sin(a) * R0), h: a + Math.PI }; };
+  // 跳傘隊：八個人錯開高度，繞著一起往下飄；落地後回到最高點
+  const DIVE = 8, jumper = (i, t) => { const T = 270, u = (t + i * T / DIVE) % T, a = i * 0.785 + t * 0.045, r = 80 + 34 * Math.sin(u * 0.02 + i), g = ground(DZ.x, DZ.z); return V(DZ.x + Math.cos(a) * r, g + 1.6 + Math.max(0, 1340 - 5 * u), DZ.z + Math.sin(a) * r); };
+  const SMK = [[1, 0.25, 0.25], [1, 0.85, 0.2], [0.3, 0.6, 1]];
+  // 飛天豬：人字隊形繞著農場上空飛；被嚇到會散開
+  const pig = (i, t, s) => { const R0 = 700, a = t * (22 / R0), h = Math.atan2(-Math.sin(a), -Math.cos(a)), row = Math.ceil(i / 2), side = i ? (i % 2 ? 1 : -1) : 0, sc = s && s.scat ? Math.max(0, 1 - (t - s.scat) / 9) : 0, q = hq(h);
+    const o = q.rotate(V(side * row * 7 * (1 + 2.4 * sc), 1.3 * Math.sin(t * 2.1 + i * 1.7) + sc * 14 * Math.sin(t * 5 + i * 2.3), row * 6 * (1 + sc)));
+    return { p: V(PIG.x + Math.cos(a) * R0 + o.x, ground(PIG.x, PIG.z) + 430 + o.y, PIG.z + Math.sin(a) * R0 + o.z), h: h + sc * 0.9 * Math.sin(t * 3 + i), roll: 0.12 * Math.sin(t * 1.3 + i) + sc * 0.7 * Math.sin(t * 6 + i) }; };
+  // 漁船：[相對位置 x, z, 船頭方向]
+  const BOATS = [[0, 0, 0.3], [260, -140, 1.2], [-240, 110, -0.5], [120, 300, 2.2], [-330, -260, 0.9], [420, 190, -1.4]];
+  const boat = (i, t) => { const b = BOATS[i]; return { p: V(SQ.x + b[0] + 14 * Math.sin(t * 0.02 + i), 0.1 + 0.25 * Math.sin(t * 0.7 + i * 2), SQ.z + b[1] + 14 * Math.cos(t * 0.017 + i * 2)), h: b[2] + 0.2 * Math.sin(t * 0.03 + i), roll: 0.05 * Math.sin(t * 0.8 + i), pitch: 0.03 * Math.sin(t * 0.6 + i * 3) }; };
+
+  A2.push(
+    { key: 'wind', cat: '海上', name: '海上風場', hint: '基地西北方的海面上，立著八支很高的白色風車', pts: [150, 10], x: WND.x, z: WND.z, r: 2600, alt: 1800, far: 30000,
+      say: ['海面上立著八支一百多公尺高的風力發電機，葉片慢慢地轉', 'ok'], then: ['維修船的船員抬頭看你：「欸，不要從葉片中間鑽過去喔。」（他是不是在暗示什麼）', 'dim'],
+      draw(R, s, t) { const q = hq(WND.h), rot = hd(R.cam.pos, WND.x, WND.z) < 16000; for (let i = 0; i < 8; i++) { const p = turb(i); R.drawObject('eg_turb', q, p, 1); if (rot) R.drawObject('eg_turb_r', q.mul(rz(t * 1.15 + i * 1.7)), p.clone().add(HUB), 1); } },
+      tick(w, P, s, d, rel, q) {
+        if (d > 2600 || !q) return;
+        for (let i = 0; i < 8; i++) { const c = cross(q, P.pos, turb(i).add(HUB), -WND.h), r = c ? Math.hypot(c[0], c[1]) : 99;
+          if (r < 57 && r > 5) { if (once(w, 'blade', '從轉動的葉片之間鑽過去了！！葉尖離座艙罩只有幾公尺', 'ok')) w.sound('whoosh'); else if (cool(s, 'ag', w, 6)) w.msg('又鑽了一次。風場的保險公司正在打電話找你', 'dim', 3); } }
+      } },
+    { key: 'blade', cat: '特技', name: '葉片之間', hint: '海上風場的葉片轉得不快，中間的空隙看起來……', pts: [350, 40] },
+    { key: 'rig', cat: '海上', name: '海上鑽油平台', hint: '海灣中央偏北；夜裡有一把火在海上燒', pts: [150, 10], x: RIG.x, z: RIG.z, r: 2400, alt: 1600, far: 30000,
+      say: ['海上有一座鑽油平台，火炬塔頂燒著一把火，甲板上的工人對你揮安全帽', 'ok'], then: ['直升機坪上漆著大大的 H——噴射背包應該降得上去', 'dim'], snd: 'horn',
+      draw(R, s, t) { const q = hq(RIG.h); R.drawObject('eg_rig', q, V(RIG.x, 0, RIG.z), 1); if (hd(R.cam.pos, RIG.x, RIG.z) > 2200) return;
+        for (const [n, x, y, z, a] of [['ap_crewB', -8, 30.8, -20, 0.4], ['ap_crewC', 14, 30.8, -24, -0.5], ['sec_surv2' + (1 + (Math.floor(t * 3) % 2)), -35, 43.6, -15, 2.4]]) R.drawObject(n, hq(RIG.h + a), rigAt(x, y, z), n[0] === 'a' ? 1.3 : 1, undefined, 0); },
+      tick(w, P, s, d) {
+        if (d < 7000) for (let i = 0; i < 2; i++) w.fx.spawn({ p: V(FLARE.x + rand(-0.6, 0.6), FLARE.y + rand(0, 1), FLARE.z + rand(-0.6, 0.6)), v: V(rand(-1.5, 1.5) + 3, rand(7, 12), rand(-1.5, 1.5)), life: rand(0.5, 0.95), s0: rand(3, 4.4), s1: 1.2, c0: [1, 0.66, 0.22, 0.9], c1: [1, 0.22, 0.04, 0], add: true, flicker: true });
+        if (jet(P) && hd(P.pos, PAD.x, PAD.z) < PADL.padR + 2 && P.pos.y > PAD.y - 2 && once(w, 'brew', '你降落在直升機坪上。工頭遞來一杯黑到看不見底的咖啡：「喝了這個，三天不用睡。」', 'ok')) { heal(P, 30); w.sound('slurp'); later(w, 5, () => w.msg('心跳 140。視野清晰得不可思議（體力 +30）', 'dim', 4)); }
+      } },
+    { key: 'brew', cat: '海上', name: '平台上的咖啡', hint: '找到鑽油平台後，用噴射背包降落在直升機坪上', pts: [300, 40] },
+    { key: 'skywhale', cat: '天空', name: '雲鯨', hint: '西邊外海的上空，六千公尺的雲層上面，有很大的影子在游', pts: [300, 25], x: SKW.x, z: SKW.z, r: 0, far: 40000,
+      draw(R, s, t) { for (let i = 0; i < 3; i++) { const o = skw(i, t), q = hq(o.h, o.pitch, o.roll), T = [0.80, 0.94, 1.12]; R.drawObject('eg_whale', q, o.p, o.k, T, 0); R.drawObject('eg_whale_t', q.mul(rx(0.24 * Math.sin(o.ph * 1.6))), q.rotate(V(0, 0.12 * o.k, 4.6 * o.k)).add(o.p), o.k, T, 0); } },
+      tick(w, P, s) {
+        let near = 1e9, o0 = null; for (let i = 0; i < 3; i++) { const o = skw(i, w.time), d = P.pos.dist(o.p); if (d < near) { near = d; o0 = o; }
+          if (d < 9000 && Math.random() < 0.6) w.fx.spawn({ p: V(o.p.x + rand(-8, 8) * o.k, o.p.y - rand(1, 3) * o.k, o.p.z + rand(-8, 8) * o.k), v: V(rand(-1, 1), rand(-1.5, 0), rand(-1, 1)), life: rand(8, 13), s0: 5 * o.k, s1: 10 * o.k, c0: [0.92, 0.96, 1, 0.16], c1: [0.95, 0.97, 1, 0], fadeIn: 2 }); }
+        if (near < 1500 && once(w, 'skywhale', '雲層上面有很大的東西在游……是鯨魚。牠們在天上游', 'alert', 6)) { w.sound('whale', { pos: o0.p.clone() }); later(w, 6, () => w.msg('塔台：「雷達上什麼都沒有。你最近是不是太累了？」', 'dim', 5)); }
+        s.by = near < 260 ? (s.by || 0) + 0.1 : 0;
+        if (s.by > 4 && cool(s, 'sing', w, 60)) { w.msg('最大的那隻翻了個身，唱了一段很低很低的歌。牠噴出的水霧在你身後變成彩虹', 'ok', 6); w.sound('whale', { pos: o0.p.clone() }); state(w).rbT = w.time + 30; }
+      } },
+    { key: 'bone', cat: '陸地', name: '飛機墳場', hint: '東方高原地畫的東南邊，草地上整整齊齊排著一大片東西', pts: [200, 15], x: BN.x, z: BN.z, r: 1700, alt: 1100, far: 16000,
+      say: ['高原的草地上整整齊齊排著幾十架退役的老飛機，靜靜地曬太陽', 'ok'], then: ['其中一架的座艙罩反光閃了一下，像在跟你眨眼。機身上用粉筆寫著：SEPIA', 'dim'],
+      draw(R) { const y = ground(BN.x, BN.z), near = hd(R.cam.pos, BN.x, BN.z) < 5000; for (const [n, x, z, h, r] of BONES) { if (!near && n !== 'tu95') continue; R.drawObject(n, hq(h, -0.035, r), V(BN.x + x, y + (BELLY[n] || 1), BN.z + z), 1, [0.66, 0.60, 0.52], 1); }
+        O(R, 'ap_jeep', BN.x - 118, y, BN.z + 96, 0.7); },
+      tick(w, P, s, d, rel) { if (d < 260 && rel < 90 && P.data.V > 120 && cool(s, 'dust', w, 12)) { w.msg('你的尾流捲起一大片塵土，老飛機們的襟翼跟著晃了晃', 'dim', 4); for (let i = 0; i < 26; i++) w.fx.spawn({ p: V(P.pos.x + rand(-60, 60), ground(BN.x, BN.z) + 1, P.pos.z + rand(-60, 60)), v: V(rand(-4, 4), rand(1, 4), rand(-4, 4)), life: rand(5, 9), s0: 8, s1: 34, c0: [0.72, 0.62, 0.46, 0.4], c1: [0.75, 0.66, 0.5, 0], fadeIn: 0.6 }); } } },
+    { key: 'train', cat: '山區', name: '森林小火車', hint: '基地西南方的森林裡有一圈鐵軌，紅色的蒸汽火車頭一直在繞', pts: [200, 15], x: RL.x, z: RL.z, r: 1400, alt: 900, far: 14000,
+      say: ['森林空地上有一圈鐵軌，紅色的蒸汽小火車拉著三節車廂繞圈圈', 'ok'], snd: 'whistle',
+      draw(R, s, t) { const y = ground(RL.x, RL.z); O(R, 'eg_track', RL.x, y, RL.z); const near = hd(R.cam.pos, RL.x, RL.z) < 900;
+        for (let i = 0; i < 4; i++) { const c = car(i, t); c.p.y = y + 0.43; R.drawObject(i ? 'eg_coach' : 'eg_loco', hq(c.h), c.p, 1, i === 2 ? [1.25, 0.9, 0.55] : undefined);
+          if (near && i) for (const k of [-1, 1]) R.drawObject('sec_kid' + (1 + ((Math.floor(t * 3) + i + k) & 1)), hq(c.h + k * 1.57), hq(c.h).rotate(V(k * 0.35, 1.9, k * 0.8 * i - 0.6)).add(c.p), 0.9, undefined, 0); } },
+      tick(w, P, s, d, rel) {
+        const y = ground(RL.x, RL.z), c = car(0, w.time), top = hq(c.h).rotate(V(0, 3.9, -3.0)).add(c.p); top.y += y;
+        if (d < 5000) w.fx.spawn({ p: top, v: V(rand(-0.6, 0.6), rand(3.5, 5), rand(-0.6, 0.6)), life: rand(2.5, 4), s0: 0.8, s1: 4.6, c0: [0.96, 0.96, 0.96, 0.42], c1: [1, 1, 1, 0], drag: 0.5 });
+        if (d < 520 && rel < 260 && cool(s, 'toot', w, 22)) { w.sound('whistle', { pos: top.clone() }); w.msg('司機拉了三聲汽笛，車廂裡的小朋友全部擠到同一邊對你揮手', 'ok', 5); }
+      } },
+    { key: 'dome', cat: '山區', name: '山頂天文台', hint: '基地正南方偏東的高山山頂，有一顆白色的圓頂；夜裡會有一道黃色的光射向天空', pts: [200, 15], x: DM.x, z: DM.z, r: 1600, alt: 1300, far: 34000,
+      say: ['山頂上有一座天文台，白色的圓頂慢慢地轉', 'ok'], then: ['門口的告示牌：「夜間觀測中，路過的飛行員請戴夜視鏡——代號 NVG」', 'dim'],
+      draw(R, s, t) { const y = ground(DM.x, DM.z); O(R, 'eg_obs', DM.x, y, DM.z, 0.8); R.drawObject('eg_obs_d', hq(0.8 + t * 0.02), V(DM.x, y + 7.2, DM.z), 1); if (R.drawGlow && dark() > 0.3) R.drawGlow('eg_laser', I0, V(DM.x, y + 13, DM.z), 1, 1, 1, [1, 0.8, 0.4], 0.9 * dark()); },
+      tick(w, P, s, d, rel) { if (dark() > 0.3 && d < 70 && rel > 25 && once(w, 'laser', '你穿過了那道黃色的雷射光！無線電傳來哀號：「我三個小時的曝光——！！」', 'warn')) later(w, 5, () => w.msg('天文學家：「……算了。至少幫我看看那顆星旁邊有沒有東西在動。」', 'dim', 5)); } },
+    { key: 'laser', cat: '山區', name: '天文學家的哀號', hint: '晚上的天文台會朝天空射出一道雷射光。千萬不要飛過去', pts: [300, 30] },
+    { key: 'dive', cat: '天空', name: '跳傘俱樂部', hint: '基地西南邊不遠的田野上空，一串彩色的降落傘繞著圈往下飄', pts: [150, 10], x: DZ.x, z: DZ.z, r: 0, far: 7000,
+      draw(R, s, t) { const c = R.cam.pos; for (let i = 0; i < DIVE; i++) { const p = jumper(i, t), q = hq(i * 0.785 + t * 0.045 + 1.57, 0, 0.12 * Math.sin(t * 0.9 + i)); R.drawObject('chute', q, p, 1, [[1, 1, 1], [0.5, 0.8, 1.5], [1.2, 1.2, 0.4], [0.6, 1.3, 0.7]][i % 4]); if (p.dist(c) < 1600) R.drawObject('chute_man', q, p, 1); } },
+      tick(w, P, s, d) {
+        if (d > 6000) return; let near = 1e9, np = null;
+        for (let i = 0; i < DIVE; i++) { const p = jumper(i, w.time), dd = P.pos.dist(p); if (dd < near) { near = dd; np = p; } if (i < 3 && d < 4500) w.fx.spawn({ p: V(p.x, p.y - 1.2, p.z), v: V(rand(-0.4, 0.4), rand(0.5, 1.5), rand(-0.4, 0.4)), life: rand(4, 6), s0: 0.7, s1: 3.2, c0: [...SMK[i], 0.45], c1: [...SMK[i], 0], drag: 0.6 }); }
+        if (near < 900 && once(w, 'dive', '一串彩色的降落傘繞著圈往下飄——是跳傘俱樂部，腳上還拉著彩煙', 'ok')) later(w, 5.5, () => w.msg('教練的安全帽上綁著一台老攝影機，側面貼著一張貼紙：VHS', 'dim', 6));
+        if (near < 110 && P.data.V > 70 && cool(s, 'bz', w, 9)) { w.msg('跳傘教練：「欸欸欸——！！」傘被你的尾流吹得亂晃', 'warn', 4); w.sound('scream', { pos: np }); }
+      } },
+    { key: 'pigs', cat: '天空', name: '豬在天上飛', hint: '基地東北方農場的上空，有一隊粉紅色的東西排成人字形', pts: [250, 20], x: PIG.x, z: PIG.z, r: 0, far: 6000,
+      draw(R, s, t) { for (let i = 0; i < 5; i++) { const o = pig(i, t, s), q = hq(o.h, 0.08, o.roll); R.drawObject('eg_pig', q, o.p, 2.2); R.drawObject('eg_pigw' + ((Math.floor(t * 9 + i * 1.3)) & 1), q, o.p, 2.2); } },
+      tick(w, P, s, d) {
+        if (d > 3500) return; let near = 1e9, np = null; for (let i = 0; i < 5; i++) { const o = pig(i, w.time, s), dd = P.pos.dist(o.p); if (dd < near) { near = dd; np = o.p; } }
+        if (near < 650 && once(w, 'pigs', '農場上空有一隊粉紅色的……豬？牠們長了小翅膀，排成人字形在飛', 'alert')) { w.sound('oink', { pos: np }); later(w, 5.5, () => w.msg('農場主人：「不要問。我也不知道。牠們吃了隔壁麥田圈長出來的東西。」', 'dim', 6)); }
+        if (near < 95 && P.data.V > 60 && cool(s, 'sc', w, 14)) { s.scat = w.time; w.sound('oink', { pos: np }); w.msg('豬隊長：「齁——！！」（翻譯：會不會飛啊）隊形整個散開', 'warn', 4); }
+      } },
+    { key: 'squid', cat: '海上', name: '夜釣小卷的漁火', hint: '基地北邊的海面上有一隊漁船；晚上去，整片海都是綠的', pts: [200, 15], x: SQ.x, z: SQ.z, r: 0, far: 10000,
+      draw(R, s, t) { for (let i = 0; i < BOATS.length; i++) { const b = boat(i, t); R.drawObject('eg_boat', hq(b.h, b.pitch, b.roll), b.p, 1); } },
+      tick(w, P, s, d, rel) {
+        const nt = dark() > 0.3;
+        if (d < 1700 && rel < 1100) once(w, 'squid', nt ? '海面上一整片綠光——是夜釣小卷的船隊，集魚燈把海水照得像翡翠' : '一隊漁船在海上作業，漁夫舉起一尾很大的魚給你看（晚上來的話，燈會全部打開）', 'ok');
+        if (nt && d < 600 && rel < 130 && cool(s, 'low', w, 40)) { w.msg('船長：「飛那麼低，小卷都被你嚇跑了啦！」……然後丟了一包現燙小卷上來', 'ok', 6); heal(P, 10); w.sound('pickup'); }
+      } }
+  );
+
   function lantern(i, t, y) { const T = 330, u = ((t + i * 11.0) % T) / T; return V(LAN.x + (hash(i) - 0.5) * 260 + 60 * u * Math.sin(i + t * 0.05) + 220 * u, y + 3 + 1050 * u, LAN.z + (hash(i, 2) - 0.5) * 260 + 60 * u * Math.cos(i * 2 + t * 0.04) + 70 * u); }
   let potP = null;
   function pot() { if (potP) return potP; const nx = Math.cos(RBW.a), nz = -Math.sin(RBW.a), r = 94 * RBW.k; let b = null; for (const s of [1, -1]) { const x = RBW.x + nx * r * s, z = RBW.z + nz * r * s, h = TR.height(x, z); if (!b || h > b[1]) b = [V(x, Math.max(0, h), z), h]; } return (potP = b[0]); }
@@ -206,12 +302,21 @@
     { key: 'mole', cat: '陸地', name: '地下塔台', hint: '平安降落在基地後，在跑道上停一下', pts: [200, 20] },
     { key: 'buzz', cat: '特技', name: '塔台的咖啡', hint: '高速貼著基地塔台飛過去', pts: [150, 15] },
     { key: 'boom', cat: '特技', name: '玻璃全破了', hint: '在基地正上方低空突破音速', pts: [150, 15] },
-    { key: 'roll', cat: '特技', name: '暈機袋', hint: '連續橫滾五圈不要停', pts: [150, 15] },
+    { key: 'roll', cat: '特技', name: '暈機袋', hint: '連續橫滾五圈不要停（操控方式要用標準或進階）', pts: [150, 15] },
     { key: 'loop', cat: '特技', name: '完美筋斗', hint: '拉桿、再拉桿，直到又看見地平線', pts: [150, 15] },
-    { key: 'invert', cat: '特技', name: '顛倒的世界', hint: '倒著飛 15 秒', pts: [150, 15] },
+    { key: 'invert', cat: '特技', name: '顛倒的世界', hint: '倒著飛 15 秒（操控方式要用進階）', pts: [150, 15] },
     { key: 'angel', cat: '特技', name: '天使之翼', hint: '短時間內連續丟出一大把熱焰彈', pts: [150, 15] },
-    { key: 'greet', cat: '特技', name: '倒掛打招呼', hint: '倒飛到敵機正上方，靠近一點跟他打招呼', pts: [400, 60] },
+    { key: 'greet', cat: '特技', name: '倒掛打招呼', hint: '倒飛到敵機正上方，靠近一點跟他打招呼（操控方式要用標準或進階）', pts: [400, 60] },
     { key: 'sun', cat: '特技', name: '伊卡洛斯', hint: '高空中一直朝著太陽飛', pts: [150, 15] },
+    { key: 'gcas', cat: '特技', name: '電腦救了你一命', hint: '朝著地面俯衝，然後……什麼都不要做（要開著「自動防撞地」）', pts: [150, 10] },
+    { key: 'knife', cat: '特技', name: '刀鋒飛行', hint: '機翼立成 90 度，側著飛 8 秒（簡易操控做不到，請到暫停選單改成標準或進階）', pts: [150, 15] },
+    { key: 'lawn', cat: '特技', name: '割草機', hint: '在陸地上空離地 20 公尺以內，高速飛 10 秒（機場不算）', pts: [250, 25] },
+    { key: 'vert', cat: '特技', name: '火箭人', hint: '機頭朝正上方，垂直爬升 8 秒', pts: [150, 15] },
+    { key: 'mach2', cat: '特技', name: '兩倍音速俱樂部', hint: '高空、後燃器全開，再稍微俯衝一下，衝過 2 馬赫', pts: [300, 30] },
+    { key: 'dead', cat: '特技', name: '滑翔回家', hint: '油門收到底不要再碰，滑翔 40 秒以上，然後平安落地', pts: [300, 30] },
+    { key: 'tng', cat: '特技', name: '連續起降', hint: '同一趟飛行，在基地跑道上落地再起飛，連續三次', pts: [250, 25] },
+    { key: 'aurora', cat: '天空', name: '極光', hint: '夜晚往北飛到三千公尺以上，看看北方的天空', pts: [250, 20] },
+    { key: 'wish', cat: '天空', name: '對流星許願', hint: '夜晚的高空偶爾有流星劃過；看到的瞬間丟一顆熱焰彈', pts: [300, 30] },
     { key: 'xmas', cat: '節慶', name: '基地的聖誕樹', hint: '12 月的基地停機坪旁（或收到雪怪的訊息後）', pts: [200, 20] },
     { key: 'fest', cat: '節慶', name: '煙火大會', hint: '聖誕、跨年、農曆新年或國慶，在基地上空；或呼叫 FIREWORK', pts: [200, 20] },
     { key: 'code', cat: '節慶', name: '神秘頻率', hint: '彩蛋裡藏著英文代號，輸入到下面的無線電', pts: [150, 0] }
@@ -239,7 +344,36 @@
     // 紙飛機
     const ev = st.ev; if (!ev.paper) { ev.paperT -= dt; if (ev.paperT <= 0 && !P.onGround && P.pos.y > 500 && !P.isJetpack) { const h = Math.atan2(fw.x, -fw.z), v = clamp(P.data.V * 0.62, 25, 150); ev.paper = { t: w.time, p: P.pos.clone().add(V(Math.sin(h) * 1100, 60, -Math.cos(h) * 1100)), h, v, near: 0 }; w.msg('前方有個白白的東西在滑翔……是一架超大的紙飛機？', 'info', 5); } }
     else { const p = paperAt(ev.paper, w.time), d = P.pos.dist(p); if (d < 340) { ev.paper.near += dt; if (ev.paper.near > 2.2 && !ev.paper.ok) { ev.paper.ok = 1; w.msg('機翼上用蠟筆寫著：「謝謝你陪我飛　— 小宇，七歲」', 'ok', 7); if (!st.said.paper) found(w, 'paper'); } } if (w.time - ev.paper.t > 90 || d > 9000) { ev.paper = null; ev.paperT = rand(200, 360); } }
+    // ----- 第三批特技 -----
+    const d = P.data, air = !P.onGround, dt2 = dt;
+    if (w.gcasSaves && !st.said.gcas && !st.ev.gc) { st.ev.gc = 1; later(w, 4, () => once(w, 'gcas', '自動防撞地系統：「不客氣。」（電腦剛剛救了你一命）', 'ok')); }
+    s.knife = air && Math.abs(up.y) < 0.21 && Math.abs(fw.y) < 0.4 && d.V > 80 ? (s.knife || 0) + dt2 : 0; if (s.knife > 8) say('knife', '側著飛了 8 秒！升力全靠機身和方向舵……還有一點信念');
+    const land = TR.height(P.pos.x, P.pos.z) > 2 && Math.hypot(P.pos.x, P.pos.z) > 3200;
+    s.lawn = air && land && d.agl < 20 && d.V > 77 && P.gearPos < 0.5 ? (s.lawn || 0) + dt2 : Math.max(0, (s.lawn || 0) - dt2 * 3); if (s.lawn > 10) { s.lawn = 0; say('lawn', '離地不到 20 公尺飛了 10 秒！後面的草被你剪得整整齊齊'); }
+    s.vert = air && fw.y > 0.985 && d.V > 60 ? (s.vert || 0) + dt2 : 0; if (s.vert > 8) say('vert', '垂直爬升 8 秒！高度表轉得像電風扇');
+    if (d.mach > 2 && say('mach2', '2 馬赫！！歡迎加入兩倍音速俱樂部——現在每秒鐘飛過六座足球場', 'ok')) w.shake = Math.max(w.shake || 0, 0.4);
+    // 滑翔回家：油門收到底的時間（落地時結算）；連續起降：跑道上落地又起飛
+    s.idle = P.ctl.throttle < 0.03 ? (air ? (s.idle || 0) + dt2 : s.idle || 0) : 0;
+    if (s.wasAir && !air && P.alive && !P.crashed && !P.isJetpack) { if (s.idle > 40) say('dead', '沒有動力、一路滑翔回來，還落得這麼漂亮。地勤全部站起來鼓掌'); s.tgT = TR.onRunway(P.pos.x, P.pos.z) ? w.time : 0; }
+    if (!s.wasAir && air && s.tgT && w.time - s.tgT < 45) { s.tgN = (s.tgN || 0) + 1; s.tgT = 0; if (s.tgN === 1) w.msg('連續起降 1 / 3', 'dim', 2.5); else if (s.tgN === 2) w.msg('連續起降 2 / 3', 'dim', 2.5); else if (s.tgN >= 3) say('tng', '連續起降三次！塔台：「你是來考執照的嗎？」'); }
+    s.wasAir = air;
     void q;
+  }
+  // 夜空：極光與流星（只有夜晚）
+  function nightSky(w, P, st, dt) {
+    const nt = dark(), ev = st.ev, s = st.stunt; if (nt < 0.5 || P.onGround) { s.aur = 0; return; }
+    const fw = P.q.forward();
+    s.aur = P.pos.y > 3000 && fw.z < -0.8 && Math.abs(fw.y) < 0.4 ? (s.aur || 0) + dt : 0;
+    if (s.aur > 5) once(w, 'aurora', '北方的夜空掛著一整片綠色的光幕，慢慢地飄動……是極光', 'ok');
+    // 流星：從機頭前上方劃過；五秒內丟熱焰彈就是許願
+    ev.metT = (ev.metT === undefined ? rand(15, 30) : ev.metT) - dt;
+    if (ev.metT <= 0 && P.pos.y > 1500) {
+      ev.metT = rand(22, 48); ev.met = w.time; ev.metF = P.flares;
+      const h = Math.atan2(fw.x, -fw.z) + rand(-0.5, 0.5), e = rand(-1, 1) < 0 ? -1 : 1, p = P.pos.clone().add(V(Math.sin(h) * 9000, rand(2600, 4200), -Math.cos(h) * 9000));
+      const v = V(Math.cos(h) * e * rand(1500, 2300), -rand(500, 900), Math.sin(h) * e * rand(1500, 2300));
+      for (let i = 0; i < 14; i++) w.fx.spawn({ p: p.clone().addScaled(v, -i * 0.012), v: v.clone(), life: 1.5 - i * 0.07, s0: 26 - i * 1.5, s1: 3, c0: [1, 1, 0.92, 1 - i * 0.05], c1: [0.6, 0.8, 1, 0], add: true, streak: 0.16, important: true });
+    }
+    if (ev.met && w.time - ev.met < 5 && P.flares < ev.metF) { ev.met = 0; if (once(w, 'wish', '你對著流星丟了一顆熱焰彈許願。願望是什麼？——不能說，說了就不靈了', 'ok')) later(w, 6, () => w.msg('（塔台偷偷記下來：「希望下次落地不要彈三下」）', 'dim', 5)); }
   }
   const paperAt = (o, t) => { const u = t - o.t; return V(o.p.x + Math.sin(o.h) * o.v * u + 26 * Math.sin(u * 0.5) * Math.cos(o.h), o.p.y + 14 * Math.sin(u * 0.8), o.p.z - Math.cos(o.h) * o.v * u + 26 * Math.sin(u * 0.5) * Math.sin(o.h)); };
 
@@ -260,7 +394,7 @@
   }
 
   /* ================= 塔台閒聊 ================= */
-  const CHAT = ['塔台：今天的便當是排骨飯，先搶先贏', '塔台：提醒各位，機庫裡禁止養羊', '地勤：是誰把我的扳手拿去當書籤？', '塔台：請勿對海鷗按喇叭，牠們會記仇', '氣象官：降雨機率百分之五十。會下，或不會下', '地勤：你的左輪有一片口香糖，我先幫你保密', '塔台：如果你看到一隻穿靴子的貓，請忽略牠', '後勤：熱焰彈一顆很貴，不要拿來烤香腸', '塔台：有人在 3 號機庫養了一窩小貓，起飛請輕聲', '雷達站：我剛剛看到一個很大的橘色目標……應該是夕陽。應該', '塔台：失物招領——一隻左腳的藍白拖', '地勤：引擎聲音怪怪的？沒關係，把收音機開大聲一點', '塔台：西邊海面有鴨子出沒，體型……不好形容', '廚房：珍珠煮好了，要的人舉手', '塔台：誰在頻道裡哼歌？……再大聲一點', '氣象官：東邊有彩虹，請勿撞擊', '雷達站：南邊盆地有緩慢移動的大型目標，時速三公里。大概是乳牛', '塔台：機場的狗狗說你飛得很好', '地勤：我把油加滿了，順便幫你擦了玻璃', '塔台：請問有人看到我的橡皮擦嗎', '後勤：有人用我的影印機印了一架紙飛機', '塔台：提醒，雲不能吃', '燈塔：今晚的光有點亮，因為我換了新燈泡', '塔台：飛行員，你的安全帶夾到外套了', '地勤：你那架飛機的名字我取好了，叫小花', '塔台：本日幸運數字是 36，本日幸運跑道也是', '氣象官：我養的青蛙說今天會放晴', '塔台：不要再問外星人的事了，那是氣象站'];
+  const CHAT = ['塔台：西北外海的風場今天滿載發電。拜託不要有人從葉片中間飛過去', '漁業電台：今晚小卷很多，船都出海了，燈一開整片海都是綠的', '塔台：跳傘俱樂部今天有活動，基地西南邊低空請留意', '民航機：塔台，我們在兩萬呎看到……鯨魚？——塔台：請再說一次？', '塔台：山頂天文台來電抗議，說昨晚有人飛過他們的雷射', '森林鐵路站長：今天 7 號蒸汽機車照常行駛，歡迎從上面看', '塔台：東北邊的農場說他們的豬又不見了。又', '鑽油平台：路過的飛行員，我們的咖啡很濃，直升機坪隨時開放', '氣象官：今晚太陽風很強，北邊的天空可能會有東西', '塔台：今天的便當是排骨飯，先搶先贏', '塔台：提醒各位，機庫裡禁止養羊', '地勤：是誰把我的扳手拿去當書籤？', '塔台：請勿對海鷗按喇叭，牠們會記仇', '氣象官：降雨機率百分之五十。會下，或不會下', '地勤：你的左輪有一片口香糖，我先幫你保密', '塔台：如果你看到一隻穿靴子的貓，請忽略牠', '後勤：熱焰彈一顆很貴，不要拿來烤香腸', '塔台：有人在 3 號機庫養了一窩小貓，起飛請輕聲', '雷達站：我剛剛看到一個很大的橘色目標……應該是夕陽。應該', '塔台：失物招領——一隻左腳的藍白拖', '地勤：引擎聲音怪怪的？沒關係，把收音機開大聲一點', '塔台：西邊海面有鴨子出沒，體型……不好形容', '廚房：珍珠煮好了，要的人舉手', '塔台：誰在頻道裡哼歌？……再大聲一點', '氣象官：東邊有彩虹，請勿撞擊', '雷達站：南邊盆地有緩慢移動的大型目標，時速三公里。大概是乳牛', '塔台：機場的狗狗說你飛得很好', '地勤：我把油加滿了，順便幫你擦了玻璃', '塔台：請問有人看到我的橡皮擦嗎', '後勤：有人用我的影印機印了一架紙飛機', '塔台：提醒，雲不能吃', '燈塔：今晚的光有點亮，因為我換了新燈泡', '塔台：飛行員，你的安全帶夾到外套了', '地勤：你那架飛機的名字我取好了，叫小花', '塔台：本日幸運數字是 36，本日幸運跑道也是', '氣象官：我養的青蛙說今天會放晴', '塔台：不要再問外星人的事了，那是氣象站'];
   function chatter(w, P, st, dt) {
     st.chatT -= dt; if (st.chatT > 0) return; st.chatT = rand(75, 140);
     if (P.onGround && w.time < 20 || w.over || w.missiles.some(m => m.alive && m.target === P) || w.aircraft.some(a => a.alive && a.side !== P.side && a.pos.dist(P.pos) < 9000)) { st.chatT = 25; return; }
@@ -270,7 +404,8 @@
   /* ================= 神秘頻率（代碼） ================= */
   const CODES = {
     gold: ['黃金塗裝', '你的飛機變成閃亮的黃金色'], duck: ['小鴨飛彈', '飛彈全部換成黃色小鴨'], noir: ['黑白電影', '回到 1940 年代的銀幕'], pixel: ['像素模式', 'T-1953 眼中的世界'],
-    rainbow: ['彩虹尾跡', '飛到哪裡，彩虹畫到哪裡'], giant: ['巨大化', '敵機變成三倍大（也比較好打）'], mini: ['迷你化', '你的飛機縮成玩具大小'], firework: ['煙火大會', '基地上空一直放煙火'], xmas: ['聖誕佈置', '聖誕樹、雪人和下雪'], disco: ['迪斯可', '整個世界慢慢換顏色……這個沒有提示，你怎麼知道的？']
+    rainbow: ['彩虹尾跡', '飛到哪裡，彩虹畫到哪裡'], giant: ['巨大化', '敵機變成三倍大（也比較好打）'], mini: ['迷你化', '你的飛機縮成玩具大小'], firework: ['煙火大會', '基地上空一直放煙火'], xmas: ['聖誕佈置', '聖誕樹、雪人和下雪'], disco: ['迪斯可', '整個世界慢慢換顏色……這個沒有提示，你怎麼知道的？'],
+    sepia: ['老照片', '飛機墳場的顏色：一切都泛黃了'], nvg: ['夜視鏡', '夜裡看得一清二楚（白天戴會很刺眼）'], vhs: ['錄影帶', '跳傘教練那台老攝影機拍出來的畫面']
   };
   const CK = 'flylily-codes';
   let modes = {}; try { modes = JSON.parse(localStorage.getItem(CK) || '{}') || {}; } catch (e) { modes = {}; }
@@ -292,6 +427,8 @@
     for (let i = st.msgs.length - 1; i >= 0; i--) { const m = st.msgs[i]; m.t -= dt; if (m.t <= 0) { st.msgs.splice(i, 1); m.fn(); } }
     for (let i = st.fw.length - 1; i >= 0; i--) { const f = st.fw[i]; f.t -= dt; if (!f.up && f.t < 1.5) { f.up = 1; if (f.t > 0.3) shell(w, f.p, f.t); } if (f.t <= 0) { st.fw.splice(i, 1); firework(w, f.p, f.k || 1.9); } }
     if (st.acc < 0.1) return; const h = st.acc; st.acc = 0;
+    // 鑽油平台的直升機坪：和航艦甲板一樣可以站上去
+    if (!st.deck && TR.decks) { st.deck = { deckY: PAD.y, onDeck: (x, z) => (x - PAD.x) * (x - PAD.x) + (z - PAD.z) * (z - PAD.z) < PADL.padR * PADL.padR }; TR.decks.push(st.deck); }
     if (!P || !P.alive) { st.stunt.prev = null; st.stunt.pq = null; return; }
     const q = st.stunt.prev;
     for (const e of A2) {
@@ -300,7 +437,7 @@
       if (e.r && !st.said[e.key] && d < e.r && rel < e.alt) { w.msg(e.say[0], e.say[1], 6); if (e.snd) w.sound(e.snd, { pos: V(e.x, g + 20, e.z) }); found(w, e.key); if (e.then) later(w, 5.5, () => w.msg(e.then[0], e.then[1], 6)); }
       if (e.tick) e.tick(w, P, s, d, rel, q);
     }
-    stunts(w, P, st, h, q); festUpdate(w, P, st, h); chatter(w, P, st, h);
+    stunts(w, P, st, h, q); nightSky(w, P, st, h); festUpdate(w, P, st, h); chatter(w, P, st, h);
     if ((mode('rainbow') || st.rbT > w.time) && q) { // 彩虹尾跡：每步接一段七色線段
       const d = Vec3.sub(P.pos, q), L = d.len(); st.rbP = P.pos.clone();
       if (L > 3 && L < 90) { d.scale(1 / L); const r = P.q.right(), k = mode('mini') ? 0.4 : 1; for (let i = 0; i < 7; i++) w.fx.spawn({ p: P.pos.clone().addScaled(d, -7 * k).addScaled(r, (i - 3) * 0.62 * k), life: 8, s0: 0.52 * k, s1: 1.5, c0: [...RBC[i], 0.85], c1: [...RBC[i], 0], dir: d.clone(), len: L * 1.25, important: true }); }
@@ -315,6 +452,8 @@
     pools(R, w);
     for (const e of A2) { if (!e.draw || hd(c, e.x, e.z) > e.far) continue; const s = S0[e.key] || (S0[e.key] = {}); e.draw(R, s, time, w); }
     if (decor() && hd(c, 120, 60) < 9000) { const y = TR.AIRPORT.elev; O(R, 'eg_xmas', 118, y, 70); [[104, 84, 0.6], [131, 86, -0.7], [96, 60, 1.6], [140, 58, -1.8]].forEach(([x, z, h], i) => O(R, 'eg_snowman', x, y, z, h, 1 + 0.25 * (i % 2))); }
+    // 極光：永遠掛在北方、接近視野盡頭的地方（跟著鏡頭走，像天空的一部分）；只有夜晚
+    if (R.drawGlow && dark() > 0.5) { const D = Math.min(R.cam.far || 60000, 150000) * 0.8; for (let i = 0; i < 3; i++) R.drawGlow('eg_aurora', ry(0.22 * (i - 1) + 0.03 * Math.sin(time * 0.05 + i)), V(c.x + (i - 1) * 0.42 * D + 0.04 * D * Math.sin(time * 0.02 + i), c.y + D * (0.10 + i * 0.03), c.z - D * (0.96 - i * 0.07)), 1.25 * D, D * (0.22 + 0.045 * Math.sin(time * 0.07 + i * 2)), 0.8 * D, [1, 1, 1], 0.6 * dark() * (0.75 + 0.25 * Math.sin(time * 0.13 + i * 1.9))); }
     if (!st) return; const P = w.player, ev = st.ev;
     if (ev.paper) { const p = paperAt(ev.paper, time), u = time - ev.paper.t; R.drawObject('eg_paper', hq(ev.paper.h + 0.12 * Math.cos(u * 0.5), 0.05 * Math.sin(u * 0.8 + 1.5), 0.25 * Math.sin(u * 0.5)), p, 1.1); }
     if (ev.dol && P && time - ev.dol < 13) { const u = time - ev.dol, h = Math.atan2(P.vel.x, -P.vel.z), q0 = hq(h); for (let i = 0; i < 8; i++) { const side = i % 2 ? 1 : -1, k = (u * 0.55 + hash(i)) % 1, y = -1.4 + 5.2 * Math.sin(Math.PI * k) - (u < 1 ? 3 * (1 - u) : u > 11.5 ? 3 * (u - 11.5) : 0), o = q0.rotate(V(side * (13 + (i >> 1) * 5), 0, -16 + (i >> 1) * 7 - 12 * k)); R.drawObject('eg_dolphin', hq(h, (0.5 - k) * 1.7, 0), V(P.pos.x + o.x, y, P.pos.z + o.z), 2.1); } }
@@ -331,6 +470,10 @@
     if (near(RK.x, RK.z, 14000)) { const y = ground(RK.x, RK.z); G(RK.x, y + 3.4, RK.z, 60, [1, 0.96, 0.86], 0.6); G(RK.x, y, RK.z, 120, [1, 0.96, 0.86], 0.28); }
     const al = S.alien, cp = S.camp; if (near(al.x, al.z, 9000)) { const y = ground(al.x, al.z); for (const [x, z] of [[-44, -44], [44, -44], [44, 44], [-44, 44]]) G(al.x + x, y, al.z + z, 52, [1, 0.96, 0.84], 0.38); G(al.x - 4, y + 0.1, al.z - 26, 18, [0.5, 1, 0.7], 0.6); } if (near(cp.x, cp.z, 5000)) G(cp.x, ground(cp.x, cp.z), cp.z + 3, 17 + Math.random() * 0.8, [1, 0.55, 0.22], 0.75);
     if (near(BX, BZ, 6000)) for (let i = 0; i < 34; i++) { const x = -1010 + i * 61.2; G(BX + x, deck(x) - 0.2, BZ, 15, [1, 0.80, 0.50], 0.5); }
+    if (near(SQ.x, SQ.z, 16000)) { const t = w ? w.time : 0; for (let i = 0; i < BOATS.length; i++) { const b = boat(i, t); G(b.p.x, 0, b.p.z, 95, [0.45, 1, 0.70], 0.55); } }
+    if (near(RIG.x, RIG.z, 16000)) { G(RIG.x, 0, RIG.z, 120, [1, 0.72, 0.42], 0.30); G(PAD.x, PAD.y, PAD.z, 13, [0.75, 1, 0.8], 0.5); }
+    if (near(RL.x, RL.z, 6000)) { const y = ground(RL.x, RL.z); G(RL.x + RR() + 4, y, RL.z, 26, [1, 0.80, 0.52], 0.55); }
+    if (near(DM.x, DM.z, 6000)) G(DM.x + 12, ground(DM.x, DM.z), DM.z - 4, 14, [1, 0.5, 0.4], 0.35);
   }
   // 光點（加法粒子）
   function glow(parts, w, time, cam) {
@@ -355,7 +498,18 @@
     if (near(LAN.x, LAN.z, 7000)) { const y = ground(LAN.x, LAN.z); for (let i = 0; i < 30; i++) { const p = lantern(i, time, y); p.y += 3; lamp(parts, p, [1, 0.55, 0.18, 0.55], 5.5, cam, 0.0007); } }
     if (near(GHO.x, GHO.z, 9000)) { const s = st ? st.s.ghost || {} : {}, g = ghost(s, time); if (!s.sub) { const q = hq(g.h); for (const [x, y, z] of [[5.7, 17.8, 35.5], [-5.7, 17.8, 35.5], [0, 46, 0]]) lamp(parts, q.rotate(V(x, y, z)).add(g.p), [0.35, 1, 0.62, 0.8], 3.4 + Math.sin(time * 3) * 0.5, cam); } }
     if (decor() && near(118, 70, 6000)) lamp(parts, V(118, TR.AIRPORT.elev + 28.6, 70), [1, 0.86, 0.4, 0.9], 4 + Math.sin(time * 3), cam);
+    // 第三批：風機與平台的航空障礙燈、火炬、漁火、車頭燈
+    const blink = Math.floor(time * 0.9) % 2;
+    if (blink && near(WND.x, WND.z, 24000)) for (let i = 0; i < 8; i++) { const p = turb(i); p.y = 100.4; lamp(parts, p, [1, 0.15, 0.1, 1], 2.2, cam); }
+    if (near(RIG.x, RIG.z, 26000)) { lamp(parts, V(FLARE.x, FLARE.y + 2.5, FLARE.z), [1, 0.55, 0.16, 0.85], 6 + Math.random() * 2 + 5 * nt, cam, 0.0016); if (blink) lamp(parts, rigAt(9, 81.6, 5), [1, 0.15, 0.1, 1], 2.2, cam); }
+    if (nt > 0.05) {
+      if (near(SQ.x, SQ.z, 22000)) for (let i = 0; i < BOATS.length; i++) { const b = boat(i, time), q = hq(b.h); for (const z of [3, -2.5, -8]) lamp(parts, q.rotate(V(0, 5.6, z)).add(b.p), [0.62, 1, 0.78, 0.9 * nt], 5.5, cam, 0.0016); }
+      if (near(RL.x, RL.z, 9000)) { const c = car(0, time), y = ground(RL.x, RL.z); lamp(parts, hq(c.h).rotate(V(0, 2.72, -3.8)).add(c.p).add(V(0, y + 0.43, 0)), [1, 0.9, 0.62, 0.9 * nt], 2.6, cam); for (const z of [-10, 10]) lamp(parts, V(RL.x + RR() + 2.1, y + 4.35, RL.z + z), [1, 0.86, 0.55, 0.8 * nt], 2.2, cam); }
+      if (near(RIG.x, RIG.z, 12000)) for (const [x, z] of [[-30, -25], [30, -25], [30, 25], [-30, 25], [-23, -14]]) lamp(parts, rigAt(x, 33.5, z), [1, 0.95, 0.82, 0.7 * nt], 3.2, cam);
+      if (blink && near(DM.x, DM.z, 20000)) lamp(parts, hq(0.8).rotate(V(20, 17.3, 5)).add(V(DM.x, ground(DM.x, DM.z), DM.z)), [1, 0.15, 0.1, 1], 1.8, cam);
+    }
   }
 
-  FL.wonders = { SITES: A2, STUNTS, LIST, CODES, update, draw, glow, state, mode, setMode, enter, known, festival, decor, firework, show, onMode: null };
+  FL.wonders = { SITES: A2, STUNTS, LIST, CODES, update, draw, glow, state, mode, setMode, enter, known, festival, decor, firework, show, onMode: null,
+    at: { turb, skw, car, jumper, pig, boat, rigAt, PAD, HUB, WND, RIG, SKW, DZ, SQ, PIG } };   // 會動的東西現在在哪（測試與截圖用）
 })(window.FL);

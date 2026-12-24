@@ -199,7 +199,7 @@
       const el = document.getElementById('t-thr'); hud.anchors.status = { x: q.x + q.w / 2, y: q.y + q.h * 0.4, r: 34 }; void el;
     }
     /* 搖桿座標示 */
-    if (live && Q.stick) { const T = g.input.touch, a = T.stickX || T.stickY ? 0 : 0.55; if (a) hud.onScreen(Q.stick, () => { c.globalAlpha = a; c.fillStyle = WHT; c.font = '600 10.5px ' + FONT; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('搖桿', 60, 111); }, 120, 120); }
+    if (live && Q.stick) { const T = g.input.touch, a = T.stickOn ? 0 : 0.55; if (a) hud.onScreen(Q.stick, () => { c.globalAlpha = a; c.fillStyle = WHT; c.font = '600 10.5px ' + FONT; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('搖桿', 60, 111); }, 120, 120); }
   }
   const THR_PAD = 17; let ka = 1;      // ka：整顆鍵帽文字的透明度
   function cap(c, k, vw, vh, nt) {

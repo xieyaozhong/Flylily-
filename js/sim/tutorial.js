@@ -6,13 +6,13 @@
 (function (FL) {
   const { Vec3, DEG, clamp } = FL;
 
-  // 依輸入裝置挑選文字：{ k: 鍵盤, t: 觸控, g: 手把 } 或字串
+  // 依輸入裝置挑選文字：{ k: 鍵盤, t: 觸控, g: 手把 } 或字串；
+  // 簡易操控（左右 = 轉彎）另有 ke / te / ge 版本
   function pick(world, s) {
     if (typeof s === 'string') return s;
-    const ui = world.ui || {};
-    if (ui.pad && s.g) return s.g;
-    if (ui.touch && s.t) return s.t;
-    return s.k;
+    const ui = world.ui || {}, e = ui.ctrl === 'easy';
+    const dev = ui.pad && s.g ? 'g' : ui.touch && s.t ? 't' : 'k';
+    return (e && s[dev + 'e']) || s[dev];
   }
 
   // 持續滿足條件一段時間
@@ -73,7 +73,8 @@
     {
       title: '操縱桿在哪裡', manual: true, point: 'stickzone', touchOnly: true,
       text: {
-        t: '<b>左手</b>：按住左下角的<b>搖桿</b>拖曳，就是駕駛桿。<br><b>右手</b>：最右邊的滑桿是<b>油門</b>，紅色大鈕是<b>開火</b>，其他按鍵都在儀表板上，亮燈就是啟用中。<br>設定裡可以改成<b>傾斜手機</b>操控。'
+        t: '<b>左手</b>：按住左下角的<b>搖桿</b>拖曳，就是駕駛桿。<br><b>右手</b>：最右邊的滑桿是<b>油門</b>，紅色大鈕是<b>開火</b>，其他按鍵都在儀表板上，亮燈就是啟用中。<br>設定裡可以改成<b>傾斜手機</b>操控。',
+        te: '<b>左手</b>：按住左下角的<b>搖桿</b>拖曳——<b>往哪邊推，飛機就往哪邊轉</b>，放開會自己改平；往下拉是抬頭、往上推是低頭。<br><b>右手</b>：最右邊的滑桿是<b>油門</b>，紅色大鈕是<b>開火</b>，其他按鍵都在儀表板上，亮燈就是啟用中。<br>想自己控制滾轉，暫停選單可以把操控方式改成「標準」或「進階」。'
       }
     },
     {
@@ -81,7 +82,10 @@
       text: {
         k: '按住 <kbd>D</kbd> 或 <kbd>→</kbd>，讓飛機向右傾斜到 <b>45°</b>（看 HUD 下方的坡度刻度）。',
         t: '按住搖桿<b>往右</b>拖，讓飛機向右傾斜到 <b>45°</b>（看 HUD 下方的坡度刻度）。',
-        g: '左搖桿<b>往右</b>推，讓飛機向右傾斜到 <b>45°</b>。'
+        g: '左搖桿<b>往右</b>推，讓飛機向右傾斜到 <b>45°</b>。',
+        ke: '按住 <kbd>D</kbd> 或 <kbd>→</kbd>：飛機會向右傾斜並開始轉彎，按越久壓得越斜。讓坡度超過 <b>45°</b>（看 HUD 下方的坡度刻度）。',
+        te: '搖桿<b>往右推</b>（推一半就夠）：飛機會向右傾斜並開始轉彎，推越多壓得越斜。讓坡度超過 <b>45°</b>（看 HUD 下方的坡度刻度）。',
+        ge: '左搖桿<b>往右</b>推：飛機會向右傾斜並開始轉彎。讓坡度超過 <b>45°</b>。'
       },
       check(w) { return w.player.data.roll > 40 * DEG; },
       progress(w) { return '坡度 ' + Math.round(w.player.data.roll / DEG) + '° / 45°'; }
@@ -89,9 +93,12 @@
     {
       title: '改平', point: 'bank',
       text: {
-        k: '輕按 <kbd>A</kbd> 把機翼拉回水平（坡度 ±10° 內）。開啟「輔助操控」時，放開按鍵就會自動改平。',
-        t: '放開手指（輔助操控會自動改平），或往左拖，讓坡度回到 ±10° 內。',
-        g: '放開或往左推，讓坡度回到 ±10° 內。'
+        k: '輕按 <kbd>A</kbd> 把機翼拉回水平（坡度 ±10° 內）。操控方式選「標準」時，放開按鍵就會自動改平。',
+        t: '往左拖，讓坡度回到 ±10° 內（操控方式選「標準」時，放開手指就會自動改平）。',
+        g: '放開或往左推，讓坡度回到 ±10° 內。',
+        ke: '<b>放開按鍵</b>，飛機會自己把機翼改平。',
+        te: '<b>放開手指</b>，飛機會自己把機翼改平。',
+        ge: '<b>放開搖桿</b>，飛機會自己把機翼改平。'
       },
       check(w, dt) { return holdFor(this, Math.abs(w.player.data.roll) < 10 * DEG, dt, 1.0); },
       progress(w) { return '坡度 ' + Math.round(w.player.data.roll / DEG) + '°'; }
@@ -111,7 +118,10 @@
       text: {
         k: '按 <kbd>W</kbd> 或 <kbd>↑</kbd> 推桿，讓路徑標記回到地平線附近並保持 2 秒。',
         t: '<b>往上推</b>，讓路徑標記回到地平線附近並保持 2 秒。',
-        g: '左搖桿<b>往前推</b>，讓路徑標記回到地平線附近並保持 2 秒。'
+        g: '左搖桿<b>往前推</b>，讓路徑標記回到地平線附近並保持 2 秒。',
+        ke: '放開時飛機會<b>維持現在的爬升角</b>。按 <kbd>W</kbd> 或 <kbd>↑</kbd> 推桿，讓路徑標記回到地平線附近，放開保持 2 秒。',
+        te: '放開時飛機會<b>維持現在的爬升角</b>。<b>往上推</b>，讓路徑標記回到地平線附近，放開保持 2 秒。',
+        ge: '放開時飛機會<b>維持現在的爬升角</b>。左搖桿<b>往前推</b>，讓路徑標記回到地平線附近，放開保持 2 秒。'
       },
       check(w, dt) { return holdFor(this, Math.abs(fpa(w.player)) < 3 * DEG, dt, 2.0); },
       progress(w) { return '爬升角 ' + (fpa(w.player) / DEG).toFixed(1) + '°'; }
@@ -121,11 +131,15 @@
       text: {
         k: '先按 <kbd>A</kbd> 向左傾斜約 <b>60°</b>，再按住 <kbd>S</kbd> 拉桿轉彎。看上方航向帶，轉到 <b>270</b> 後改平。',
         t: '先往左拖讓飛機傾斜約 <b>60°</b>，再<b>往左下</b>拉住轉彎。看上方航向帶，轉到 <b>270</b> 後放開改平。',
-        g: '左搖桿往左傾斜約 60°，再往後拉轉彎，轉到航向 <b>270</b> 後改平。'
+        g: '左搖桿往左傾斜約 60°，再往後拉轉彎，轉到航向 <b>270</b> 後改平。',
+        ke: '<b>按住 <kbd>A</kbd></b>：飛控會自己壓坡度、補升力，水平地向左轉（同時按 <kbd>S</kbd> 會轉得更急）。看上方航向帶，轉到 <b>270</b> 後放開。',
+        te: '搖桿<b>往左推住</b>：飛控會自己壓坡度、補升力，水平地向左轉——推越多轉越急，同時往下拉還能更急。看上方航向帶，轉到 <b>270</b> 後放開。',
+        ge: '左搖桿<b>往左推住</b>：飛控會自己壓坡度、補升力，水平地向左轉。轉到航向 <b>270</b> 後放開。'
       },
       check(w) {
-        const d = w.player.data;
-        return Math.abs(FL.wrapPi(d.hdg - 270 * DEG)) < 12 * DEG && Math.abs(d.roll) < 25 * DEG;
+        // 機頭航向或實際前進方向其中之一對準就算（大坡度轉彎時機頭會指向彎內，改平後才擺回來）
+        const P = w.player, d = P.data, trk = Math.atan2(P.vel.x, -P.vel.z);
+        return (Math.abs(FL.wrapPi(d.hdg - 270 * DEG)) < 20 * DEG || Math.abs(FL.wrapPi(trk - 270 * DEG)) < 16 * DEG) && Math.abs(d.roll) < 25 * DEG;
       },
       progress(w) { return '航向 ' + String(Math.round(w.player.data.hdg / DEG) % 360).padStart(3, '0') + ' → 270'; }
     },

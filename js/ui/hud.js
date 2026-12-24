@@ -1264,6 +1264,13 @@
         if (P.gearPos > 0.2 && d.cas * KT > 300) list.push(['GEAR SPEED', '#ffd35a', true]);
         this.pullUp = ttg < 5 && !landing;
       } else this.pullUp = false;
+      // 自動防撞地接手中：兩個向內的箭頭夾住機頭（F-16 Auto-GCAS 的拉起提示）
+      if (this.gcasOn && P.alive) {
+        const cx = this.ax, cy = this.ay, a = 44 * s, b = 24 * s;
+        g.save(); g.shadowBlur = 0; g.strokeStyle = '#ff4b3e'; g.lineWidth = 3.2 * s; g.lineJoin = 'miter'; g.globalAlpha = this.blink ? 1 : 0.5;
+        g.beginPath(); for (const k of [-1, 1]) { g.moveTo(cx + k * (a + b), cy - b); g.lineTo(cx + k * a, cy); g.lineTo(cx + k * (a + b), cy + b); } g.stroke(); g.restore();
+        list.length = 0; list.push(['FLYUP 自動拉起', '#ff4b3e', false]);
+      }
       const bingo = Math.min(700, P.t.fuelMax * 0.2);
       if (P.fuel < bingo && P.alive) list.push([P.fuel <= 0 ? 'FUEL OUT' : 'BINGO FUEL', '#ffd35a', P.fuel < bingo * 0.43]);
       if (av.missileWarn && P.alive) list.push(['MISSILE ' + (av.missileWarnDist / 1000).toFixed(1) + 'km', '#ff4b3e', true]);

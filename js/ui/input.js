@@ -12,7 +12,8 @@
       this.throttle = 0.7;
       this.detentLock = false;
       this.invert = false;
-      this.touch = { active: false, stickX: 0, stickY: 0, throttle: null, fire: false, cm: false };
+      this.touch = { active: false, stickOn: false, stickX: 0, stickY: 0, throttle: null, fire: false, cm: false };
+      this.ctrl = 'pro';   // 操控方式：easy 簡易 / std 標準 / pro 進階（由設定帶入）
       this.gpPrev = [];
       this.look = { yaw: 0, pitch: 0, dragging: false, lx: 0, ly: 0 };
       this.wheel = 0;
@@ -138,10 +139,14 @@
       const rollT = tgt(['ArrowRight', 'KeyD'], ['ArrowLeft', 'KeyA']);
       const yawT = tgt(['KeyE'], ['KeyQ']);
       const fine = this.held('ControlLeft', 'AltLeft') ? 0.35 : 1;
-      this.kPitch = moveToward(this.kPitch, pitchT * fine, (pitchT ? sens : 5) * dt);
-      this.kRoll = moveToward(this.kRoll, rollT * fine, (rollT ? sens * 1.6 : 7) * dt);
+      // 按鍵是開關，轉成類比量：剛按下時慢、按住越久越快——輕點是微調，按住才是大動作
+      const easy = this.ctrl === 'easy';
+      this.hPitch = pitchT ? (this.hPitch || 0) + dt : 0; this.hRoll = rollT ? (this.hRoll || 0) + dt : 0;
+      this.kPitch = moveToward(this.kPitch, pitchT * fine, (pitchT ? sens * clamp(0.55 + this.hPitch * 3, 0.55, 1.3) : 5) * dt);
+      this.kRoll = moveToward(this.kRoll, rollT * fine, (rollT ? sens * (easy ? 1 : 1.6) * clamp(0.55 + this.hRoll * 4, 0.55, 1.3) : (easy ? 5 : 7)) * dt);
       this.kYaw = moveToward(this.kYaw, yawT, 4 * dt);
-      let pitch = this.kPitch, roll = this.kRoll, yaw = this.kYaw;
+      // 簡易操控的左右是「轉彎率」：小輸入放緩一點，輕點只會稍微壓一點坡度
+      let pitch = this.kPitch, roll = easy ? Math.sign(this.kRoll) * Math.pow(Math.abs(this.kRoll), 1.4) : this.kRoll, yaw = this.kYaw;
 
       // 油門
       const up = this.held('KeyR', 'ShiftLeft', 'ShiftRight', 'PageUp', 'Equal', 'NumpadAdd');
@@ -178,16 +183,17 @@
 
       // 傾斜操控（未按住搖桿時）
       const tilt = this.tiltAxes();
-      if (tilt && !(this.touch.stickX || this.touch.stickY)) {
+      if (tilt && !this.touch.stickOn) {
         roll = Math.sign(tilt.roll) * Math.pow(Math.abs(tilt.roll), 1.3);
         pitch = Math.sign(tilt.pitch) * Math.pow(Math.abs(tilt.pitch), 1.3) * (this.invert ? -1 : 1);
       }
       // 觸控
       const T = this.touch;
       if (T.active) {
-        if (T.stickX || T.stickY) {
-          // 觸控較難精準：滾轉曲線更平緩，輔助模式下最大滾轉率約 70%
-          roll = Math.sign(T.stickX) * Math.pow(Math.abs(T.stickX), 1.7) * (this.assist ? 0.7 : 1);
+        if (T.stickOn) {
+          // 觸控較難精準：曲線放緩。簡易操控的左右是轉彎率（推到底 = 最急的水平轉彎）；
+          // 標準操控是滾轉率，上限壓到七成
+          roll = Math.sign(T.stickX) * Math.pow(Math.abs(T.stickX), easy ? 1.6 : 1.7) * (this.ctrl === 'std' ? 0.7 : 1);
           pitch = Math.sign(T.stickY) * Math.pow(Math.abs(T.stickY), 1.5) * (this.invert ? -1 : 1);
         }
         if (T.throttle !== null) { this.throttle = T.throttle; T.throttle = null; }
