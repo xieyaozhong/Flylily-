@@ -95,7 +95,7 @@
       if (game.hudOn) this.theaterInfo();
       if (game.hudOn && game.pursuit) this.pursuitInfo(game.pursuit);
       if (game.hudOn && game.autoland) this.autolandInfo(game.autoland);
-      if (game.hudOn) { this.bossBar(); this.supplyMarkers(); this.threatMarkers(); this.rearmBar(); this.carrierGuide(); }
+      if (game.hudOn) { this.bossBar(); this.supplyMarkers(); this.sideMarkers(); this.threatMarkers(); this.rearmBar(); this.carrierGuide(); }
       this.messages();
       this.warnings();
       if (pan) g.restore();
@@ -677,6 +677,14 @@
         g.textAlign = 'center';
       }
       this.stackY += 20 * s;
+      // 支線任務：名稱＋進度（黃色橫幅）
+      const sq = FL.sidequests && FL.sidequests.info(T, this.world);
+      if (sq) {
+        const t3 = '◆ ' + sq.name + '：' + sq.text, y3 = this.stackY + 8 * s, w3 = Math.min(g.measureText(t3).width + 16 * s, this.sw);
+        g.fillStyle = 'rgba(34,26,4,0.66)'; g.fillRect(this.sx - w3 / 2, y3 - 8 * s, w3, 16 * s);
+        g.fillStyle = '#ffd35a'; g.fillText(t3, this.sx, y3, w3 - 10 * s);
+        this.stackY += 18 * s;
+      }
       if (th.length) {
         const t2 = '⚠ ' + th.join('  ·  ');
         const y2 = this.stackY + 8 * s;
@@ -738,6 +746,36 @@
           g.beginPath(); g.moveTo(12 * s, 0); g.lineTo(-6 * s, -8 * s); g.lineTo(-6 * s, 8 * s); g.closePath(); g.fill();
           g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
           g.textBaseline = 'top'; g.fillText(txt, x, y + 12 * s);
+        }
+        g.restore();
+      }
+    }
+    // 支線任務目標：黃色方框＋名稱與距離；在畫面外時在視野邊緣畫箭頭
+    sideMarkers() {
+      const T = this.world.theater;
+      if (!T || this.world.mission !== T || !FL.sidequests) return;
+      const L = FL.sidequests.marks(T, this.world);
+      if (!L.length) return;
+      const g = this.g, s = this.s, P = this.P;
+      for (const m of L) {
+        const R = m.pos.dist(P.pos), p = this.R.project(m.pos), col = m.ok ? '#7fe0ff' : '#ffd35a';
+        const txt = m.label + ' ' + (this.metric ? (R / 1000).toFixed(1) + ' km' : (R / 1852).toFixed(1) + ' nm');
+        g.save(); g.shadowBlur = 0; g.globalAlpha = 0.95; g.strokeStyle = col; g.fillStyle = col; g.lineWidth = 2 * s;
+        g.font = `700 ${Math.round(12 * s)}px "PingFang TC", "Noto Sans TC", sans-serif`; g.textAlign = 'center';
+        if (p && p.x > 20 && p.y > 20 && p.x < this.W - 20 && p.y < this.vb(p.x) - 20) {
+          if (!this.inScope(p)) {
+            const b = 13 * s, c = 5 * s;
+            g.beginPath(); for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { g.moveTo(p.x + sx * b, p.y + sy * (b - c)); g.lineTo(p.x + sx * b, p.y + sy * b); g.lineTo(p.x + sx * (b - c), p.y + sy * b); } g.stroke();
+            g.textBaseline = 'bottom'; g.fillText(txt, p.x, p.y - b - 2 * s);
+          }
+        } else {
+          const rel = P.q.invRotate(Vec3.sub(m.pos, P.pos));
+          const a = Math.atan2(-rel.y, rel.x), cx = this.ax, cy = this.ay, rr = this.dk ? Math.min(this.W / 2, cy, this.vb(cx) - cy) * 0.86 : Math.min(this.W, this.H) * 0.41;
+          const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
+          g.translate(x, y); g.rotate(a);
+          g.beginPath(); g.moveTo(13 * s, 0); g.lineTo(-6 * s, -8 * s); g.lineTo(-2 * s, 0); g.lineTo(-6 * s, 8 * s); g.closePath(); g.fill();
+          g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+          g.textBaseline = y > cy ? 'bottom' : 'top'; g.fillText(txt, clamp(x, 60 * s, this.W - 60 * s), y + (y > cy ? -12 : 12) * s);
         }
         g.restore();
       }

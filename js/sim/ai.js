@@ -72,7 +72,11 @@
         if (d < bd) { bd = d; best = h; }
       }
       const cur = this.target;
-      if (cur && cur.alive && cur.pos.dist(ac.pos) < 120000 && best && best !== cur && bd > cur.pos.dist(ac.pos) * 0.72) {
+      // 指定的優先目標（支線任務：攔截機衝著運輸機去）：只要它還活著就不換
+      if (this.focus) { if (this.focus.alive && !this.focus.gone) { best = this.focus; bd = best.pos.dist(ac.pos); } else this.focus = null; }
+      if (this.focus) {
+        if (this.target !== best) { this.target = best; this.shotAt = null; }
+      } else if (cur && cur.alive && cur.pos.dist(ac.pos) < 120000 && best && best !== cur && bd > cur.pos.dist(ac.pos) * 0.72) {
         // 現有目標仍合理：不換
       } else {
         this.target = best && bd < 120000 ? best : null;
