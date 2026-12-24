@@ -143,10 +143,11 @@
       else set(this.toneG.gain, 0);
       // 警告分級：飛彈越近交替越快；拉起警告較慢較低
       if (s.missileWarn) {
-        const rate = s.warnDist > 9000 ? 5 : s.warnDist > 4500 ? 7 : 10;
+        // 末段（該急轉、投放反制了）：更快、更尖、稍微大聲
+        const rate = s.warnHot ? 15 : s.warnDist > 9000 ? 5 : s.warnDist > 4500 ? 7 : 10;
         const on = Math.floor(t * rate) % 2 === 0;
-        set(this.warnOsc.frequency, on ? 1250 : 880, 0.005);
-        set(this.warnG.gain, 0.038, 0.008);
+        set(this.warnOsc.frequency, on ? (s.warnHot ? 1560 : 1250) : 880, 0.005);
+        set(this.warnG.gain, s.warnHot ? 0.05 : 0.038, 0.008);
       } else if (s.pullUp) {
         set(this.warnOsc.frequency, 620, 0.01);
         set(this.warnG.gain, Math.floor(t * 3.2) % 2 ? 0.04 : 0, 0.005);

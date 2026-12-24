@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=B612:wght@400;700&family=Barlow+Condensed:wght@500;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=20261224d">
+<link rel="stylesheet" href="css/style.css?v=20261225a">
 </head>
 <body>
 <div id="safe-probe" aria-hidden="true"></div>
@@ -113,7 +113,8 @@
           <tr><th>噴射背包 / 特殊飛行單位（機庫購買）</th><td><kbd>↑</kbd> 上升 · <kbd>↓</kbd> 下降 · <kbd>←</kbd> <kbd>→</kbd> 轉向 · 油門 = 速度（收到 0 懸停）· <kbd>B</kbd> 立刻懸停 · 手持火箭筒用 <kbd>Tab</kbd> 切換</td></tr>
           <tr><th>自動降落</th><td><kbd>J</kbd> 自動駕駛帶你降落在基地或友軍航艦並停妥（動駕駛桿即解除）</td></tr>
           <tr><th>空對地（AGM-65）</th><td><kbd>Tab</kbd> 選擇 AGM-65 → <kbd>T</kbd> 鎖定地面 / 海上目標 → 機頭對準後 <kbd>Space</kbd> 發射</td></tr>
-          <tr><th>熱焰彈 + 干擾絲</th><td><kbd>C</kbd>（按住連續投放）</td></tr>
+          <tr><th>熱焰彈 + 干擾絲</th><td><kbd>C</kbd>（按住連續投放；干擾絲只在有雷達威脅時才跟著丟，不會白白灑光）</td></tr>
+          <tr><th>躲飛彈</th><td>出現 <b>MISSILE</b> 警告就<b>急轉</b>並投放熱焰彈，直直飛一定被打中。畫面邊緣閃紅光、出現「急轉＋熱焰！」代表飛彈快到了——最後這 2 秒轉得越急越容易甩開。雷達飛彈在你<b>側飛</b>（讓它在 3 / 9 點鐘方向）時最容易被干擾絲騙走。難度越低越好躲</td></tr>
           <tr><th>起落架</th><td><kbd>G</kbd></td></tr>
           <tr><th>減速板 / 地面煞車</th><td><kbd>B</kbd></td></tr>
           <tr><th>視角 / 追蹤目標 / 放大</th><td><kbd>V</kbd> · <kbd>L</kbd> · <kbd>Z</kbd>，滑鼠拖曳環視、雙擊回正</td></tr>
@@ -216,71 +217,71 @@
   <button id="t-pause" data-key="KeyP" aria-label="暫停">Ⅱ</button>
 </div>
 
-<script src="js/core/math.js?v=20261224d"></script>
-<script src="js/core/noise.js?v=20261224d"></script>
-<script src="js/world/terrain.js?v=20261224d"></script>
-<script src="js/render/gl.js?v=20261224d"></script>
-<script src="js/render/shaders.js?v=20261224d"></script>
-<script src="js/render/material.js?v=20261224d"></script>
-<script src="js/render/forge.js?v=20261224d"></script>
-<script src="js/render/depot.js?v=20261224d"></script>
-<script src="js/render/renderer.js?v=20261224d"></script>
-<script src="js/render/hd_util.js?v=20261224d"></script>
-<script src="js/render/hd_air.js?v=20261224d"></script>
-<script src="js/render/hd_air2.js?v=20261224d"></script>
-<script src="js/render/hd_heavy.js?v=20261224d"></script>
-<script src="js/render/hd_ground.js?v=20261224d"></script>
-<script src="js/render/hd_sea.js?v=20261224d"></script>
-<script src="js/render/hd_folk.js?v=20261224d"></script>
-<script src="js/render/hd_cockpit.js?v=20261224d"></script>
-<script src="js/render/hd_deck.js?v=20261224d"></script>
-<script src="js/render/hd_wood.js?v=20261224d"></script>
-<script src="js/render/hd_craft.js?v=20261224d"></script>
-<script src="js/render/hd_beast.js?v=20261224d"></script>
-<script src="js/render/hd_dragon.js?v=20261224d"></script>
-<script src="js/render/hd_sites.js?v=20261224d"></script>
-<script src="js/render/hd_eggs.js?v=20261224d"></script>
-<script src="js/render/hd_eggs2.js?v=20261224d"></script>
-<script src="js/render/hd_eggs3.js?v=20261224d"></script>
-<script src="js/render/hd_base.js?v=20261224d"></script>
-<script src="js/render/rigs.js?v=20261224d"></script>
-<script src="js/render/scenery.js?v=20261224d"></script>
-<script src="js/render/woods.js?v=20261224d"></script>
-<script src="js/render/cockpit.js?v=20261224d"></script>
-<script src="js/render/effects.js?v=20261224d"></script>
-<script src="js/sim/geodata.js?v=20261224d"></script>
-<script src="js/sim/atmosphere.js?v=20261224d"></script>
-<script src="js/sim/aircraft.js?v=20261224d"></script>
-<script src="js/sim/weapons.js?v=20261224d"></script>
-<script src="js/sim/ai.js?v=20261224d"></script>
-<script src="js/sim/avionics.js?v=20261224d"></script>
-<script src="js/sim/world.js?v=20261224d"></script>
-<script src="js/sim/santa.js?v=20261224d"></script>
-<script src="js/sim/eggs.js?v=20261224d"></script>
-<script src="js/sim/types2.js?v=20261224d"></script>
-<script src="js/sim/ground.js?v=20261224d"></script>
-<script src="js/sim/carrier.js?v=20261224d"></script>
-<script src="js/sim/pursuit.js?v=20261224d"></script>
-<script src="js/sim/autoland.js?v=20261224d"></script>
-<script src="js/sim/assist.js?v=20261224d"></script>
-<script src="js/sim/birds.js?v=20261224d"></script>
-<script src="js/sim/supply.js?v=20261224d"></script>
-<script src="js/sim/secrets.js?v=20261224d"></script>
-<script src="js/sim/wonders.js?v=20261224d"></script>
-<script src="js/sim/jetpack.js?v=20261224d"></script>
-<script src="js/sim/flyers.js?v=20261224d"></script>
-<script src="js/sim/hangar.js?v=20261224d"></script>
-<script src="js/sim/missions.js?v=20261224d"></script>
-<script src="js/sim/missions2.js?v=20261224d"></script>
-<script src="js/sim/bosses.js?v=20261224d"></script>
-<script src="js/sim/eagle.js?v=20261224d"></script>
-<script src="js/sim/dragon.js?v=20261224d"></script>
-<script src="js/sim/campaign.js?v=20261224d"></script>
-<script src="js/sim/tutorial.js?v=20261224d"></script>
-<script src="js/ui/input.js?v=20261224d"></script>
-<script src="js/ui/hud.js?v=20261224d"></script>
-<script src="js/ui/deck.js?v=20261224d"></script>
-<script src="js/audio/audio.js?v=20261224d"></script>
-<script src="js/main.js?v=20261224d"></script>
+<script src="js/core/math.js?v=20261225a"></script>
+<script src="js/core/noise.js?v=20261225a"></script>
+<script src="js/world/terrain.js?v=20261225a"></script>
+<script src="js/render/gl.js?v=20261225a"></script>
+<script src="js/render/shaders.js?v=20261225a"></script>
+<script src="js/render/material.js?v=20261225a"></script>
+<script src="js/render/forge.js?v=20261225a"></script>
+<script src="js/render/depot.js?v=20261225a"></script>
+<script src="js/render/renderer.js?v=20261225a"></script>
+<script src="js/render/hd_util.js?v=20261225a"></script>
+<script src="js/render/hd_air.js?v=20261225a"></script>
+<script src="js/render/hd_air2.js?v=20261225a"></script>
+<script src="js/render/hd_heavy.js?v=20261225a"></script>
+<script src="js/render/hd_ground.js?v=20261225a"></script>
+<script src="js/render/hd_sea.js?v=20261225a"></script>
+<script src="js/render/hd_folk.js?v=20261225a"></script>
+<script src="js/render/hd_cockpit.js?v=20261225a"></script>
+<script src="js/render/hd_deck.js?v=20261225a"></script>
+<script src="js/render/hd_wood.js?v=20261225a"></script>
+<script src="js/render/hd_craft.js?v=20261225a"></script>
+<script src="js/render/hd_beast.js?v=20261225a"></script>
+<script src="js/render/hd_dragon.js?v=20261225a"></script>
+<script src="js/render/hd_sites.js?v=20261225a"></script>
+<script src="js/render/hd_eggs.js?v=20261225a"></script>
+<script src="js/render/hd_eggs2.js?v=20261225a"></script>
+<script src="js/render/hd_eggs3.js?v=20261225a"></script>
+<script src="js/render/hd_base.js?v=20261225a"></script>
+<script src="js/render/rigs.js?v=20261225a"></script>
+<script src="js/render/scenery.js?v=20261225a"></script>
+<script src="js/render/woods.js?v=20261225a"></script>
+<script src="js/render/cockpit.js?v=20261225a"></script>
+<script src="js/render/effects.js?v=20261225a"></script>
+<script src="js/sim/geodata.js?v=20261225a"></script>
+<script src="js/sim/atmosphere.js?v=20261225a"></script>
+<script src="js/sim/aircraft.js?v=20261225a"></script>
+<script src="js/sim/weapons.js?v=20261225a"></script>
+<script src="js/sim/ai.js?v=20261225a"></script>
+<script src="js/sim/avionics.js?v=20261225a"></script>
+<script src="js/sim/world.js?v=20261225a"></script>
+<script src="js/sim/santa.js?v=20261225a"></script>
+<script src="js/sim/eggs.js?v=20261225a"></script>
+<script src="js/sim/types2.js?v=20261225a"></script>
+<script src="js/sim/ground.js?v=20261225a"></script>
+<script src="js/sim/carrier.js?v=20261225a"></script>
+<script src="js/sim/pursuit.js?v=20261225a"></script>
+<script src="js/sim/autoland.js?v=20261225a"></script>
+<script src="js/sim/assist.js?v=20261225a"></script>
+<script src="js/sim/birds.js?v=20261225a"></script>
+<script src="js/sim/supply.js?v=20261225a"></script>
+<script src="js/sim/secrets.js?v=20261225a"></script>
+<script src="js/sim/wonders.js?v=20261225a"></script>
+<script src="js/sim/jetpack.js?v=20261225a"></script>
+<script src="js/sim/flyers.js?v=20261225a"></script>
+<script src="js/sim/hangar.js?v=20261225a"></script>
+<script src="js/sim/missions.js?v=20261225a"></script>
+<script src="js/sim/missions2.js?v=20261225a"></script>
+<script src="js/sim/bosses.js?v=20261225a"></script>
+<script src="js/sim/eagle.js?v=20261225a"></script>
+<script src="js/sim/dragon.js?v=20261225a"></script>
+<script src="js/sim/campaign.js?v=20261225a"></script>
+<script src="js/sim/tutorial.js?v=20261225a"></script>
+<script src="js/ui/input.js?v=20261225a"></script>
+<script src="js/ui/hud.js?v=20261225a"></script>
+<script src="js/ui/deck.js?v=20261225a"></script>
+<script src="js/audio/audio.js?v=20261225a"></script>
+<script src="js/main.js?v=20261225a"></script>
 </body>
 </html>

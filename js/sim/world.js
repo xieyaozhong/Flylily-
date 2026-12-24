@@ -25,7 +25,10 @@
       this.soundQ = [];
       this.player = null;
       this.avionics = null;
-      this.stats = { kills: 0, groundKills: 0, missiles: 0, missileHits: 0, rounds: 0, gunHits: 0, maxG: 1, flight: 0, landing: null };
+      this.stats = { kills: 0, groundKills: 0, missiles: 0, missileHits: 0, rounds: 0, gunHits: 0, maxG: 1, flight: 0, landing: null, dodged: 0 };
+      // 閃避難度（熱焰彈 / 干擾絲的效果、急轉甩開飛彈的機率）：見 weapons.js 的 DODGE
+      this.dodge = FL.DODGE[this.settings.difficulty] || FL.DODGE.veteran;
+      this.pTurn = 0; this.pTurnF = 0;
       this.mission = null;
       this.over = null;
       this.weather = FL.weather.WEATHER;
@@ -61,6 +64,7 @@
     }
     setPlayer(ac) {
       this.player = ac;
+      this._pv = null; this.pTurn = 0; this.pTurnF = 0;
       ac.isPlayer = true;
       if (!this.aircraft.includes(ac)) this.aircraft.push(ac);
       this.avionics = new FL.Avionics(ac, this);
@@ -122,14 +126,16 @@
         this.flares.push(f);
         for (const m of this.missiles) {
           if (!m.alive || m.target !== ac || m.d.seeker !== 'IR') continue;
-          let p = m.dud ? 0.85 : 0.5 * (1 - m.d.ccm) * (ac.eng.ab > 0.05 ? 0.5 : 1);
-          if (m.pos.dist(ac.pos) < 600) p *= 0.5;
+          const ez = ac === this.player ? this.dodge : null;   // 玩家的熱焰彈依難度比較有效；電腦的照舊
+          let p = m.dud ? 0.85 : (ez ? ez.flare : 0.5) * (1 - m.d.ccm) * (ac.eng.ab > 0.05 ? (ez ? ez.ab : 0.5) : 1);
+          if (m.pos.dist(ac.pos) < (ez ? ez.nearR : 600)) p *= ez ? ez.near : 0.5;
           if (ac.evade) p = Math.min(0.95, p * (1 + ac.evade * 2.5));   // 閃避能力升級：熱焰彈更有效
-          if (Math.random() < p) { m.origTarget = ac; m.target = f; }
+          if (Math.random() < p) { m.origTarget = ac; m.target = f; if (ez) this.onEvade(m, 'flare'); }
         }
       } else {
         if (ac.chaff <= 0) return;
         ac.chaff--;
+        ac.lastChaffT = this.time;
         this.fx.chaff(pos, ac.vel);
         const dcy = { pos, vel: ac.vel.clone().scale(0.15), t: 0, life: 3, alive: true, isChaff: true };
         this.decoys.push(dcy);
@@ -139,10 +145,11 @@
         };
         for (const m of this.missiles) {
           if (!m.alive || m.target !== ac || m.d.seeker !== 'ARH') continue;
-          if (m.mode !== 'active' || this.time - (m.lastChaffT || -9) < 1.0) continue;
+          if (m.mode !== 'active' || (m.lastChaffT !== undefined && this.time - m.lastChaffT < 1.0)) continue;
           m.lastChaffT = this.time;
-          const p = (notch(m.pos) ? 0.42 : 0.06) * (1 - m.d.ccm) * 2;
-          if (Math.random() < p) { m.origTarget = ac; m.target = dcy; }
+          const k = ac === this.player ? this.dodge.chaff : null;   // 玩家的干擾絲依難度比較有效
+          const p = (notch(m.pos) ? (k ? k[0] : 0.42) : (k ? k[1] : 0.06)) * (1 - m.d.ccm) * 2;
+          if (Math.random() < p) { m.origTarget = ac; m.target = dcy; if (k) this.onEvade(m, 'chaff'); }
         }
         for (const a of this.aircraft) {
           if (a.side === ac.side || !a.alive || !a.radar || a.radar.target !== ac) continue;
@@ -161,6 +168,57 @@
         }
       }
       if (ac === this.player) this.sound('cm');
+    }
+
+    // 干擾絲現在丟有沒有用：有主動雷達飛彈正在追（而且不在剛被干擾過的冷卻中），或正被雷達鎖定。
+    // 反制鍵靠它決定要不要連干擾絲一起丟——沒有雷達威脅時只丟熱焰彈，按住不放也不會把干擾絲白白灑光。
+    // hold：按住連發時，為了「解除雷達鎖定」而丟的干擾絲每 1.5 秒最多一包。
+    chaffUseful(ac, hold) {
+      for (const m of this.missiles) {
+        if (m.alive && m.target === ac && m.d.seeker === 'ARH' && m.mode === 'active' && (m.lastChaffT === undefined || this.time - m.lastChaffT >= 1.0)) return true;
+      }
+      if (hold && ac.lastChaffT !== undefined && this.time - ac.lastChaffT < 1.5) return false;
+      for (const a of this.aircraft) if (a.side !== ac.side && a.alive && a.radar && a.radar.target === ac) return true;
+      for (const u of this.ground) if (u.alive && u.radar && u.radar.target === ac) return true;
+      return false;
+    }
+
+    // 熱焰彈現在丟有沒有用：偵測到的來襲飛彈全是雷達導引的，丟了也是浪費（按住連發時用來省熱焰彈）。
+    // 沒開飛彈接近警告（MAWS）就看不到紅外線飛彈，那就一律照丟。
+    flareUseless(ac) {
+      if (!this.settings.maws) return false;
+      let radar = false;
+      for (const m of this.missiles) {
+        if (!m.alive || m.target !== ac || m.owner === ac) continue;
+        if (m.d.seeker === 'ARH') radar = true;
+        else if (m.pos.dist(ac.pos) < 8000) return false;
+      }
+      return radar;
+    }
+
+    // 統計：追過玩家、最後沒打中的敵方飛彈算一次成功閃避（每枚只算一次）
+    tallyDodge(m) {
+      m.tallied = true;
+      const pl = this.player;
+      if (!pl || !pl.alive || m.dud || m.origTarget !== pl || m.owner === pl) return;
+      if (!pl.invulnerable) this.stats.dodged = (this.stats.dodged || 0) + 1;
+      // 沒靠誘餌也沒觸發急轉判定，飛彈自己追丟了（目標跑出尋標器視野）：近距離才提示，遠處追丟的不吵玩家
+      if (m.mode === 'lost' && m.alive && !m.evadeSaid && m.pos.dist(pl.pos) < 8000) this.onEvade(m, 'lost');
+    }
+
+    // 玩家騙走 / 甩開了一枚飛彈：明確告訴玩家哪一招奏效
+    onEvade(m, how) {
+      if (m.dud) return;   // 教學用的訓練彈由教學流程自己說明
+      m.evadeSaid = true;
+      const text = how === 'flare' ? '飛彈被熱焰彈騙走了！' : how === 'chaff' ? '飛彈被干擾絲騙走了！' : how === 'turn' ? '急轉甩開了飛彈！' : '飛彈追丟了！';
+      if (this._evText === text && this.time - this._evT < 0.4) return;   // 一顆誘餌同時騙走兩枚：訊息只說一次
+      this._evText = text; this._evT = this.time;
+      this.msg(text, 'ok', how === 'turn' ? 3 : 2.5);
+      if (how === 'turn') this.sound('whoosh');
+    }
+    onReacquire(m) {
+      if (m.dud || !m.target || m.target !== this.player) return;
+      this.msg('飛彈又追上來了！', 'alert', 2.5);
     }
 
     // 聖誕老人的禮物：同時是熱焰彈與干擾絲（魔法）
@@ -224,6 +282,8 @@
       if (m.d.gift) this.fx.confetti(m.pos, m.vel);
       this.sound('boom', { pos: m.pos.clone(), size: 0.6 });
       if (m.dud) { if (m.target === this.player) this.msg('訓練飛彈引爆（無傷害）', 'dim', 2.5); return; }
+      if (m.beaten) return;   // 被急轉甩開後的自毀：不造成傷害
+      const pl = this.player, hp0 = pl ? pl.hp : 0;
       if (this.birds) this.birds.blast(m.pos, m.d.lethal * 1.5, m.owner === this.player);
       let hitAny = false;
       for (const u of this.ground) {
@@ -260,6 +320,7 @@
         if (wasAlive && !a.alive) this.onKill(a, m.owner, m.d.rocket ? m.d.name : m.type);
         else if (a === this.player) this.msg('機體受損！', 'alert');
       }
+      if (!m.tallied && pl && pl.hp >= hp0) this.tallyDodge(m);   // 在誘餌旁引爆、或純粹沒追上
       if (m.owner === this.player) {
         if (hitAny) this.stats.missileHits++;
         else if (m.target && !m.target.isFlare && !m.target.isChaff) this.msg(m.type + ' 未命中', 'dim', 2);
@@ -672,10 +733,21 @@
         this.emitFx(ac, dt);
         this.handleEvents(ac);
       }
+      // 玩家的急轉程度：速度向量的轉向率，4°/s 以下不算、10°/s 以上算滿（末段甩開飛彈用）。
+      // 簡易操控推滿側桿、或壓大坡度拉滿桿，在多數速度下都有 10°/s 以上；輕輕帶桿的緩轉不算
+      const pl = this.player;
+      if (pl && pl.alive && !pl.onGround) {
+        const v = pl.vel, pv = this._pv || (this._pv = v.clone());
+        const w = Math.min(1.2, Vec3.sub(v, pv).cross(v).len() / (Math.max(v.lenSq(), 900) * dt));   // 上限防瞬間移動（重生、傳送）造成的假急轉
+        this.pTurn += (w - this.pTurn) * Math.min(1, dt / 0.3);
+        pv.copy(v);
+        this.pTurnF = clamp((this.pTurn / DEG - 4) / 6, 0, 1);
+      } else { this.pTurn = 0; this.pTurnF = 0; this._pv = null; }
       for (let i = this.missiles.length - 1; i >= 0; i--) {
         const m = this.missiles[i];
         if (!m.alive) { this.missiles.splice(i, 1); continue; }
         m.update(dt, this);
+        if (m.mode === 'lost' && !m.tallied) this.tallyDodge(m);   // 追丟了（被誘餌騙走後沒再抓回來、被急轉甩開、目標跑出尋標視野）
         m.fxAcc = (m.fxAcc || 0) + dt;
         if (m.d.gift || m.d.fireball) {
           // 禮物炸彈灑金粉、火球拖著火焰

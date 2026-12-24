@@ -18,7 +18,7 @@
     cam: { pos: new Vec3(0, 500, 3000), q: new Quat(), fov: 60 * DEG, near: 1.5 },
     camRel: null, flybyPos: null, orbitDist: 40,
     touchUI: false, settings: {}, mission: null, world: null, demo: null,
-    overT: null, lastCM: 0, allowPortrait: false, touchLook: null, frameEma: 1 / 60, dynT: 0, tutI: -1, msgTop: 0, tutBottom: 0,
+    overT: null, lastCM: 0, cmWas: false, allowPortrait: false, touchLook: null, frameEma: 1 / 60, dynT: 0, tutI: -1, msgTop: 0, tutBottom: 0,
     pursuit: null, autoland: null, scope: false, scopeView: null, scopeDir: null, scopeFov: null, lastDt: 1 / 60
   };
   const store = {
@@ -223,7 +223,7 @@
     game.pursuit = null; game.autoland = null; game.scope = false; game.scopeView = null; game.scopeDir = null;
     game.input.look.yaw = 0; game.input.look.pitch = 0;
     game.camRel = null; game.flybyPos = null;
-    game.overT = null;
+    game.overT = null; game.lastCM = -9; game.cmWas = false;
     game.state = 'playing';
     game.acc = 0;
     game.tutI = -1;
@@ -291,6 +291,7 @@
       ['剩餘燃油', Math.round(w.player.fuel * 2.20462).toLocaleString() + ' lb']
     ];
     if (S.groundKills) rows.splice(3, 0, ['摧毀地面 / 海上目標', String(S.groundKills)]);
+    if (S.dodged) rows.push(['閃過敵方飛彈', S.dodged + ' 枚']);
     if (S.landing) rows.push(['落地', S.landing.fpm + ' fpm（' + S.landing.grade + '）']);
     if (S.santa) rows.push(['彩蛋', '擊落聖誕老人 ✓']);
     if (S.ufo) rows.push(['彩蛋', '擊落 UFO ✓']);
@@ -308,7 +309,7 @@
       if (fp) {
         const esc = (t) => String(t).replace(/[<>&]/g, '');
         fpBox.innerHTML = '<div class="d-fp-head"><span>飛行點數</span><b>+' + fp.delta.toLocaleString() + '</b><small>累計 ' + fp.fp.toLocaleString() + ' 點 · 到選單「機庫」兌換升級與新機種</small></div>' +
-          '<div class="d-fp-list">' + fp.lines.map(l => '<span>' + esc(l[0]) + ' <b>+' + l[1] + '</b></span>').join('') + '</div>';
+          '<div class="d-fp-list">' + fp.lines.map(l => '<span>' + esc(l[0]) + ' <b>' + (l[1] < 0 ? '−' + (-l[1]) : '+' + l[1]) + '</b></span>').join('') + '</div>';
         fpBox.hidden = false;
       } else fpBox.hidden = true;
     }
@@ -407,8 +408,14 @@
     if (beamW) P.beamType = av.weapon;
     if (av.weapon === 'GUN') { P.trigger = !!inp.trigger; }
     else { P.trigger = false; if (!beamW && c.fire) { const n = w.missiles.length; av.fire(); if (w.missiles.length > n) vib(30); } }
-    if (c.cm || (inp.cmHeld && w.time - game.lastCM > 0.33)) {
-      w.dispense(P, 'flare'); w.dispense(P, 'chaff');
+    // 反制：按一下丟一顆熱焰彈，有雷達威脅時連干擾絲一起丟；按住每 0.5 秒連發。
+    // 連發時會看威脅種類省著用：只有雷達飛彈就不丟熱焰彈，干擾絲也只在騙得到的時候丟——按住不放也不會一下子灑光
+    const cmTap = (c.cm || (inp.cmHeld && !game.cmWas)) && Math.abs(w.time - game.lastCM) > 0.06;   // 剛按下的那一下（手把只有「按住」訊號，自己抓邊緣；0.06 秒內不重複算）
+    game.cmWas = !!inp.cmHeld;
+    if (cmTap || (inp.cmHeld && Math.abs(w.time - game.lastCM) > 0.5)) {
+      const hold = !cmTap;
+      if (!(hold && P.chaff > 0 && w.flareUseless(P))) w.dispense(P, 'flare');
+      if (w.chaffUseful(P, hold) || P.flares <= 0) w.dispense(P, 'chaff');
       game.lastCM = w.time;
     }
   }
@@ -1025,6 +1032,10 @@
     if (!togBtns.l) togBtns.l = $('#t-land');
     const w = game.world, P = w && w.player;
     const playing = !!(game.state === 'playing' && !game.paused && w && P);
+    // 飛彈來襲：浮動的「熱焰」鈕閃紅（座艙視角時鍵帽本身會閃，見 deck.js）
+    if (togBtns.c === undefined) togBtns.c = document.querySelector('#touch [data-key="KeyC"]');
+    const al = playing && P.alive && !!(w.avionics && w.avionics.missileWarn);
+    if (togBtns.c && togBtns.c.classList.contains('alarm') !== al) togBtns.c.classList.toggle('alarm', al);
     const show = playing && !!(w.supply && w.supply.canCall && (w.supply.needs(P) || w.tutorialSupply));
     if (togBtns.s.classList.contains('show') !== show) togBtns.s.classList.toggle('show', show);
     // 自動降落：需要補給、放下起落架、教學降落步驟時出現；進行中可再按解除
@@ -1052,7 +1063,7 @@
       active: P.alive || !P.crashed, cockpit: game.view === 'cockpit',
       rpm: P.alive ? P.eng.rpm : 0, ab: P.alive ? P.eng.ab : 0, qbar: P.data.qbar || 0,
       gun: P.firing, seeker: av.seeker.state, missileWarn: !!av.missileWarn && P.alive, pullUp: game.hud.pullUp,
-      speed: P.data.V || 0, nz: P.nz || 1, warnDist: av.missileWarnDist || 99999,
+      speed: P.data.V || 0, nz: P.nz || 1, warnDist: av.missileWarnDist || 99999, warnHot: !!av.missileWarnHot,
       ufo: Math.max(game.ufoNear || 0, P.t.ufoHum && P.alive ? 0.6 + P.ctl.throttle * 0.4 : 0),
       engMul: P.t.engSound !== undefined ? P.t.engSound : 1,
       beam: P.beamFiring ? (P.beamVis && P.beamVis.cfg.kind === 'breath' ? 2 : 1) : 0

@@ -194,6 +194,7 @@
     if (w.birds && w.birds.kills) add('打下鳥 ×' + w.birds.kills, Math.min(w.birds.kills, 30));
     add('飛行 ' + Math.floor(S.flight / 60) + ' 分 ' + Math.floor(S.flight % 60) + ' 秒', Math.min(90, Math.floor(S.flight / 20)));
     if (S.landing) add('落地（' + S.landing.grade + '）', LAND[S.landing.grade] || 0);
+    if (S.dodged) add('閃過敵方飛彈 ×' + S.dodged, Math.min(S.dodged, 12) * 5);
     if (S.missiles >= 4 && S.missileHits / S.missiles >= 0.6) add('飛彈命中率 ' + Math.round(S.missileHits / S.missiles * 100) + '%', 30);
     const M = w.missionObj, def = w.missionDef;
     if (w.over && w.over.result === 'win') w.fpWin = true;

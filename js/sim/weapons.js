@@ -56,6 +56,22 @@
     }
   };
 
+  /*
+   * 閃避難度：敵方飛彈「追玩家」時的讓步，依難度分級（越低階越好躲）。只影響打向玩家的飛彈，
+   * 玩家自己射出去的飛彈、電腦之間互射的都照舊。
+   *  flare  每顆熱焰彈騙走紅外線飛彈的基礎機率（再乘上 1 − 飛彈的抗干擾能力）
+   *  ab     開著後燃器時的折扣（尾焰太熱，熱焰彈比較騙不過）
+   *  near   飛彈已經貼到 nearR 公尺內才丟的折扣
+   *  chaff  每包干擾絲騙走主動雷達飛彈的基礎機率 [側飛（都卜勒 notch）, 其他方向]
+   *  reacq  誘餌燒完後，飛彈重新抓回玩家的機率
+   *  turn   撞擊前 win 秒內持續急轉，每秒甩開飛彈的機率強度（轉得越急、撐得越久越容易甩開）
+   */
+  const DODGE = {
+    rookie: { flare: 0.85, ab: 0.75, near: 0.6, nearR: 400, chaff: [0.55, 0.32], reacq: 0.15, turn: 0.3, win: 2.4 },
+    veteran: { flare: 0.7, ab: 0.65, near: 0.55, nearR: 500, chaff: [0.48, 0.18], reacq: 0.28, turn: 0.2, win: 2.2 },
+    ace: { flare: 0.56, ab: 0.55, near: 0.5, nearR: 600, chaff: [0.42, 0.08], reacq: 0.4, turn: 0.12, win: 1.8 }
+  };
+
   function missileCd0(M) {
     if (M < 0.8) return 0.30;
     if (M < 1.1) return 0.30 + 0.25 * smoothstep(0.8, 1.1, M);
@@ -148,8 +164,10 @@
         // 誘餌燃盡：若原目標仍在尋標視野內，有機會重新捕獲
         const o = this.origTarget;
         const rng = d.seeker === 'IR' ? d.range : d.active;
-        if ((tgt.isFlare || tgt.isChaff) && o && o.alive && this.canSee(o, rng) && Math.random() < 0.45) {
+        const ez = o && o.isPlayer && world && world.dodge;
+        if ((tgt.isFlare || tgt.isChaff) && o && o.alive && this.canSee(o, rng) && Math.random() < (ez ? ez.reacq : 0.45)) {
           this.target = o; this.mode = d.seeker === 'IR' ? 'track' : 'active';
+          if (ez && world.onReacquire) world.onReacquire(this);
         } else { this.target = null; this.mode = 'lost'; }
       }
       if (this.known && this.mode !== 'lost') { tp = this.known.pos.clone(); tv = this.known.vel.clone(); }
@@ -171,6 +189,18 @@
         aCmd.copy(omega.cross(rh).scale(d.N * Math.max(Vc, 150)));
         aCmd.y += G; // 重力補償
         this.timeToGo = Vc > 1 ? R / Vc : 99;
+        // 末段急轉甩開（只對追玩家的飛彈）：撞擊前幾秒內轉得越急、撐得越久，尋標器越容易追丟。
+        // 追丟後飛彈直直衝過去，在身後自毀。
+        const T = this.target, ez = world && world.dodge;
+        if (ez && T && T.isPlayer && !this.dud && this.timeToGo < ez.win && this.timeToGo > 0.25 && world.pTurnF > 0) {
+          if (this.beatAt === undefined) this.beatAt = -Math.log(1 - Math.random());
+          this.beat = (this.beat || 0) + ez.turn * (1 + (T.evade || 0) * 1.5) * world.pTurnF * dt;
+          if (this.beat >= this.beatAt) {
+            this.beaten = true; this.beatT = this.t; this.beatLife = clamp(this.timeToGo + 0.3, 0.5, 3.2);
+            this.mode = 'lost'; this.target = null;
+            if (world.onEvade) world.onEvade(this, 'turn');
+          }
+        }
       } else if (this.t > 0.3) {
         aCmd.y += G * 0.6;
       }
@@ -221,6 +251,7 @@
       // ---- 其他終止條件 ----
       const ground = FL.terrain.surface(this.pos.x, this.pos.z);
       if (this.pos.y < ground) { this.pos.y = ground; this.detonate(world, Infinity, true); return; }
+      if (this.beaten && this.t - this.beatT > this.beatLife) { this.detonate(world, Infinity); return; }
       if (this.t > d.life || (this.t > d.ignite + d.burn + 2 && V < (d.minV || 180))) { this.detonate(world, Infinity); return; }
     }
 
@@ -269,6 +300,7 @@
   }
 
   FL.MISSILES = MISSILES;
+  FL.DODGE = DODGE;
   FL.Missile = Missile;
   FL.weapons = { stepBullet, segSphere, dlz, missileCd0 };
 })(window.FL);
