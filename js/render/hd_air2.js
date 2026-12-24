@@ -18,7 +18,7 @@
     const parts = { fl: P.gap, st: 1 };
     void parts;
     HINGE[pre + '_fl'] = surfPart(pre + '_fl', P.wing[0], P.wing[1], P.gap, P.mWing);
-    HINGE[pre + '_st'] = surfPart(pre + '_st', P.stab[0], P.stab[1], { s0: 0, s1: 1, c0: 0, c1: 1, h: P.stabH || 0.5 }, P.mStab || P.mWing, { tip: 1, nc: 16 });
+    if (P.stab) HINGE[pre + '_st'] = surfPart(pre + '_st', P.stab[0], P.stab[1], { s0: 0, s1: 1, c0: 0, c1: 1, h: P.stabH || 0.5 }, P.mStab || P.mWing, { tip: 1, nc: 16 });      // 無尾三角翼沒有平尾
     HINGE[pre + '_ru'] = surfPart(pre + '_ru', P.fin[0], P.fin[1], P.rud, P.mFin, { one: P.fin[0].x === 0 ? 1 : 0, extra: P.rudDeco });
     def(pre + '_noz', (mb) => nozzle(mb, P.noz.r0, P.noz.r1, P.noz.L, P.noz));
     def(pre, (mb) => {
@@ -32,7 +32,7 @@
         if (P.lerx) mb.wing(P.lerx[0], P.lerx[1], P.mWing, { nc: 12, ns: 5, le: 0.2, tip: 0 });
         if (P.vent) mb.wing(P.vent[0], P.vent[1], P.mBelly, { nc: 10, ns: 4 });
         if (P.fin[0].x) wingWithGaps(mb, P.fin[0], P.fin[1], P.mFin, [P.rud], { ns: 14 });
-        if (lo) { mb.wing(P.stab[0], P.stab[1], P.mWing, { nc: 6, ns: 2 }); for (const p of P.nozAt) if (p[0] > 0) mb.at({ p }, () => nozzle(mb, P.noz.r0, P.noz.r1, P.noz.L)); }
+        if (lo) { if (P.stab) mb.wing(P.stab[0], P.stab[1], P.mStab || P.mWing, { nc: 6, ns: 2 }); for (const p of P.nozAt) if (p[0] > 0) mb.at({ p }, () => nozzle(mb, P.noz.r0, P.noz.r1, P.noz.L)); }
         for (const p of P.pylons || []) pylon(mb, p[0], p[1], p[2], p[3], p[4], P.mBelly);
         if (P.rail) tipRail(mb, P.rail[0], P.rail[1], P.rail[2], P.rail[3], P.mRail || P.mBelly);
         if (!lo) {
@@ -218,5 +218,5 @@
   const fr = [W(1.05, -0.01, -1.15, 4.25, 0.042), W(4.74, -0.01, 2.06, 1.0, 0.038)];
   def('f16roc', (mb) => { A.f16Body(mb, 'ROC'); mb.mir(() => { roundel(mb, wingAt(fr[0], fr[1], 3.05, 1.55, 1), 0.52); roundel(mb, wingAt(fr[0], fr[1], 3.05, 1.55, -1), 0.52); }); });
 
-  A.roundel = roundel; A.redStar = redStar; A.wingAt = wingAt; void TAU;
+  A.roundel = roundel; A.redStar = redStar; A.wingAt = wingAt; A.build = build; void TAU;
 })(typeof window !== 'undefined' ? window.FL : self.FL);

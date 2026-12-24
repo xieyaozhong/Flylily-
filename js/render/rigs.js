@@ -31,7 +31,9 @@
     su27: () => fighter('su27', { twin: 1, nose: 100, main: 96, noz: [[1.5, -0.2, 9.27], [-1.5, -0.2, 9.27]], extra: [['su27_sbU', H().su27_sbU, (s) => -s.sb * 54 * DEG, (s) => s.sb > 0.02]] }),
     mig29: () => fighter('mig29', { twin: 1, nose: -100, main: 96, noz: [[1.25, -0.18, 7.36], [-1.25, -0.18, 7.36]] }),
     idf: () => fighter('idf', { nose: 100, main: 96, noz: [[0.42, 0, 6.76], [-0.42, 0, 6.76]] }),
-    mig21: () => fighter('mig21', { nose: 100, main: 96, noz: [[0, 0, 6.72]] })
+    mig21: () => fighter('mig21', { nose: 100, main: 96, noz: [[0, 0, 6.72]] }),
+    m2000: () => fighter('m2000', { nose: 100, main: 96, noz: [[0, 0, 6.42]] }),
+    a10: () => fighter('a10', { twin: 1, nose: -100, main: -100, side: 1, noz: [[1.48, 1.02, 5.42], [-1.48, 1.02, 5.42]] })
   };
   const cache = {};
   const rig = (n) => (cache[n] !== undefined ? cache[n] : (cache[n] = defs[n] ? defs[n]() : null));

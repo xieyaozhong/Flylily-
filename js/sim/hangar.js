@@ -19,6 +19,10 @@
     const o = Object.assign(DEF(), d || {});
     o.up = Object.assign({}, UP0, o.up || {});
     o.found = o.found || {}; o.equip = o.equip || [];
+    o.off = Array.isArray(o.off) ? o.off : [];                                  // 已買但卸下的裝備
+    o.paint = o.paint && Array.isArray(o.paint.owned) ? o.paint : { owned: ['STD'], sel: 'STD' };
+    if (!o.paint.owned.includes('STD')) o.paint.owned.unshift('STD');
+    if (!o.paint.owned.includes(o.paint.sel)) o.paint.sel = 'STD';
     if (!Array.isArray(o.owned)) o.owned = ['F16'];
     if (!o.owned.includes('F16')) o.owned.unshift('F16');
     if (!o.owned.includes(o.sel)) o.sel = 'F16';
@@ -36,6 +40,10 @@
       desc: '1970 年代的輕型攔截機：直線加速快，但轉彎很掉速，只有 4 個掛點。' },
     { key: 'IDF', name: 'F-CK-1 經國號', price: 1500, tag: '國產戰機', st: [3, 4, 2, 3], chaseK: 0.75,
       desc: '雙發輕型戰機，靈活好飛、起降容易；4 個掛點。' },
+    { key: 'M2000', name: '幻象 2000-5（國軍）', price: 3000, tag: '三角翼', st: [5, 4, 3, 3], chaseK: 0.75,
+      desc: '無尾三角翼攔截機：爬升快、瞬間轉彎很猛，但大角度轉彎掉速也快，轉一圈就要補速度。8 個掛點、雙 30mm 機砲。' },
+    { key: 'A10', name: 'A-10C 雷霆二式', price: 3500, tag: '戰車殺手', st: [1, 3, 5, 5], chaseK: 1, armorBonus: 0.35,
+      desc: '對地攻擊機：機鼻 30mm 七管機砲 1,174 發，掃過去戰車也擋不住；鈦合金座艙（傷害再 -35%）、8 個掛點。很慢（極速約 720 km/h）、沒有後燃器，被敵機咬住只能靠急轉和熱焰彈。' },
     { key: 'MIG29', name: 'MiG-29A 支點', price: 2500, tag: '纏鬥高手', st: [4, 5, 3, 3], chaseK: 0.85,
       desc: '推重比高、近距纏鬥很強；30mm 機砲打一發就很痛。' },
     { key: 'SU27', name: 'Su-27 側衛', price: 4000, tag: '重型長程', st: [5, 4, 3, 5], chaseK: 1, armorBonus: 0.15,
@@ -60,7 +68,28 @@
     { key: 'LASER', name: '電漿雷射砲', price: 3500, needs: 'PLANE', needLabel: '戰機',
       desc: '裝在所有戰機上的新武器（Tab 切換）：按住開火射出一道光束，打到就持續傷害，射程 3 km、會微微自動對準。能量用完要等回充，機砲火力升級也會加強它。' },
     { key: 'RPG', name: '手持火箭筒', price: 1500, needs: 'JETPACK', needLabel: '噴射背包',
-      desc: '噴射背包專用：扛在肩上的火箭筒，6 發會追蹤的火箭彈（彈藥量升級每級 +3），飛機、戰車、船都打得動。' }
+      desc: '噴射背包專用：扛在肩上的火箭筒，6 發會追蹤的火箭彈（彈藥量升級每級 +3），飛機、戰車、船都打得動。' },
+    { key: 'RKT', name: '火箭莢艙', price: 1200, needs: 'PLANE', needLabel: '戰機',
+      desc: '兩個莢艙共 38 發 70mm 火箭，沒有導引：把抬頭顯示器上的圓形準星（落點）壓到目標上，按住開火連發。打車隊、防空砲、小艇很過癮。' },
+    { key: 'BOMB', name: 'Mk 82 炸彈', price: 1500, needs: 'PLANE', needLabel: '戰機',
+      desc: '4 顆 227 公斤炸彈（彈藥量升級每級 +2）。爆炸範圍大，一顆能炸掉擠在一起的好幾台車；看準星投彈，俯衝或低空飛越目標時最準。' },
+    { key: 'HARM', name: 'AGM-88 反輻射飛彈', price: 2500, needs: 'PLANE', needLabel: '戰機',
+      desc: '2 枚專打雷達的飛彈，射程 36 公里：防空飛彈車、防空砲、雷達站、軍艦都鎖得到。被雷達鎖定時直接發射，它會自己去找鎖你的那一台。' },
+    { key: 'ECM', name: '電戰莢艙', price: 2200, needs: 'PLANE', needLabel: '戰機',
+      desc: '掛著就有效：敵方雷達導引飛彈有 35% 機率在最後階段直接追丟；防空飛彈車要多花一半時間才能鎖定你。' }
+  ];
+  // 塗裝：整架飛機換色（所有飛行器通用）。c 是選單色票，tint 是乘在機身顏色上的倍率
+  const PAINTS = [
+    { key: 'STD', name: '原廠塗裝', price: 0, c: '#8e98a3', tint: null },
+    { key: 'SAND', name: '沙漠黃', price: 300, c: '#c9a56a', tint: [1.34, 1.10, 0.70] },
+    { key: 'JUNGLE', name: '叢林綠', price: 300, c: '#5f7f4c', tint: [0.66, 0.92, 0.52] },
+    { key: 'NAVY', name: '海軍藍', price: 300, c: '#3f5f9a', tint: [0.48, 0.68, 1.14] },
+    { key: 'SNOW', name: '雪地白', price: 400, c: '#e8edf2', tint: [1.55, 1.58, 1.62] },
+    { key: 'PINK', name: '櫻花粉', price: 400, c: '#e59ab8', tint: [1.58, 0.86, 1.08] },
+    { key: 'RED', name: '假想敵紅', price: 500, c: '#c4463c', tint: [1.38, 0.42, 0.36] },
+    { key: 'NIGHT', name: '夜襲黑', price: 500, c: '#2b2d33', tint: [0.30, 0.31, 0.35] },
+    { key: 'PURPLE', name: '紫電', price: 600, c: '#7b55b8', tint: [0.86, 0.56, 1.38] },
+    { key: 'GOLD', name: '黃金獎盃', price: 2000, c: '#d9b23a', tint: [1.78, 1.34, 0.42] }
   ];
   const UPGRADES = [
     { key: 'ammo', name: '彈藥量', prices: [300, 700, 1400],
@@ -108,6 +137,34 @@
   /* ================= 玩家飛行器 ================= */
   // 彈藥量升級多出來的飛彈掛在機腹
   const EXT = [[0.55, -0.85, 0.3], [-0.55, -0.85, 0.3], [0.55, -0.85, 2.3], [-0.55, -0.85, 2.3], [0, -1.0, 1.3], [0, -1.0, -1.0]];
+  // 加購武器的掛點（右側；左側鏡射）：harm 反輻射飛彈、pod 火箭莢艙、bomb 炸彈（前後兩排）、ecm 電戰莢艙
+  const AUX = {
+    F16: { harm: [3.2, -0.5, 1.0], pod: [2.07, -0.74, 0.45], bomb: [[0.3, -1.38, 0.2], [0.3, -1.38, 2.5]], ecm: [0.62, -1.02, -2.3] },
+    SU27: { harm: [6.2, -0.42, 2.5], pod: [4.25, -0.74, 1.0], bomb: [[1.5, -1.24, 0.6], [1.5, -1.24, 3.1]], ecm: [0.7, -1.05, -3.2] },
+    MIG29: { harm: [3.4, -0.6, 0.65], pod: [4.75, -0.55, 1.6], bomb: [[1.25, -1.2, 0.6], [1.25, -1.2, 2.9]], ecm: [0.62, -1.0, -2.6] },
+    MIG21: { harm: [2.25, -0.62, 1.2], pod: [1.15, -0.74, 0.3], bomb: [[0.3, -1.3, 0.5], [0.3, -1.3, 2.7]], ecm: [0.5, -0.85, -2.4] },
+    IDF: { harm: [2.3, -0.5, 0.8], pod: [1.45, -0.72, 0.3], bomb: [[0.3, -1.38, 0.2], [0.3, -1.38, 2.5]], ecm: [0.6, -0.98, -2.2] }
+  };
+  AUX.F16V = AUX.F16;
+  AUX.M2000 = { harm: [3.02, -0.58, 2.5], pod: [2.07, -0.76, 1.5], bomb: [[0.3, -1.36, 0.2], [0.3, -1.36, 2.5]], ecm: [0.55, -0.92, -2.4] };
+  AUX.A10 = { harm: [3.47, -0.80, 0.2], pod: [7.6, -0.42, 0.3], bomb: [[0.3, -1.36, 0.2], [0.3, -1.36, 2.5]], ecm: [0.95, -0.98, -2.6] };
+  const equipped = (k) => D.equip.includes(k) && !D.off.includes(k);
+  const paintOf = () => PAINTS.find(x => x.key === D.paint.sel) || PAINTS[0];
+  // 把加購的對地武器與莢艙掛上戰機
+  function mountExtras(p, key) {
+    const A = AUX[key] || AUX.F16, L = D.up;
+    p.pods = [];
+    const both = (q, f) => { f([q[0], q[1], q[2]]); f([-q[0], q[1], q[2]]); };
+    if (equipped('HARM')) both(A.harm, (q) => { p.loadout.push({ type: 'AGM-88', pos: q, fired: false }); p.pods.push({ mesh: 'PYL', pos: [q[0], q[1] + 0.137, q[2]] }); });
+    if (equipped('RKT')) both(A.pod, (q) => { p.pods.push({ mesh: 'LAU', pos: q }); for (let i = 0; i < 19; i++) p.loadout.push({ type: 'HYDRA', pos: [q[0], q[1], q[2] - 0.95], fired: false, hide: true }); });
+    if (equipped('BOMB')) {
+      const slots = []; for (const r of A.bomb) both(r, (q) => slots.push(q));
+      const n = 4 + 2 * L.ammo;
+      for (let i = 0; i < n; i++) { const q = slots[i % slots.length]; p.loadout.push({ type: 'MK-82', pos: q, fired: false, hide: i >= slots.length }); }
+      for (const q of slots) p.pods.push({ mesh: 'PYL', pos: [q[0], q[1] + 0.147, q[2]] });
+    }
+    if (equipped('ECM')) { p.pods.push({ mesh: 'ECMPOD', pos: A.ecm }); p.ecm = 0.35; }
+  }
   function playerType(key) {
     const base = T[key], c = craftOf(key), L = D.up;
     const t = Object.assign({}, base);
@@ -137,7 +194,8 @@
     p.supplyCdMul = Math.max(0.4, 1 - 8 * L.logistics / 40);
     p.groundTMul = Math.max(0.4, 1 - L.logistics / 5);
     // 光束武器：戰機加裝電漿雷射砲；飛龍 / 飛碟內建
-    const bm = p.t.beam ? FL.BEAMS[p.t.beam] : (!c.arcade && D.equip.includes('LASER') ? FL.BEAMS.LASER : null);
+    const bm = p.t.beam ? FL.BEAMS[p.t.beam] : (!c.arcade && equipped('LASER') ? FL.BEAMS.LASER : null);
+    const pt = paintOf(); if (pt.tint) p.livery = pt.tint;
     if (bm) {
       p.beams = {}; p.beams[bm.key] = Object.assign({}, bm, { dps: bm.dps * (1 + 0.2 * L.gunpow), pos: p.t.beamPos || p.t.gun.pos });
       p.energy = 100;
@@ -155,7 +213,7 @@
       p.spdMul = 1 + 0.1 * D.up.engine;
       p.loadout = [];
       const ms = p.t.missile;
-      if (key === 'JETPACK' && D.equip.includes('RPG')) {
+      if (key === 'JETPACK' && equipped('RPG')) {
         const n = 6 + 3 * D.up.ammo;
         for (let i = 0; i < n; i++) p.loadout.push({ type: 'RPG', pos: p.t.rpgPos, fired: false });
       } else if (ms) {
@@ -168,6 +226,7 @@
       FL.missionUtil.loadout(p, ld);
       const extra = 2 * D.up.ammo;
       for (let i = 0; i < extra && ld.length; i++) p.loadout.push({ type: ld[i % ld.length][0], pos: EXT[i], fired: false });
+      if (!(M && (M.id === 'pattern' || M.id === 'tutorial'))) mountExtras(p, key);      // 新手教學與起降訓練維持原廠掛載
       p.place(pos, hdg, 0, 0, speed, onGround);
       if (!onGround) { p.ctl.throttle = 0.72; p.eng.core = 0.9; }
     }
@@ -252,6 +311,10 @@
   function select(k) { if (!D.owned.includes(k)) return false; D.sel = k; save(); notify(); return true; }
   function buyEquip(k) { const e = EQUIP.find(x => x.key === k); if (!e || D.equip.includes(k) || !canEquip(e) || !spend(e.price)) return false; D.equip.push(k); save(); notify(); return true; }
   function canEquip(e) { return e.needs === 'PLANE' || D.owned.includes(e.needs); }
+  // 已買的裝備可以卸下 / 裝回（不想帶的武器就不會出現在武器切換裡）
+  function toggleEquip(k) { if (!D.equip.includes(k)) return false; const i = D.off.indexOf(k); if (i >= 0) D.off.splice(i, 1); else D.off.push(k); save(); notify(); return true; }
+  function buyPaint(k) { const x = PAINTS.find(q => q.key === k); if (!x || D.paint.owned.includes(k) || !spend(x.price)) return false; D.paint.owned.push(k); D.paint.sel = k; save(); notify(); return true; }
+  function selectPaint(k) { if (!D.paint.owned.includes(k)) return false; D.paint.sel = k; save(); notify(); return true; }
   function buyUpgrade(k) {
     const u = UPGRADES.find(x => x.key === k), L = D.up[k];
     if (!u || L >= u.prices.length || !spend(u.prices[L])) return false;
@@ -286,11 +349,18 @@
         '<small>' + (L ? '目前：' + esc(u.eff(L)) : '尚未升級') + (max ? '' : '<br>下一級：' + esc(u.eff(L + 1))) + '</small>' +
         (max ? '<span class="hg-using">已滿級</span>' : buyBtn('data-up="' + u.key + '"', u.prices[L], '升級')) + '</div>';
     }
-    h += '</div><h4 class="hg-h">裝備</h4><div class="hg-up">';
+    h += '</div><h4 class="hg-h">武器與裝備<small>買了就自動掛上；點「已裝備」可以卸下</small></h4><div class="hg-up">';
     for (const e of EQUIP) {
-      const own = D.equip.includes(e.key), can = canEquip(e);
-      h += '<div class="hg-row"><div class="hg-name"><b>' + esc(e.name) + '</b><span class="pips">' + esc(e.needLabel) + '</span></div><small>' + esc(e.desc) + '</small>' +
-        (own ? '<span class="hg-using">✓ 已擁有</span>' : !can ? '<button class="hg-buy poor" disabled>先買' + esc(e.needLabel) + '</button>' : buyBtn('data-eq="' + e.key + '"', e.price, '購買')) + '</div>';
+      const own = D.equip.includes(e.key), can = canEquip(e), off = D.off.includes(e.key);
+      h += '<div class="hg-row' + (own && off ? ' off' : '') + '"><div class="hg-name"><b>' + esc(e.name) + '</b><span class="pips">' + esc(e.needLabel) + '</span></div><small>' + esc(e.desc) + '</small>' +
+        (own ? '<button class="hg-sel hg-tg' + (off ? '' : ' on') + '" data-tg="' + e.key + '" aria-pressed="' + (off ? 'false' : 'true') + '">' + (off ? '已卸下' : '✓ 已裝備') + '</button>'
+          : !can ? '<button class="hg-buy poor" disabled>先買' + esc(e.needLabel) + '</button>' : buyBtn('data-eq="' + e.key + '"', e.price, '購買')) + '</div>';
+    }
+    h += '</div><h4 class="hg-h">塗裝<small>所有飛行器通用</small></h4><div class="hg-paint">';
+    for (const x of PAINTS) {
+      const own = D.paint.owned.includes(x.key), on = D.paint.sel === x.key, poor = !own && fp < x.price;
+      h += '<button class="' + (on ? 'on' : own ? 'own' : poor ? 'poor' : '') + '" data-pt="' + x.key + '"' + (poor ? ' disabled' : '') + '><i style="background:' + x.c + '"></i><b>' + esc(x.name) + '</b><small>' +
+        (on ? '使用中' : own ? '選用' : poor ? '還差 ' + num(x.price - fp) : num(x.price) + ' 點') + '</small></button>';
     }
     const nf = nFound(), next = MILES.find(m => nf < m[0]);
     h += '</div><h4 class="hg-h">彩蛋圖鑑<small>' + nf + ' / ' + EGGS.length + (next ? '　再 ' + (next[0] - nf) + ' 個就送 ' + num(next[1]) + ' 點' : '　全部找齊，傳奇飛行員！') + '</small></h4>' +
@@ -337,7 +407,9 @@
       else if (d.sel) ok = select(d.sel);
       else if (d.up) ok = buyUpgrade(d.up);
       else if (d.eq) ok = buyEquip(d.eq);
-      if (ok && FL.game && FL.game.audio) { try { FL.game.audio.init(); FL.game.audio.play(d.sel ? 'click' : 'pickup', {}); } catch (e) { /* 忽略 */ } }
+      else if (d.tg) ok = toggleEquip(d.tg);
+      else if (d.pt) ok = D.paint.owned.includes(d.pt) ? selectPaint(d.pt) : buyPaint(d.pt);
+      if (ok && FL.game && FL.game.audio) { try { FL.game.audio.init(); FL.game.audio.play(d.sel || d.tg || (d.pt && b.classList.contains('own')) ? 'click' : 'pickup', {}); } catch (e) { /* 忽略 */ } }
     });
     listeners.push(render);
     render();
@@ -347,11 +419,12 @@
     const c = craftOf(D.owned.includes(D.sel) ? D.sel : 'F16');
     const lv = UPGRADES.reduce((n, u) => n + D.up[u.key], 0);
     const ups = lv ? ['已升級 ' + lv + ' 級'] : [];
-    return c.name + (c.key === 'JETPACK' && D.equip.includes('RPG') ? ' + 火箭筒' : '') + (!c.arcade && D.equip.includes('LASER') ? ' + 電漿雷射砲' : '') + (ups.length ? ' · ' + ups[0] : '');
+    const n = c.arcade ? 0 : ['LASER', 'RKT', 'BOMB', 'HARM', 'ECM'].filter(equipped).length;
+    return c.name + (c.key === 'JETPACK' && equipped('RPG') ? ' + 火箭筒' : '') + (n === 1 && equipped('LASER') ? ' + 電漿雷射砲' : n ? ' + ' + n + ' 項裝備' : '') + (ups.length ? ' · ' + ups[0] : '');
   }
 
   FL.hangar = {
-    CRAFT, EQUIP, UPGRADES, EGGS, TEST, isArcade,
+    CRAFT, EQUIP, UPGRADES, EGGS, PAINTS, AUX, TEST, isArcade, equipped, toggleEquip, buyPaint, selectPaint,
     get data() { return D; }, get fp() { return D.fp; }, get selected() { return D.owned.includes(D.sel) ? D.sel : 'F16'; },
     reload() { D = load(); notify(); },
     grant(n) { D.fp += n; D.total += n; save(); notify(); },
