@@ -9,6 +9,7 @@ self.onmessage = (e) => {
     return;
   }
   try {
+    if (d.base) FL.forge.variant(d.name, d.base, d.arg);
     const m = FL.forge.build(d.name, d.lod, d.q);
     self.postMessage({ id: d.id, m }, m ? [m.vb, m.ib.buffer] : []);
   } catch (err) { self.postMessage({ id: d.id, err: String(err && err.stack || err) }); }

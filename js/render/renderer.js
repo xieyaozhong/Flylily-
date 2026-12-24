@@ -139,7 +139,7 @@
       gl.disable(gl.POLYGON_OFFSET_FILL); gl.disable(gl.SCISSOR_TEST);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       const v = this.vpPx; gl.viewport(v[0], v[1], v[2], v[3]);
-      if (this.vp) { gl.enable(gl.SCISSOR_TEST); gl.scissor(v[0], v[1], v[2], v[3]); }
+      if (this.vp) { gl.enable(gl.SCISSOR_TEST); gl.scissor(v[0], v[1], v[2], v[3]); } else if (this.sc) { gl.enable(gl.SCISSOR_TEST); gl.scissor(...this.sc); }
       this.shP = [1, 1 / S, 1 / S, 1.6 * 2 * r0 / S];
       this.shOn = true;
     }
@@ -192,14 +192,20 @@
       this.pxk = ph / (2 * Math.tan(cam.fov / 2));      // 1 公尺在 1 公尺外的像素數
       this.shOn = false;
       Mat4.perspective(this.proj, cam.fov, aspect, cam.near || 1.5, cam.far || this.q.viewR * 1.6);
+      if (cam.shift) this.proj[9] = -cam.shift;        // 鏡頭平移：整個視野往上推（觸控版下半部留給儀表板）
+      if (!vp) this.vpI = null;
       Mat4.viewRot(this.view, cam.q);
       Mat4.mul(this.viewProj, this.proj, this.view);
       // 天空用：反矩陣（只含旋轉 + 投影）
       this.invViewProj = invert(this.viewProj);
       this.planes = Mat4.frustumPlanes(this.viewProj);
       gl.viewport(px, py, pw, ph);
+      this.sc = null;
       if (vp) { gl.enable(gl.SCISSOR_TEST); gl.scissor(px, py, pw, ph); }
-      else gl.disable(gl.SCISSOR_TEST);
+      else if (cam.clipB > 0) { // 下方被儀表板蓋住的部分不畫：裁切像素，也把視錐的下平面往上收
+        const c = Math.floor(ph * cam.clipB), k = 1 - 2 * cam.clipB, m = this.viewProj, a = m[1] + k * m[3], b = m[5] + k * m[7], d = m[9] + k * m[11], e = m[13] + k * m[15], l = Math.hypot(a, b, d);
+        this.sc = [px, py + c, pw, ph - c]; gl.enable(gl.SCISSOR_TEST); gl.scissor(...this.sc); this.planes[2] = [a / l, b / l, d / l, e / l];
+      } else gl.disable(gl.SCISSOR_TEST);
       gl.clearColor(0.6, 0.7, 0.8, 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST);
@@ -361,17 +367,19 @@
     }
 
     /* ---------- 近距離內裝（座艙）：清掉深度、換近平面，畫完還原 ---------- */
-    beginInterior(near, far) {
-      const gl = this.gl, v = this.vpPx;
-      this._sv = this.saveView();
-      Mat4.perspective(this.proj, this.cam.fov, v[2] / v[3], near, far);
+    // fov：座艙可以有自己的焦距（世界放大時，儀表板與按鍵不會跟著跑掉）
+    beginInterior(near, far, fov) {
+      const gl = this.gl, v = this.vpPx, fv = fov || this.cam.fov;
+      this.sc = null; gl.disable(gl.SCISSOR_TEST);
+      this._sv = this.saveView(); this._px = this.pxk; this.pxk = v[3] / (2 * Math.tan(fv / 2));
+      Mat4.perspective(this.proj, fv, v[2] / v[3], near, far); if (this.cam.shift) this.proj[9] = -this.cam.shift;
       Mat4.mul(this.viewProj, this.proj, this.view);
       this.planes = Mat4.frustumPlanes(this.viewProj);
       this.shOn = false; this.fogSv = this.fogMul; this.fogMul = 0.0001;
       gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
       this.beginObjects();
     }
-    endInterior() { this.endObjects(); this.fogMul = this.fogSv; this.restoreView(this._sv); this.shOn = false; }
+    endInterior() { this.endObjects(); this.fogMul = this.fogSv; this.vpI = Float32Array.from(this.viewProj); this.restoreView(this._sv); this.pxk = this._px; this.shOn = false; }
     // 模型的高度與底部（給儀表板小擺飾縮放用）；還沒建好時先要求建立並回傳 null
     ensureInfo(name, h = 0.040) {
       const r = this._rec(name); if (!r) return null; if (r.mini) return r.mini; const b = r.bb; if (!b) { this.depot.request(r, 1, 40); return null; }
@@ -603,6 +611,12 @@
       if (r[3] <= 0.01) return null;
       const v = this.vp || { x: 0, y: 0, w: this.canvas.clientWidth, h: this.canvas.clientHeight };
       return { x: v.x + (r[0] / r[3] * 0.5 + 0.5) * v.w, y: v.y + (1 - (r[1] / r[3] * 0.5 + 0.5)) * v.h, z: r[3] };
+    }
+    // 座艙裡的點 → 螢幕（用座艙自己的投影）
+    projectIn(p) {
+      const r = Mat4.project(this.vpI || this.viewProj, p.x - this.cam.pos.x, p.y - this.cam.pos.y, p.z - this.cam.pos.z);
+      if (r[3] <= 0.005) return null;
+      return { x: (r[0] / r[3] * 0.5 + 0.5) * this.canvas.clientWidth, y: (1 - (r[1] / r[3] * 0.5 + 0.5)) * this.canvas.clientHeight, z: r[3] };
     }
     // 方向 → 螢幕（無限遠）
     projectDir(d) {

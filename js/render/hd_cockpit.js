@@ -428,5 +428,11 @@
     mb.box([0.404, -0.182, -0.440], [0.0135, 0.0125, 0.013], GE, { b: 0.004 }); mb.ball([0.401, -0.180, -0.428], [0.0100, 0.0088, 0.006], 14, mat(0.05, 0.05, 0.055, 0.9, 0));
   }, { aoRes: 120 });
   F.def('ck_glassE', (mb) => { mb.grid(mb.seg(40), mb.seg(24), (u, v) => { const a = u * Math.PI, z = lerp(-1.20, 0.50, v), k = Math.sqrt(Math.max(0.02, 1 - Math.pow(Math.max(0, -z - 0.20) / 1.06, 2.0))); return [Math.cos(a) * 0.450 * k, -0.235 - (z < -0.6 ? (-z - 0.6) * 0.18 : 0) + Math.sin(a) * 0.66 * k, z]; }, C.glass(0.45, 0.50, 0.52, 0.0, 0.90), { flip: 1 }); }, { ao: 0 });
+  // 只有遮光罩（觸控儀表板用：面板另外依螢幕尺寸產生）
+  F.def('ck_hoodW', (mb) => { const T = D.W, ct = Math.cos(T.tilt), st = Math.sin(T.tilt); hood(mb, hoodP(0.368, 0.300, -0.150, -0.258, -0.572, -1.12, { dy: 0.038 }), (x) => { const v = 0.226 - 0.030 * Math.pow(Math.abs(x) / 0.368, 2.4); return [x, T.P0[1] + v * ct, T.P0[2] - v * st]; }); }, { aoRes: 90 });
+  F.def('ck_hoodE', (mb) => { const T = D.E, ct = Math.cos(T.tilt), st = Math.sin(T.tilt); hood(mb, hoodP(0.386, 0.320, -0.152, -0.264, -0.572, -1.10, { dy: 0.040, bulge: 0.018 }), (x) => { const v = 0.226 - 0.030 * Math.pow(Math.abs(x) / 0.386, 2.4); return [x, T.P0[1] + v * ct, T.P0[2] - v * st]; }, C.cloth(0.060, 0.062, 0.066)); }, { aoRes: 90 });
+
+  // 給觸控儀表板（hd_deck.js）共用的小零件與材質
+  FL.ckParts = { lab, line, rr, rloop, plate, screw, screw2, knob, toggle, button, guard, gauge, MK, MG, MO, MR, MY, MC, FACE, BEZ, KNOB, CHR, BOLT, SCR, HOOD, RUB, GW, GWd, BL, GE };
   void TY; void clamp;
 })(typeof window !== 'undefined' ? window.FL : self.FL);

@@ -274,6 +274,7 @@
         case 'hitme': this._burst(0.10, 2200, 0.34); this._burst(0.28, 260, 0.42, 'noise', 0, 2); this._burst(0.5, 110, 0.30, 'sine'); break;
         case 'cm': this._burst(0.06, 2800, 0.14); this._burst(0.16, 700, 0.10, 'noise', 0.02); break;
         case 'click': this._beep(2200, 0.02, 0.05); break;
+        case 'switch': this._burst(0.018, 5200, 0.20); this._burst(0.030, 1300, 0.16, 'noise', 0.004); this._beep(1650, 0.018, 0.018, 0.002, 'triangle'); break;   // 儀表板按鍵：清脆的喀嗒聲
         case 'pedal': { const a2 = 1 / (1 + dist / 300); this._burst(0.07, 1400, 0.10 * a2, 'noise', delay, 2); this._burst(0.16, 260, 0.07 * a2, 'noise', delay, 2); break; }   // 腳踏鏈條輕響
         case 'lock': this._beep(1800, 0.06, 0.06); this._beep(1800, 0.06, 0.06, 0.1); break;
         case 'unlock': this._beep(700, 0.12, 0.05); break;

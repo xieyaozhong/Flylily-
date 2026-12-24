@@ -673,6 +673,8 @@
   // def(name, fn(mb), opts)：opts.lod = [近, 中, 遠] 的細節倍率；opts.glow：只供加法發光繪製
   const MODELS = {};
   function def(name, fn, opts) { MODELS[name] = { fn, o: opts || {} }; }
+  // 帶參數的模型：同一支建模程式依 arg 產生不同尺寸（觸控儀表板、按鍵…），名稱要能唯一代表參數
+  function variant(name, base, arg) { const B = MODELS[base]; if (!B) return null; return MODELS[name] || (MODELS[name] = { fn: B.fn, o: B.o, base, arg }); }
   const LODS = [1, 0.45, 0.2];
   // 依細節等級產生一份打包好的網格（主執行緒與 Worker 共用）
   function build(name, lod, q = 1) {
@@ -680,11 +682,11 @@
     const ks = M.o.lod || LODS, mb = new Forge(Math.max(0.12, ks[Math.min(lod, ks.length - 1)] * (lod === 0 ? q : Math.min(1, q * 1.15))));
     if (M.o.ao !== undefined) { mb.aoK = M.o.ao; if (!M.o.ao) mb.ao = false; }
     if (M.o.aoRes) mb.aoRes = M.o.aoRes;
-    M.fn(mb);
+    M.fn(mb, M.arg);
     return mb.pack();
   }
 
-  FL.forge = { Forge, TY, mat, mix, tone, hash, noise3, fbm3, MODELS, LODS, def, build, clamp, lerp, sstep, TAU,
+  FL.forge = { Forge, TY, mat, mix, tone, hash, noise3, fbm3, MODELS, LODS, def, variant, build, clamp, lerp, sstep, TAU,
     v3: { arr, sub: sub3, add: add3, mul: mul3, dot: dot3, cross: cross3, len: len3, nrm: nrm3, lerp: lerp3, perp: perp3, rotM, mv, basisM }, pchip, smoothPath, earcut };
   void Vec3;
 })(typeof window !== 'undefined' ? window.FL : self.FL);

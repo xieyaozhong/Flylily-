@@ -32,7 +32,7 @@
       if (isBeam(type)) return Math.round(this.ac.energy || 0) + '%';
       return this.ac.loadout.filter(s => s.type === type && !s.fired).length;
     }
-    cycle() { this.sel = (this.sel + 1) % this.weapons.length; this.world.sound('click'); if (this.isAG && !this.ag.target) this.world.msg('空對地模式：按 T 鎖定地面目標', 'dim', 2.5); }
+    cycle() { this.sel = (this.sel + 1) % this.weapons.length; this.world.sound('click'); if (this.isAG && !this.ag.target) this.world.msg('空對地模式：' + (this.world.ui && this.world.ui.touch ? '點「鎖定」' : '按 T ') + '鎖定地面目標', 'dim', 2.5); }
     select(type) { const i = this.weapons.indexOf(type); if (i >= 0) { this.sel = i; this.world.sound('click'); } }
 
     hostiles() { return this.world.aircraft.filter(a => a.side !== this.ac.side && a.alive); }
@@ -211,7 +211,7 @@
       let target = null;
       if (d.ag) {
         if (this.ag.state !== 'lock') {
-          this.world.msg(this.ag.target ? w + '：目標超出尋標範圍（機頭對準目標）' : w + ' 未鎖定：按 T 鎖定地面目標', 'warn', 2.5);
+          this.world.msg(this.ag.target ? w + '：目標超出尋標範圍（機頭對準目標）' : w + ' 未鎖定：' + (this.world.ui && this.world.ui.touch ? '點「鎖定」' : '按 T ') + '鎖定地面目標', 'warn', 2.5);
           this.world.sound('click');
           return;
         }
