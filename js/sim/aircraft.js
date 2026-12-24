@@ -284,7 +284,7 @@
         const wvPitch = acc.dot(liftDir) / V;
         const wvYaw = acc.dot(sideDir) / V;
         let sp = this.ctl.pitch, sr = this.ctl.roll, sy = this.ctl.yaw;
-        if (this.gloc > 0) { sp = 0; sr = 0; sy = 0; }
+        if (this.gloc > 0 && !this.autoFly) { sp = 0; sr = 0; sy = 0; }   // 昏迷時自動防撞地系統仍可操縱
         if (!this.alive) { sp = 0.3; sr = Math.sin(this.time * 0.7) * 0.6; sy = 0.2; }
         const gearCfg = this.gearPos > 0.5;
         const gMax = gearCfg ? 4 : t.gMax;
@@ -303,7 +303,9 @@
         if (!this.alive) { this.spin.x += (Math.random() - 0.5) * dt; }
 
         this.qr = moveToward(this.qr, approach(this.qr, qCmd, 12, dt), 200 * DEG * auth * dt);
-        this.p = moveToward(this.p, approach(this.p, pCmd, 7, dt), 800 * DEG * Math.max(auth, 0.2) * dt);
+        // 滾轉：放開（或反向）時副翼反打，停得比起滾快一倍——坡度比較抓得準
+        const stop = Math.abs(pCmd) < Math.abs(this.p) || pCmd * this.p < 0;
+        this.p = moveToward(this.p, approach(this.p, pCmd, stop ? 12 : 7, dt), (stop ? 1500 : 800) * DEG * Math.max(auth, 0.2) * dt);
         this.r = moveToward(this.r, approach(this.r, rCmd, 5, dt), 90 * DEG * auth * dt);
 
         const rollAxis = this.q.invRotate(vhat).normalize();
