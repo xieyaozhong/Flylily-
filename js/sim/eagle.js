@@ -10,7 +10,7 @@
 (function (FL) {
   const { Vec3, Quat, clamp, rand, wrapPi } = FL;
   const T = FL.AIRCRAFT_TYPES;
-  const MK = (FL.models3 && FL.models3.EAGLE) || { k: 28, sh: [0.085, 0.045, -0.1], arm: 0.4, hand: 0.27, hip: [0.055, -0.075, 0.07] };
+  const MK = FL.geodata.EAGLE;
   const K = MK.k;
   const AX = new Vec3(1, 0, 0), AY = new Vec3(0, 1, 0), AZ = new Vec3(0, 0, 1);
   const AGAIN = 30;               // 擊敗後再擊落多少隻鳥會再出現

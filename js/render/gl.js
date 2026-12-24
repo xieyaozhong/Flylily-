@@ -8,6 +8,7 @@
     gl.ext = {
       deriv: gl.getExtension('OES_standard_derivatives'),
       uint: gl.getExtension('OES_element_index_uint'),
+      depthTex: gl.getExtension('WEBGL_depth_texture') || gl.getExtension('WEBKIT_WEBGL_depth_texture'),
       aniso: gl.getExtension('EXT_texture_filter_anisotropic') || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic')
     };
     return gl;

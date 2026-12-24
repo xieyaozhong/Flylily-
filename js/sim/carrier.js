@@ -8,7 +8,7 @@
  */
 (function (FL) {
   const { Vec3, Quat, DEG, clamp, rand } = FL;
-  const GEO = FL.models4.CARRIER_GEO;
+  const GEO = FL.geodata.CARRIER;
   const GT = FL.GROUND_TYPES;
 
   GT.CVN = { name: '友軍航空母艦', tag: '航艦', mesh: 'g_cvn', domain: 'sea', hp: 100, armor: 6, gunArmor: 80, len: 334, r: 22, h: 60, cy: 10, draft: 11, speed: 0,

@@ -49,6 +49,7 @@
       this.anchors = {};
       const glitch = world.hudGlitchUntil && world.hudGlitchUntil > world.time;
       if (glitch) { g.save(); g.translate((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 8); }
+      this.screens();
       if (game.hudOn) {
         if (game.view === 'cockpit' && !game.lookingAway) this.conformal();
         else this.external();
@@ -166,7 +167,9 @@
       const bs = this.pd(P.q.forward()) || { x: W / 2, y: H / 2 };
       let hudR = Math.min(W * (this.game.touchUI ? 0.27 : 0.36), H * 0.42);
       if (this.game.touchUI) hudR = Math.min(hudR, (bs.y - 58 * this.s - this.safe.t) / 0.93);
+      if (this.game.cockpit && !this.game.touchUI) hudR = Math.min(hudR, H * 0.335);   // 配合座艙的抬頭顯示器玻璃
       hudR = Math.max(hudR, 60);
+      this.kb = this.game.cockpit ? (this.game.touchUI ? 0.66 : 0.70) : 1;    // 有座艙內裝時，下半部的符號往上收，不壓在儀表板上
       this.pen();
       // 機砲十字 / 水平基準
       this.line(bs.x - 14 * s, bs.y, bs.x - 5 * s, bs.y); this.line(bs.x + 5 * s, bs.y, bs.x + 14 * s, bs.y);
@@ -186,9 +189,9 @@
       }
       this.fpm = fpm;
       this.anchors.fpm = { x: fpm.x, y: fpm.y, r: 24 };
-      this.anchors.bank = { x: bs.x, y: bs.y + hudR * 0.93, r: 30 };
+      this.anchors.bank = { x: bs.x, y: bs.y + hudR * 0.93 * this.kb, r: 30 };
       this.anchors.heading = { x: bs.x, y: bs.y - hudR * 0.93 + 4 * this.s, r: 34 };
-      this.anchors.weapon = { x: bs.x, y: bs.y + hudR * 0.82, r: 34 };
+      this.anchors.weapon = { x: bs.x, y: bs.y + hudR * 0.82 * this.kb, r: 34 };
       this.ladder(P, fpm, vel, hudR, bs);
       this.drawFPM(fpm, caged);
       if (P.gearPos > 0.5 && d.V > 30) this.aoaBracket(fpm, d.alpha);
@@ -318,7 +321,7 @@
       const vv = this.metric ? d.vs : d.vs * 196.85;
       const vvTxt = (vv >= 0 ? '+' : '') + fmt(Math.round(vv / (this.metric ? 1 : 10)) * (this.metric ? 1 : 10)) + (this.metric ? ' m/s' : '');
       // 左側資料（矮螢幕時放在空速帶正下方）
-      const ly = short ? cy + th + 16 * s : cy + Math.max(hudR * 0.42, 140 * s);
+      const ly = short ? cy + th + 16 * s : this.kb < 1 ? cy + th + 14 * s : cy + Math.max(hudR * 0.42, 140 * s);
       const lxT = short ? lx - 72 * s : lx - 40 * s;
       const step = short ? 16 * s : 20 * s;
       this.anchors.g = { x: lxT + 26 * s, y: ly + step, r: 30 };
@@ -330,9 +333,9 @@
       // 右側資料
       const rxT = short ? rx + 6 * s : rx + 70 * s;
       const al = short ? 'left' : 'right';
-      let ry = short ? cy + th + 16 * s : cy + Math.max(hudR * 0.42, 140 * s);
+      let ry = short ? cy + th + 16 * s : this.kb < 1 ? cy + th + 34 * s : cy + Math.max(hudR * 0.42, 140 * s);
       if (short) { this.text(vvTxt, rxT, ry, 13, al); ry += step; }
-      else this.text(vvTxt, rx + 40 * s, cy + 124 * s, 12);
+      else this.text(vvTxt, rx + 40 * s, cy + (this.kb < 1 ? th + 14 * s : 124 * s), 12);
       const ra = Math.max(0, d.agl - P.t.gearH + 0.3);
       const aglFt = this.metric ? ra : ra * FT;
       if (aglFt < (this.metric ? 1500 : 5000)) { this.text('R ' + fmt(Math.round(aglFt / 10) * 10), rxT, ry, 14, al); ry += step; }
@@ -360,7 +363,7 @@
     }
 
     bankScale(bs, d, hudR) {
-      const g = this.g, s = this.s, cx = bs.x, cy = bs.y + hudR * 0.15, r = hudR * 0.78;
+      const g = this.g, s = this.s, cx = bs.x, cy = bs.y + hudR * 0.15 * this.kb, r = hudR * 0.78 * this.kb;
       this.pen(0.9, 1.3);
       for (const a of [0, 10, 20, 30, 45, 60]) {
         for (const sd of a ? [-1, 1] : [1]) {
@@ -421,11 +424,11 @@
       const w = av.weapon, R = av.radar;
       const tg = R.target;
       // 武器狀態
-      const wy = bs.y + hudR * 0.82;
+      const wy = bs.y + hudR * 0.82 * this.kb;
       const name = this.wname(w, true);
       this.pen(1);
       this.text(name + '  ' + av.count(w), bs.x, wy, 16);
-      if (!this.compact) this.text(av.isAG ? 'A-G' : R.mode, bs.x - hudR * 0.95, wy, 13, 'left');
+      if (!this.compact && this.kb === 1) this.text(av.isAG ? 'A-G' : R.mode, bs.x - hudR * 0.95, wy, 13, 'left');
       if (av.isAG) { this.agSymbology(bs, hudR, P, w); if (tg) { const p = this.R.project(tg.pos); if (p) { this.pen(0.7, 1.4); g.strokeRect(p.x - 10 * s, p.y - 10 * s, 20 * s, 20 * s); } } this.inFlight(bs, wy, P); return; }
       // 鎖定目標
       if (tg) {
@@ -448,7 +451,7 @@
         const rng = tg.pos.dist(P.pos);
         const los = Vec3.sub(tg.pos, P.pos).normalize();
         const vc = -Vec3.sub(tg.vel, P.vel).dot(los);
-        const tx = bs.x + hudR * 0.95, ty = bs.y + hudR * 0.82;
+        const tx = bs.x + hudR * 0.95, ty = bs.y + hudR * 0.82 * this.kb;
         this.text((this.metric ? (rng / 1000).toFixed(1) + ' KM' : (rng / 1852).toFixed(1) + ' NM'), tx + 70 * s, ty - 40 * s, 14, 'right');
         this.text((vc >= 0 ? '+' : '') + Math.round(this.metric ? vc * 3.6 : vc * KT) + (this.metric ? ' KMH' : ' KT'), tx + 70 * s, ty - 20 * s, 13, 'right');
         this.text(tg.callsign, tx + 70 * s, ty, 12, 'right');
@@ -472,7 +475,7 @@
       this.pen(1, 1.6);
       g.beginPath(); g.arc(bs.x, bs.y, Math.max(r, 10 * s), 0, Math.PI * 2); g.stroke();
       this.line(bs.x - 4 * s, bs.y, bs.x + 4 * s, bs.y); this.line(bs.x, bs.y - 4 * s, bs.x, bs.y + 4 * s);
-      const e = (P.energy || 0) / 100, w = 120 * s, h = 7 * s, x = bs.x - w / 2, y = bs.y + hudR * 0.5;
+      const e = (P.energy || 0) / 100, w = 120 * s, h = 7 * s, x = bs.x - w / 2, y = bs.y + hudR * 0.5 * this.kb;
       g.strokeRect(x, y, w, h);
       if (!P.beamLock || this.blink) g.fillRect(x, y, w * e, h);
       this.text(P.beamLock ? '過熱 · 回充中' : (cfg.kind === 'breath' ? '火焰' : '能量') + ' ' + Math.round(e * 100) + '%', bs.x, y + h + 14 * s, 12);
@@ -502,7 +505,7 @@
         g.setLineDash([5 * s, 5 * s]);
         g.beginPath(); g.arc(bs.x, bs.y, Math.tan(6 * DEG) * this.f, 0, Math.PI * 2); g.stroke();
         g.setLineDash([]);
-        this.text('NO TGT  ·  T 鎖定', bs.x, bs.y + hudR * 0.62, 13);
+        this.text('NO TGT  ·  T 鎖定', bs.x, bs.y + hudR * 0.62 * this.kb, 13);
         return;
       }
       const p = this.R.project(T.pos), b = 15 * s;
@@ -526,7 +529,7 @@
         this.line(bs.x, bs.y, bs.x + Math.cos(a) * L, bs.y + Math.sin(a) * L);
         this.text(Math.round(ang) + '°', bs.x + Math.cos(a) * (L + 18 * s), bs.y + Math.sin(a) * (L + 18 * s), 13);
       }
-      const tx = bs.x + hudR * 0.95 + 70 * s, ty = bs.y + hudR * 0.82;
+      const tx = bs.x + hudR * 0.95 + 70 * s, ty = bs.y + hudR * 0.82 * this.kb;
       this.pen(1);
       this.text(this.metric ? (rng / 1000).toFixed(1) + ' KM' : (rng / 1852).toFixed(1) + ' NM', tx, ty - 40 * s, 14, 'right');
       this.text('TOF ' + Math.round(rng / 290), tx, ty - 20 * s, 13, 'right');
@@ -540,8 +543,8 @@
       g.fillRect(x - 3 * s, Y(d.range * 0.55) - 2 * s, 11 * s, 4 * s);
       const ry = Y(rng);
       g.beginPath(); g.moveTo(x - 4 * s, ry); g.lineTo(x - 14 * s, ry - 6 * s); g.lineTo(x - 14 * s, ry + 6 * s); g.closePath(); g.stroke();
-      if (A.state === 'lock' && rng < d.range && rng > d.minRange) { if (rng < d.range * 0.55 || this.blink) this.cue('SHOOT', bs.x, bs.y + hudR * 0.66); }
-      else if (A.state === 'track') this.text('機頭對準目標', bs.x, bs.y + hudR * 0.62, 13);
+      if (A.state === 'lock' && rng < d.range && rng > d.minRange) { if (rng < d.range * 0.55 || this.blink) this.cue('SHOOT', bs.x, bs.y + hudR * 0.66 * this.kb); }
+      else if (A.state === 'track') this.text('機頭對準目標', bs.x, bs.y + hudR * 0.62 * this.kb, 13);
     }
 
     // 地面 / 海上目標標記
@@ -758,7 +761,9 @@
       if (!cg || cg.along > 9000) return;
       const g = this.g, s = this.s, P = this.P;
       const want = Math.tan(cg.slope || 3.5 * DEG) * cg.along;
-      const w = 340 * s, h = 64 * s, x = this.W / 2 - w / 2, y = this.H * (this.compact ? 0.66 : 0.7);
+      const w = 340 * s, h = 64 * s, x = this.W / 2 - w / 2;
+      // 駕駛艙視角：說明框放到機頭下緣以下，不要蓋住跑道
+      const y = this.game.view === 'cockpit' && !this.game.lookingAway ? Math.min(this.H - h - 26 * s, Math.max(this.H * 0.7, this.H / 2 + this.f * 0.33)) : this.H * (this.compact ? 0.66 : 0.7);
       g.save(); g.shadowBlur = 0; g.globalAlpha = 1;
       g.fillStyle = 'rgba(6,14,8,0.66)'; g.fillRect(x, y, w, h);
       g.font = `700 ${Math.round(12.5 * s)}px "PingFang TC", "Noto Sans TC", sans-serif`; g.textAlign = 'left'; g.textBaseline = 'top';
@@ -911,7 +916,7 @@
       if (S.state === 'track' || (S.state === 'lock' && this.blink)) {
         g.beginPath(); g.moveTo(p.x, p.y - r); g.lineTo(p.x + r, p.y); g.lineTo(p.x, p.y + r); g.lineTo(p.x - r, p.y); g.closePath(); g.stroke();
       }
-      if (S.state === 'lock') this.cue('SHOOT', bs.x, bs.y + hudR * 0.66);
+      if (S.state === 'lock') this.cue('SHOOT', bs.x, bs.y + hudR * 0.66 * this.kb);
     }
 
     dlzScale(bs, hudR, w, P, tg) {
@@ -940,7 +945,7 @@
           g.beginPath(); g.arc(bs.x + dx, bs.y + dy, 4 * s, 0, Math.PI * 2); g.fill();
         }
       }
-      if (inRange && (rng > z.rne || this.blink)) this.cue('SHOOT', bs.x, bs.y + hudR * 0.66);
+      if (inRange && (rng > z.rne || this.blink)) this.cue('SHOOT', bs.x, bs.y + hudR * 0.66 * this.kb);
     }
 
     /* ================= 外部視角 ================= */
@@ -1008,13 +1013,45 @@
     }
 
     /* ================= 雷達 MFD ================= */
-    mfd() {
+    // 座艙螢幕：把 200×200 的虛擬畫面以仿射變換貼到 3D 顯示器上；看不到或太小時回傳 false
+    onScreen(quad, fn, vw = 200, vh = 200) {
+      if (!quad) return false;
+      const p = quad.map(v => this.R.project(v)); if (p.some(q => !q)) return false;
+      const cx = (p[0].x + p[1].x + p[2].x + p[3].x) / 4, cy = (p[0].y + p[1].y + p[2].y + p[3].y) / 4;
+      const ax = (p[1].x - p[0].x + p[2].x - p[3].x) / 2, ay = (p[1].y - p[0].y + p[2].y - p[3].y) / 2, bx = (p[3].x - p[0].x + p[2].x - p[1].x) / 2, by = (p[3].y - p[0].y + p[2].y - p[1].y) / 2;
+      const w = Math.hypot(ax, ay), h = Math.hypot(bx, by);
+      if (cx < -w || cx > this.W + w || cy - h * 0.18 > this.H || cy < -h || ax * by - ay * bx < 40) return false;
+      const g = this.g, d = this.dpr, sv = [this.s, this.color];
+      g.save(); g.setTransform(d * ax / vw, d * ay / vw, d * bx / vh, d * by / vh, d * (cx - ax / 2 - bx / 2), d * (cy - ay / 2 - by / 2));
+      g.beginPath(); g.rect(0, 0, vw, vh); g.clip(); this.s = 1.25; g.globalAlpha = 1; g.shadowBlur = 0;
+      fn(); g.restore(); this.s = sv[0]; this.color = sv[1];
+      return true;
+    }
+    // 座艙顯示器：左 = 雷達、右 = 威脅警告、中央 = 資料顯示窗
+    screens() {
+      const C = this.game.cockpit; this.inCk = null; if (!C) return;
+      const a = this.onScreen(C.radar, () => { this.g.fillStyle = '#04120c'; this.g.fillRect(0, 0, 200, 200); this.mfd({ x0: 0, y0: 0, size: 200 }); });
+      const b = this.onScreen(C.rwr, () => { this.g.fillStyle = '#04120c'; this.g.fillRect(0, 0, 200, 200); this.rwr({ cx: 100, cy: 100, r: C.st === 'E' ? 92 : 84 }); });
+      if (C.ded) this.onScreen(C.ded, () => this.dedPage(), 240, 66);
+      this.inCk = { radar: a, rwr: b };
+    }
+    // 資料顯示窗：基地方位 / 距離、油量、時間
+    dedPage() {
+      const g = this.g, P = this.P, dx = -P.pos.x, dz = -P.pos.z, km = Math.hypot(dx, dz) / 1000, brg = Math.round(((Math.atan2(dx, -dz) / DEG) + 360) % 360), t = new Date(), z = (n) => String(n).padStart(2, '0');
+      g.fillStyle = '#071008'; g.fillRect(0, 0, 240, 66); g.fillStyle = '#9dff8f'; g.font = 'bold 15px "B612 Mono", "Consolas", monospace'; g.textBaseline = 'middle'; g.textAlign = 'left';
+      g.fillText('BASE ' + String(brg || 360).padStart(3, '0') + '\u00b0 ' + (this.metric ? km.toFixed(1) + 'KM' : (km / 1.852).toFixed(1) + 'NM'), 8, 15);
+      g.fillText('FUEL ' + (this.metric ? Math.round(P.fuel) + 'KG' : fmt(Math.round(P.fuel * 2.20462 / 10) * 10) + 'LB'), 8, 34); g.fillText('M ' + (P.data.mach || 0).toFixed(2) + '  G ' + (P.nz || 0).toFixed(1), 8, 53);
+      g.textAlign = 'right'; g.fillText(z(t.getHours()) + ':' + z(t.getMinutes()), 232, 53); g.fillText(P.gearPos > 0.5 ? 'GEAR' : this.wname(this.av.weapon || 'GUN', true), 232, 34);
+    }
+
+    mfd(box) {
       const g = this.g, s = this.s, P = this.P, R = this.av.radar;
-      const size = clamp(Math.min(this.W, this.H) * (this.compact ? 0.2 : 0.25), 96, 230);
-      const x0 = 12 * s, y0 = this.H - size - 12 * s;
-      if (this.game.touchUI && this.compact) return this.miniRadar(size);
+      if (!box && this.inCk && this.inCk.radar) return;      // 已經畫在座艙螢幕上
+      const size = box ? box.size : clamp(Math.min(this.W, this.H) * (this.compact ? 0.2 : 0.25), 96, 230);
+      const x0 = box ? box.x0 : 12 * s, y0 = box ? box.y0 : this.H - size - 12 * s;
+      if (!box && this.game.touchUI && this.compact) return this.miniRadar(size);
       g.globalAlpha = 1; g.shadowBlur = 0;
-      g.fillStyle = 'rgba(6,12,10,0.72)'; g.fillRect(x0, y0, size, size);
+      if (!box) { g.fillStyle = 'rgba(6,12,10,0.72)'; g.fillRect(x0, y0, size, size); }
       g.strokeStyle = 'rgba(120,255,150,0.35)'; g.lineWidth = 1; g.strokeRect(x0, y0, size, size);
       // 自動距離刻度
       let scale = this.rangeScale;
@@ -1064,14 +1101,15 @@
     miniRadar(size) { void size; }
 
     /* ================= RWR ================= */
-    rwr() {
+    rwr(box) {
       const g = this.g, s = this.s, av = this.av;
-      const touch = this.game.touchUI, sf = this.safe;
-      const r = touch ? clamp(Math.min(this.W, this.H) * 0.12, 28, 56) : clamp(Math.min(this.W, this.H) * (this.compact ? 0.1 : 0.12), 46, 100);
+      const touch = this.game.touchUI && !box, sf = this.safe;
+      if (!box && this.inCk && this.inCk.rwr && !touch) return;
+      const r = box ? box.r : touch ? clamp(Math.min(this.W, this.H) * 0.12, 28, 56) : clamp(Math.min(this.W, this.H) * (this.compact ? 0.1 : 0.12), 46, 100);
       const portrait = this.H > this.W;
       // 觸控：貼齊右上角（油門與按鈕都在下方），直向時避開教學卡片
-      const cx = touch ? this.W - sf.r - 10 - r : this.W - r - 16 * s;
-      const cy = touch ? (portrait ? Math.max(sf.t + 8 + r, (this.game.msgTop || 0) + r + 12) : sf.t + 6 + r) : this.H - r - 16 * s;
+      const cx = box ? box.cx : touch ? this.W - sf.r - 10 - r : this.W - r - 16 * s;
+      const cy = box ? box.cy : touch ? (portrait ? Math.max(sf.t + 8 + r, (this.game.msgTop || 0) + r + 12) : sf.t + 6 + r) : this.H - r - 16 * s;
       g.globalAlpha = 1; g.shadowBlur = 0;
       g.fillStyle = 'rgba(6,12,10,0.72)';
       g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
@@ -1100,6 +1138,7 @@
       }
       g.fillStyle = '#9fffb8'; g.font = `${Math.round(10 * s + 1)}px "B612", monospace`;
       if (touch) { g.textAlign = 'right'; g.fillText('FLR ' + this.P.flares + ' CHF ' + this.P.chaff, this.W - sf.r - 8, cy + r + 9 * s); }
+      else if (box) { g.font = 'bold 13px "B612", monospace'; g.textAlign = 'left'; g.fillText('F' + this.P.flares, 5, 190); g.textAlign = 'right'; g.fillText('C' + this.P.chaff, 195, 190); }
       else g.fillText('FLR ' + this.P.flares + '  CHF ' + this.P.chaff, cx, cy - r - 10 * s);
     }
 

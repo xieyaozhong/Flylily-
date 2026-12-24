@@ -194,6 +194,17 @@
       o.connect(g); this._out(g); o.start(t0); o.stop(t0 + dur + 0.02);
     }
 
+    // 會滑音的單音：pts = [[秒, 頻率]…]；o：{ f 帶通中心, f2 結束中心, q, vib [Hz, 深度] }
+    _tone(pts, dur, gain, type = 'sine', delay = 0, o = {}) {
+      const c = this.ctx; if (!c || gain <= 0.0004) return;
+      const t0 = c.currentTime + delay, os = c.createOscillator(), g = c.createGain(); os.type = type;
+      os.frequency.setValueAtTime(pts[0][1], t0); for (const [t, f] of pts.slice(1)) os.frequency.linearRampToValueAtTime(f, t0 + t);
+      const at = Math.min(o.at || 0.02, dur * 0.3); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(gain, t0 + at); g.gain.setValueAtTime(gain, t0 + dur * 0.55); g.gain.linearRampToValueAtTime(0, t0 + dur);
+      if (o.vib) { const l = c.createOscillator(), lg = c.createGain(); l.frequency.value = o.vib[0]; lg.gain.value = o.vib[1]; l.connect(lg); lg.connect(os.frequency); l.start(t0); l.stop(t0 + dur + 0.05); }
+      let n = os; if (o.f) { const b = c.createBiquadFilter(); b.type = 'bandpass'; b.Q.value = o.q || 3; b.frequency.setValueAtTime(o.f, t0); if (o.f2) b.frequency.linearRampToValueAtTime(o.f2, t0 + dur); os.connect(b); n = b; }
+      n.connect(g); this._out(g); os.start(t0); os.stop(t0 + dur + 0.05);
+    }
+
     play(name, opts = {}, listener) {
       if (!this.ctx || this.muted) return;
       let dist = 0, pan = 0;
@@ -286,6 +297,27 @@
           }
           break;
         }
+        // ---- 彩蛋音效 ----
+        case 'discover': [659, 784, 988, 1319].forEach((f, i) => { this._beep(f, 0.16, 0.055, i * 0.085, 'sine'); this._beep(f * 2, 0.10, 0.016, i * 0.085, 'sine'); }); break;
+        case 'coins': for (let i = 0; i < 9; i++) this._beep(2100 + Math.random() * 1700, 0.07, 0.035, i * 0.055, 'triangle'); break;
+        case 'quack': { const a2 = 0.5 / (1 + dist / 1500); for (const d of [0, 0.24]) this._tone([[0, 330], [0.05, 400], [0.17, 215]], 0.19, a2, 'sawtooth', delay + d, { f: 1050, f2: 620, q: 2.2 }); break; }
+        case 'horn': { const a2 = 0.34 / (1 + dist / 4000); for (const d of [0, 1.7]) { this._tone([[0, 92], [1.2, 88]], 1.3, a2, 'sawtooth', delay + d, { f: 230, q: 1.2, at: 0.12 }); this._tone([[0, 138], [1.2, 133]], 1.3, a2 * 0.6, 'sawtooth', delay + d, { f: 320, q: 1.2, at: 0.12 }); } break; }
+        case 'bell': { const a2 = 0.20 / (1 + dist / 2500); for (const d of [0, 1.5]) for (const [f, k] of [[220, 1], [277, 0.7], [440, 0.6], [655, 0.35]]) { const b = this._burst(2.6, f, a2 * k, 'sine', delay + d); if (b) b.f.frequency.value = 3000; } break; }
+        case 'whale': { const a2 = 0.24 / (1 + dist / 3000); this._tone([[0, 160], [0.8, 310], [1.6, 240], [2.6, 90]], 2.7, a2, 'sine', delay, { vib: [5, 9], at: 0.4 }); this._tone([[0, 420], [0.7, 640], [1.2, 380]], 1.3, a2 * 0.5, 'sine', delay + 2.2, { vib: [6, 16], at: 0.3 }); break; }
+        case 'dolphin': for (let i = 0; i < 3; i++) this._tone([[0, 1900], [0.09, 3300], [0.17, 2200]], 0.19, 0.05, 'sine', i * 0.26); break;
+        case 'squeak': { const a2 = 0.12 / (1 + dist / 900); for (let i = 0; i < 4; i++) this._tone([[0, 820], [0.06, 1250], [0.12, 760]], 0.13, a2, 'square', delay + i * 0.16, { f: 1500, q: 2 }); break; }
+        case 'moo': { const a2 = 0.40 / (1 + dist / 1200); this._tone([[0, 118], [0.35, 172], [1.1, 158], [1.5, 104]], 1.55, a2, 'sawtooth', delay, { f: 420, f2: 260, q: 1.8, at: 0.12, vib: [5.5, 4] }); break; }
+        case 'meow': { const a2 = 0.55 / (1 + dist / 1800); this._tone([[0, 150], [0.22, 262], [0.7, 215], [1.25, 118]], 1.3, a2, 'sawtooth', delay, { f: 620, f2: 380, q: 2.4, at: 0.10, vib: [6, 7] }); break; }
+        case 'purr': { const a2 = 0.5 / (1 + dist / 900); for (let i = 0; i < 26; i++) this._burst(0.05, i % 13 < 7 ? 130 : 105, a2 * (0.5 + 0.5 * Math.sin(i / 13 * Math.PI)), 'noise', delay + i * 0.052, 2); break; }
+        case 'yeti': { const a2 = 0.5 / (1 + dist / 1200); this._tone([[0, 110], [0.3, 190], [0.8, 85]], 0.95, a2, 'sawtooth', delay, { f: 380, f2: 240, q: 1.5, vib: [22, 16] }); break; }
+        case 'robot': { const a2 = 0.30 / (1 + dist / 1500); this._tone([[0, 40], [1.8, 170]], 1.9, a2, 'sawtooth', delay, { f: 300, q: 1.2, at: 0.3 }); [523, 392, 659, 784].forEach((f, i) => this._beep(f, 0.12, 0.05, delay + 1.9 + i * 0.15)); break; }
+        case 'stone': { const a2 = 0.6 / (1 + dist / 900); for (let i = 0; i < 5; i++) this._burst(0.5, 190, a2, 'noise', delay + i * 0.28, 4); break; }
+        case 'slurp': { const b = this._burst(0.8, 900, 0.30, 'noise', 0, 9); if (b) { b.f.type = 'bandpass'; b.f.frequency.linearRampToValueAtTime(2300, b.t0 + 0.75); } this._beep(300, 0.05, 0.05, 0.85, 'sine'); this._beep(420, 0.05, 0.05, 0.95, 'sine'); break; }
+        case 'cheer': { const a2 = 0.42 / (1 + dist / 1600); for (let i = 0; i < 3; i++) { const b = this._burst(2.4, 1500, a2 * 0.55, 'noise', delay + i * 0.22, 1.6); if (b) { b.f.type = 'bandpass'; b.f.frequency.value = 900 + i * 520; } } for (let i = 0; i < 6; i++) this._tone([[0, 520 + i * 90], [0.35, 860 + i * 60], [0.8, 560 + i * 50]], 0.85, a2 * 0.09, 'sawtooth', delay + Math.random() * 0.9, { f: 1300, q: 1.4, at: 0.1 }); break; }
+        case 'scream': { const a2 = 0.10 / (1 + dist / 500); for (let i = 0; i < 4; i++) this._tone([[0, 700 + i * 120], [0.25, 1250 + i * 90], [0.9, 760]], 0.95, a2, 'sawtooth', delay + i * 0.09, { f: 1700, q: 1.6, vib: [7, 30] }); break; }
+        case 'firework': { const a2 = 1 / (1 + dist / 2600); this._burst(0.10, 2400, 0.55 * a2, 'noise', delay); this._burst(1.0, 150, 0.75 * a2, 'noise', delay, 2); for (let i = 0; i < 9; i++) this._burst(0.05, 4200, 0.10 * a2, 'noise', delay + 0.35 + Math.random() * 0.9); break; }
+        case 'rocket': { const a2 = 1 / (1 + dist / 6000); for (let i = 0; i < 9; i++) { this._burst(2.8, 260, 0.85 * a2 * (1 - i * 0.075), 'noise', delay + i * 1.6, 2); this._burst(2.6, 60, 0.42 * a2 * (1 - i * 0.075), 'sine', delay + i * 1.6); } for (let i = 0; i < 40; i++) this._burst(0.09, 900, 0.32 * a2 * Math.random(), 'noise', delay + 0.5 + Math.random() * 11, 3); break; }
+        case 'splash2': { const a2 = 0.8 / (1 + dist / 900); this._burst(1.6, 900, a2, 'noise', delay); this._burst(0.9, 160, a2 * 0.8, 'noise', delay, 2); break; }
         case 'hoho': this.speak('Ho! Ho! Ho!', 10, 0.3, 0.75); break;
         case 'glitch': {
           this._burst(0.6, 6000, 0.25);

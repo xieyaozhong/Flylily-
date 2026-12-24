@@ -34,54 +34,6 @@
     ccm: 0.8, life: 9, N: 4, fuse: 5, lethal: 9, dmg: 150, minV: 45
   };
 
-  /* ================= 模型 ================= */
-  function geo() { return FL.eggs.geo; }
-  function jetmanMesh() {
-    const G = geo(), mb = G.MB(), seg = FL.secrets.seg;
-    const SUIT = [0.2, 0.3, 0.45, 0.3], STRIPE = [0.96, 0.76, 0.1, 0.2], HELM = [0.95, 0.95, 0.95, 0.7], VISOR = [0.08, 0.1, 0.14, 1.0];
-    const PACK = [0.66, 0.68, 0.7, 0.9], DARK = [0.18, 0.18, 0.2, 0.5], BOOT = [0.12, 0.1, 0.09, 0.4], GLOVE = [0.15, 0.15, 0.16, 0.3];
-    const V = (x, y, z) => new Vec3(x, y, z);
-    G.obox(mb, 0, 0.05, 0, 0.22, 0.32, 0.14, 0, SUIT);
-    G.obox(mb, 0, 0.12, -0.143, 0.05, 0.22, 0.005, 0, STRIPE);
-    G.obox(mb, 0, -0.25, 0, 0.23, 0.05, 0.15, 0, DARK);
-    G.sphere(mb, 0, 0.55, -0.01, 0.16, HELM);
-    G.obox(mb, 0, 0.56, -0.13, 0.12, 0.06, 0.04, 0, VISOR);
-    // 腿（往後微彎的飛行姿勢）
-    for (const sx of [-1, 1]) {
-      seg(mb, V(sx * 0.1, -0.26, 0.02), V(sx * 0.11, -0.56, 0.1), 0.075, SUIT);
-      seg(mb, V(sx * 0.11, -0.56, 0.1), V(sx * 0.11, -0.8, 0.17), 0.07, SUIT);
-      G.obox(mb, sx * 0.11, -0.84, 0.13, 0.075, 0.06, 0.13, 0.25, BOOT);
-      // 噴射背包：兩支推進筒 + 中央油箱
-      G.lathe(mb, sx * 0.13, -0.2, 0.25, [[0.085, 0.0, PACK], [0.1, 0.22, PACK], [0.1, 0.46, PACK], [0.05, 0.56, PACK]], 10);
-      G.lathe(mb, sx * 0.13, -0.33, 0.25, [[0.065, 0.0, DARK], [0.09, 0.13, DARK]], 10);
-      G.lathe(mb, sx * 0.13, -0.2, 0.25, [[0.102, 0.0, STRIPE], [0.102, 0.04, STRIPE]], 10);
-    }
-    G.obox(mb, 0, 0.12, 0.22, 0.09, 0.2, 0.07, 0, DARK);
-    // 手臂：往前握武器
-    seg(mb, V(0.25, 0.3, 0), V(0.27, 0.12, -0.22), 0.055, SUIT); seg(mb, V(0.27, 0.12, -0.22), V(0.24, 0.22, -0.42), 0.05, SUIT);
-    seg(mb, V(-0.25, 0.3, 0), V(-0.15, 0.1, -0.25), 0.055, SUIT); seg(mb, V(-0.15, 0.1, -0.25), V(0.12, 0.2, -0.46), 0.05, SUIT);
-    G.sphere(mb, 0.24, 0.22, -0.44, 0.05, GLOVE); G.sphere(mb, 0.12, 0.2, -0.48, 0.05, GLOVE);
-    return mb.build();
-  }
-  // 火箭筒：沿 -z 的長筒（以肩膀為原點）
-  function rpgMesh() {
-    const mb = geo().MB(), OL = [0.36, 0.42, 0.26, 0.3], DK = [0.14, 0.14, 0.15, 0.5], WARN = [0.85, 0.7, 0.15, 0.3];
-    mb.loft([[-0.62, 0.068, 0.068, 0], [-0.58, 0.075, 0.075, 0], [0.4, 0.075, 0.075, 0], [0.48, 0.09, 0.09, 0], [0.52, 0.09, 0.09, 0]], 10, (th, z) => (z < -0.5 || z > 0.42 ? DK : OL));
-    mb.loft([[-0.66, 0.035, 0.035, 0], [-0.62, 0.06, 0.06, 0]], 10, () => WARN);
-    geo().obox(mb, 0, -0.14, -0.15, 0.025, 0.08, 0.035, 0.2, DK);
-    geo().obox(mb, -0.07, 0.07, -0.25, 0.02, 0.04, 0.06, 0, DK);
-    return mb.build();
-  }
-  function smgMesh() {
-    const mb = geo().MB(), DK = [0.13, 0.13, 0.14, 0.6];
-    geo().obox(mb, 0, 0, 0, 0.035, 0.06, 0.2, 0, DK);
-    geo().obox(mb, 0, -0.1, 0.02, 0.025, 0.07, 0.03, 0.15, DK);
-    geo().obox(mb, 0, 0.0, -0.28, 0.012, 0.012, 0.09, 0, DK);
-    geo().obox(mb, 0, -0.08, 0.14, 0.022, 0.06, 0.025, -0.3, DK);
-    return mb.build();
-  }
-  const MESHES = { jetman: jetmanMesh, jet_rpg: rpgMesh, jet_smg: smgMesh };
-
   /* ================= 噴射背包本體 ================= */
   class Jetpack extends FL.Aircraft {
     constructor(opts = {}) {
@@ -268,6 +220,6 @@
   }
 
   FL.Jetpack = Jetpack;
-  FL.jetpack = { MESHES, SC };
+  FL.jetpack = { SC };
   void rand;
 })(window.FL);

@@ -15,23 +15,35 @@ uniform vec3 uSunDir;
 uniform float uCamY;
 uniform float uFogFar;
 uniform float uFogDensity;
+uniform vec2 uTod;       // 天色：x 黃昏、y 夜晚（0 = 白天）
 
+// 受光面的天色調整：黃昏染橘紫、夜晚去飽和偏藍變暗；自發光與光點不經過這裡
+vec3 tod(vec3 c) {
+  c = mix(c, c * vec3(0.98, 0.70, 0.55) + vec3(0.012, 0.0, 0.028), uTod.x * 0.9);
+  float l = dot(c, vec3(0.299, 0.587, 0.114));
+  return mix(c, mix(vec3(l), c, 0.45) * vec3(0.205, 0.270, 0.430), uTod.y);
+}
 vec3 hazeColor(vec3 rd) {
   float s = max(dot(rd, uSunDir), 0.0);
   // 大氣透視：遠景偏藍、朝太陽方向前向散射偏暖（成熟飛行遊戲的 aerial perspective）
   vec3 base = vec3(0.62, 0.73, 0.86);
   vec3 col = mix(base, vec3(0.98, 0.90, 0.78), pow(s, 3.0) * 0.38);
-  return mix(col, vec3(1.0, 0.94, 0.82), pow(s, 14.0) * 0.45);
+  col = mix(col, vec3(1.0, 0.94, 0.82), pow(s, 14.0) * 0.45);
+  float g = s * 0.5 + 0.5 * max(dot(normalize(rd.xz + 0.0001), normalize(uSunDir.xz + 0.0001)) * 0.5 + 0.5, 0.0);
+  col = mix(col, mix(vec3(0.40, 0.33, 0.46), vec3(1.02, 0.55, 0.26), pow(g, 2.2)), uTod.x);
+  return mix(col, vec3(0.078, 0.112, 0.190) + vec3(0.07, 0.08, 0.10) * pow(s, 6.0), uTod.y);
 }
 vec3 skyCol(vec3 rd) {
   float alt = clamp(uCamY / 18000.0, 0.0, 1.0);
   vec3 zen = mix(vec3(0.16, 0.36, 0.72), vec3(0.04, 0.11, 0.33), alt);
   vec3 mid = mix(vec3(0.42, 0.60, 0.84), vec3(0.16, 0.30, 0.58), alt);
+  zen = mix(mix(zen, vec3(0.10, 0.15, 0.33), uTod.x), vec3(0.010, 0.020, 0.058), uTod.y);
+  mid = mix(mix(mid, vec3(0.54, 0.37, 0.42), uTod.x), vec3(0.034, 0.056, 0.122), uTod.y);
   float t = pow(clamp(rd.y, 0.0, 1.0), 0.42);
-  vec3 col = mix(hazeColor(rd), mid, smoothstep(0.0, 0.28, t));
+  vec3 col = mix(hazeColor(rd), mid, smoothstep(0.0, mix(0.28, 0.52, alt * alt), t)); // 越高，地平線的大氣光帶越寬
   col = mix(col, zen, smoothstep(0.22, 0.95, t));
   float s = max(dot(rd, uSunDir), 0.0);
-  col += vec3(1.0, 0.88, 0.7) * (pow(s, 10.0) * 0.20 + pow(s, 90.0) * 0.28);
+  col += mix(vec3(1.0, 0.88, 0.7), vec3(1.0, 0.55, 0.25), uTod.x) * (pow(s, 10.0) * 0.20 + pow(s, 90.0) * 0.28) * (1.0 - uTod.y * 0.90);
   return col;
 }
 float fogFactor(vec3 rel) {
@@ -45,13 +57,14 @@ float fogFactor(vec3 rel) {
   float f = 1.0 - exp(-max(amt, 0.0));
   return max(f, smoothstep(uFogFar * 0.62, uFogFar, dist));
 }
-vec3 applyFog(vec3 col, vec3 rel) {
+vec3 fogOnly(vec3 col, vec3 rel) {
   float f = fogFactor(rel);
   // 距離越遠越去飽和並偏藍，讓遠山自然分層而非整片糊掉
   float lum = dot(col, vec3(0.299, 0.587, 0.114));
   col = mix(col, vec3(lum) * vec3(0.92, 0.99, 1.10), f * f * 0.45);
   return mix(col, hazeColor(normalize(rel)), f);
 }
+vec3 applyFog(vec3 col, vec3 rel) { return fogOnly(tod(col), rel); }
 `;
 
   /* ---------- 天空 ---------- */
@@ -72,15 +85,33 @@ void main() {
   if (rd.y < 0.0) col = hazeColor(rd) * mix(1.0, 0.92, clamp(-rd.y * 4.0, 0.0, 1.0));
   else col = skyCol(rd);
   float s = max(dot(rd, uSunDir), 0.0);
-  col += vec3(1.0, 0.97, 0.9) * smoothstep(0.99955, 0.9998, s) * 3.0;
-  col += vec3(1.0, 0.9, 0.75) * pow(s, 300.0) * 0.6;
+  float day = 1.0 - uTod.y;
+  col += mix(vec3(1.0, 0.97, 0.9), vec3(1.0, 0.62, 0.30), uTod.x) * smoothstep(0.99955 - uTod.x * 0.0004, 0.9998 - uTod.x * 0.0003, s) * 3.0 * day;
+  col += mix(vec3(1.0, 0.9, 0.75), vec3(1.0, 0.52, 0.18), uTod.x) * pow(s, 300.0) * 0.6 * day;
+  // 夜空：星星、銀河、月亮
+  if (uTod.y > 0.01 && rd.y > -0.02) {
+    vec3 q = rd * 300.0, id = floor(q), fr = fract(q) - 0.5;
+    float h = fract(sin(dot(id, vec3(12.9898, 78.233, 37.719))) * 43758.5453), h2 = fract(h * 977.31);
+    float mw = 1.0 - smoothstep(0.0, 0.34, abs(dot(rd, normalize(vec3(0.62, 0.35, 0.70))) + 0.06 * sin(rd.x * 9.0 + rd.z * 5.0)));
+    float st = step(0.9880 - mw * 0.022, h) * smoothstep(0.46, 0.08, length(fr)) * (0.22 + 1.15 * h2 * h2 * h2);
+    float hz = smoothstep(0.0, 0.22, rd.y);
+    vec3 sc = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.86, 0.70), step(0.6, h2));
+    float mn = 0.5 + 0.5 * sin(rd.x * 23.0 + sin(rd.z * 17.0) * 2.0) * sin(rd.y * 19.0 + rd.z * 11.0);
+    col += (sc * st * 1.3 + vec3(0.075, 0.085, 0.125) * mw * mw * (0.45 + 0.55 * mn)) * hz * uTod.y;
+    vec3 mx = normalize(cross(uSunDir, vec3(0.0, 1.0, 0.0))), my = cross(mx, uSunDir);
+    vec2 mp = vec2(dot(rd, mx), dot(rd, my)) / 0.030;
+    float r = length(mp), disc = (1.0 - smoothstep(0.96, 1.0, r)) * step(0.0, dot(rd, uSunDir));
+    float cr = 0.86 + 0.14 * sin(mp.x * 4.1 + 1.0) * sin(mp.y * 5.3 + mp.x * 2.0) - 0.16 * (1.0 - smoothstep(0.10, 0.34, length(mp - vec2(-0.32, 0.28)))) - 0.14 * (1.0 - smoothstep(0.08, 0.26, length(mp - vec2(0.30, -0.12)))) - 0.12 * (1.0 - smoothstep(0.05, 0.22, length(mp - vec2(-0.05, -0.52))));
+    col = mix(col, vec3(0.98, 0.96, 0.88) * cr * (0.72 + 0.28 * sqrt(max(0.0, 1.0 - r * r))), disc * uTod.y);
+    col += vec3(0.30, 0.34, 0.42) * (pow(s, 260.0) * 0.55 + pow(s, 28.0) * 0.10) * uTod.y;
+  }
   // 程序化卷雲絲：拉長的解析條紋，僅在中高空淡淡出現，成本數次三角函數
   if (rd.y > 0.03) {
     vec2 sp = rd.xz / (rd.y + 0.22);
     float cu = dot(sp, vec2(0.80, 0.60)), cv = dot(sp, vec2(-0.60, 0.80));
     float band = sin(cv * 5.2 + sin(cu * 1.25) * 1.6) * sin(cu * 0.55 - cv * 0.8);
     float cir = smoothstep(0.45, 0.95, band) * smoothstep(0.03, 0.20, rd.y) * (1.0 - smoothstep(0.42, 0.78, rd.y));
-    col = mix(col, vec3(0.98, 0.99, 1.0), cir * 0.10);
+    col = mix(col, tod(vec3(0.98, 0.99, 1.0)), cir * 0.10);
   }
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -106,8 +137,8 @@ void main() {
   gl_Position = uViewProj * vec4(rel, 1.0);
 }`;
 
-  function terrainFS(deriv, low) {
-    return (deriv ? '#extension GL_OES_standard_derivatives : enable\n' : '#define fwidth(x) (vec2(0.05))\n') + (low ? '#define LOWQ 1\n' : '') + PREC + COMMON + `
+  function terrainFS(deriv, low, shadow) {
+    return (deriv ? '#extension GL_OES_standard_derivatives : enable\n' : '#define fwidth(x) (vec2(0.05))\n') + (low ? '#define LOWQ 1\n' : '') + PREC + COMMON + (shadow ? FL.shaders.SHADOW : FL.shaders.NOSHADOW) + `
 uniform sampler2D uNoise;
 uniform float uTime;
 uniform float uCloudCover;
@@ -208,11 +239,12 @@ void main() {
   float canopy = thash(floor(w / 16.0)) * 0.6 + n3 * 0.4;
   col = mix(col, mix(vec3(0.09, 0.16, 0.08), vec3(0.24, 0.34, 0.16), canopy), forest * (0.55 + 0.45 * micro));
   vec3 rock = mix(vec3(0.40, 0.37, 0.33), vec3(0.56, 0.53, 0.49), n2);
-  rock *= 0.93 + 0.12 * sin(vH * 0.045 + n2 * 5.0); // 岩層條紋
+  rock *= 1.0 + (0.12 * sin(vH * 0.045 + n2 * 5.0 + n1 * 16.0) - 0.07) * (1.0 - smoothstep(2500.0, 11000.0, dist)); // 岩層條紋（遠處淡出，避免整齊橫紋）
   rock = mix(rock, vec3(0.60, 0.57, 0.50), smoothstep(0.18, 0.30, slope) * (1.0 - smoothstep(0.38, 0.52, slope)) * 0.35); // 碎石坡
   float rk = smoothstep(0.30, 0.48, slope + max(vH - 1700.0, 0.0) / 2500.0 + (n2 - 0.5) * 0.15);
   col = mix(col, rock, rk);
-  float snow = smoothstep(2050.0, 2350.0, vH + (n2 - 0.5) * 500.0) * (1.0 - smoothstep(0.50, 0.68, slope));
+  float gully = texture2D(uNoise, w / 1150.0).b;
+  float snow = smoothstep(1980.0, 2420.0, vH + (n2 - 0.5) * 460.0 + (n1 - 0.5) * 900.0 + (gully - 0.5) * 620.0 - slope * 260.0 - n.z * 110.0) * (1.0 - smoothstep(0.50, 0.68, slope)); // 雪線隨地形、坡向起伏
   col = mix(col, vec3(0.93, 0.95, 0.98), snow);
   float sand = 1.0 - smoothstep(3.0, 12.0, vH + (n3 - 0.5) * 6.0);
   float wet = 1.0 - smoothstep(0.2, 2.4, vH); // 潮間帶濕沙較深、偏褐
@@ -237,6 +269,8 @@ void main() {
   vec2 sh = w + uSunDir.xz / max(uSunDir.y, 0.2) * (uCloudMid - vH);
   float cs = 1.0 - 0.5 * cloudDens(sh);
 #endif
+  float os = shadowAt(vRel, vNorm);            // 飛機、車輛、建築的近距離陰影
+  cs *= os;
   vec3 amb = mix(vec3(0.36, 0.34, 0.30), vec3(0.44, 0.53, 0.66), n.y * 0.5 + 0.5); // 半球環境光
   vec3 lit = col * (amb * 0.62 + col * 0.16 + vec3(1.0, 0.95, 0.86) * diff * 1.05 * cs); // + 地表反彈
   lit *= 1.0 - slope * 0.10 * (1.0 - diff); // 陡坡凹處簡易 AO
@@ -246,6 +280,7 @@ void main() {
   lit += vec3(1.0) * glint * 0.7;
 #endif
 
+  float wk = 0.0; vec3 refl = vec3(0.0);
   if (vH < 1.0) {
     float depth = max(-vH, 0.0);
     vec2 wv = w * 0.0042 + uTime * vec2(0.011, 0.007);
@@ -263,7 +298,7 @@ void main() {
     // 深淺三段：淺灘透沙色 → 近岸綠松石 → 深海藍
     vec3 wc = mix(vec3(0.16, 0.42, 0.38), vec3(0.05, 0.27, 0.32), smoothstep(0.0, 9.0, depth));
     wc = mix(wc, vec3(0.012, 0.075, 0.15), smoothstep(9.0, 60.0, depth));
-    vec3 water = mix(wc * (0.6 + 0.4 * cs), skyCol(rf), fres);
+    vec3 water = wc * (0.6 + 0.4 * cs) * (1.0 - fres);
     float glit = texture2D(uNoise, wv2 * 2.7).r;
     water += vec3(1.0, 0.95, 0.85) * (pow(max(dot(rf, uSunDir), 0.0), 160.0) * 1.5
            + pow(max(dot(rf, uSunDir), 0.0), 800.0) * 3.2 * (0.4 + 0.6 * glit)) * cs; // 太陽反光路徑 + 閃爍
@@ -275,100 +310,15 @@ void main() {
     foam = max(foam, (1.0 - smoothstep(0.0, 4.5, depth)) * wave * smoothstep(0.35, 0.7, fn) * 0.8);
     water = mix(water, vec3(0.82, 0.86, 0.88), foam * 0.65);
 #endif
-    lit = mix(lit, water, 1.0 - smoothstep(-0.6, 0.6, vH));
+    wk = 1.0 - smoothstep(-0.6, 0.6, vH); lit = mix(lit, water, wk); refl = skyCol(rf) * fres;
+#ifndef LOWQ
+    refl *= 1.0 - foam * 0.65;
+#endif
   }
-
-  gl_FragColor = vec4(applyFog(lit, vRel), 1.0);
+  // 水面倒映的天空已經是當下天色，不再套一次夜色
+  gl_FragColor = vec4(fogOnly(tod(lit) + refl * wk, vRel), 1.0);
 }`;
   }
-
-  /* ---------- 物件（飛機、建築） ---------- */
-  const OBJ_VS = `
-attribute vec3 aPos;
-attribute vec3 aNorm;
-attribute vec4 aCol;
-uniform mat4 uViewProj;
-uniform mat4 uModel;
-varying vec3 vRel;
-varying vec3 vNorm;
-varying vec4 vCol;
-varying vec3 vLocal;
-void main() {
-  vec4 w = uModel * vec4(aPos, 1.0);
-  vRel = w.xyz;
-  vNorm = (uModel * vec4(aNorm, 0.0)).xyz;
-  vCol = aCol;
-  vLocal = aPos;
-  gl_Position = uViewProj * w;
-}`;
-  const OBJ_FS = PREC + COMMON + `
-uniform vec3 uTint;
-uniform float uShadow;
-uniform float uDetail;
-varying vec3 vRel;
-varying vec3 vNorm;
-varying vec4 vCol;
-varying vec3 vLocal;
-// 程序化蒙皮細節（面板線/風化）：無 UV 貼圖，用機體座標在 shader 生成，
-// 借鑑成熟飛行遊戲以 normal/roughness 貼圖呈現面板線的做法，成本僅數次 ALU。
-float panelLine(float p, float spacing) {
-  float f = abs(fract(p / spacing + 0.5) - 0.5) * spacing;
-  return 1.0 - smoothstep(0.012, 0.045, f);
-}
-float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-void main() {
-  vec3 n = normalize(vNorm);
-  vec3 v = normalize(-vRel);
-  if (dot(n, v) < 0.0) n = -n;
-  // wrap diffuse：柔和明暗交界，避免低多邊形硬切面
-  float diff = clamp((dot(n, uSunDir) + 0.28) / 1.28, 0.0, 1.0);
-  diff = diff * diff * (0.35 + 0.65 * diff) * uShadow;
-  vec3 h = normalize(uSunDir + v);
-  float gloss = vCol.a;
-  float spec = pow(max(dot(n, h), 0.0), mix(18.0, 140.0, gloss)) * mix(0.10, 1.35, gloss) * uShadow;
-  // 半球環境光：天空藍（上）+ 地面暖色反彈（下）
-  vec3 amb = mix(vec3(0.34, 0.31, 0.27), vec3(0.48, 0.56, 0.68), n.y * 0.5 + 0.5);
-  vec3 base = vCol.rgb;
-  if (uDetail > 0.01 && gloss < 0.9) {
-    float lum = dot(base, vec3(0.333));
-    float distFade = 1.0 - smoothstep(180.0, 650.0, length(vRel));
-    float amt = uDetail * distFade * smoothstep(0.10, 0.22, lum);
-    if (amt > 0.003) {
-      float ring = panelLine(vLocal.z, 1.15);                       // 機身框線
-      float span = panelLine(vLocal.x, 1.35) * step(0.55, abs(n.y)); // 翼面蒙皮線
-      float ang = atan(vLocal.y, vLocal.x);
-      float lon = panelLine(ang * 0.85, 0.45) * (1.0 - smoothstep(0.9, 1.45, length(vLocal.xy))); // 機身縱向線
-      float line = max(ring, max(span, lon * 0.8));
-      // 風化：格狀色差 + 沿氣流方向的污漬
-      float cell = hash21(floor(vec2(vLocal.z * 0.9, ang * 2.2)));
-      float streak = hash21(vec2(floor(ang * 9.0), floor(vLocal.z * 0.35)));
-      base *= 1.0 + amt * ((cell - 0.5) * 0.07 + (streak - 0.5) * 0.05 - line * 0.20);
-    }
-  }
-  vec3 col = base * uTint * (amb * 0.82 + vec3(1.0, 0.96, 0.9) * diff * 0.98);
-  float fres = pow(1.0 - max(dot(n, v), 0.0), 4.0);
-  // 座艙罩（gloss≈1）：強 Fresnel 天空反射；塗裝面只給弱環境反射
-  float envK = gloss > 0.9 ? 0.85 : gloss * 0.55;
-  col = mix(col, skyCol(reflect(-v, n)) * 0.95, fres * envK);
-  col += spec * vec3(1.0, 0.97, 0.92);
-  gl_FragColor = vec4(applyFog(col, vRel), 1.0);
-}`;
-
-  /* ---------- 發光（後燃器火焰） ---------- */
-  const GLOW_FS = PREC + COMMON + `
-uniform vec3 uTint;
-uniform float uIntensity;
-varying vec3 vRel;
-varying vec3 vNorm;
-varying vec4 vCol;
-varying vec3 vLocal;
-void main() {
-  vec3 v = normalize(-vRel);
-  float rim = abs(dot(normalize(vNorm), v));
-  float a = vCol.a * uIntensity * (0.35 + 0.65 * rim);
-  a *= 1.0 - fogFactor(vRel);
-  gl_FragColor = vec4(vCol.rgb * uTint * a, 1.0);
-}`;
 
   /* ---------- 粒子 ---------- */
   const PART_VS = `
@@ -402,7 +352,7 @@ void main() {
   if (uAdditive > 0.5) {
     gl_FragColor = vec4(vCol.rgb * a * (1.0 - f), 1.0);
   } else {
-    vec3 c = mix(vCol.rgb, hazeColor(normalize(vRel)), f);
+    vec3 c = mix(tod(vCol.rgb), hazeColor(normalize(vRel)), f);
     gl_FragColor = vec4(c, a);
   }
 }`;
@@ -462,5 +412,6 @@ void main() {
   gl_FragColor = vec4(col, a);
 }`;
 
-  FL.shaders = { SKY_VS, SKY_FS, TERRAIN_VS, terrainFS, OBJ_VS, OBJ_FS, GLOW_FS, PART_VS, PART_FS, CLOUD_VS, CLOUD_FS };
+  // 物件（材質化）著色器在 material.js
+  FL.shaders = { PREC, COMMON, SKY_VS, SKY_FS, TERRAIN_VS, terrainFS, PART_VS, PART_FS, CLOUD_VS, CLOUD_FS };
 })(window.FL);

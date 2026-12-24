@@ -11,7 +11,7 @@
 (function (FL) {
   const { Vec3, Quat, DEG, clamp, rand, wrapPi } = FL;
   const T = FL.AIRCRAFT_TYPES;
-  const D = FL.models5.DRAGON;
+  const D = FL.geodata.DRAGON;
   const AX = new Vec3(1, 0, 0), AY = new Vec3(0, 1, 0), AZ = new Vec3(0, 0, 1);
 
   T.NIDHOGG = Object.assign({}, T.UAV, {

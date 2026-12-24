@@ -10,7 +10,7 @@
 (function (FL) {
   const { Vec3, Quat, DEG, clamp, rand, wrapPi } = FL;
   const G = 9.80665;
-  const M3 = () => FL.models3;
+  const M3 = () => FL.geodata;
 
   // 點到線段的距離
   function segDist(p, a, b) {

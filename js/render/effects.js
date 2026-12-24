@@ -62,8 +62,8 @@
         const o = { p: p.p, size: s, col, add: !!p.add };
         if (p.streak) {
           const vl = p.v.len();
-          if (vl > 0.1) { o.dir = p.v.clone().scale(1 / vl); o.len = Math.min(vl * p.streak, 40); }
-        }
+          if (vl > 0.1) { o.dir = p.v.clone().scale(1 / vl); o.len = Math.min(vl * p.streak, p.maxLen || 40); }
+        } else if (p.dir) { o.dir = p.dir; o.len = p.len; }
         out.push(o);
       }
     }

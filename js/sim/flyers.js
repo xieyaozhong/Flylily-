@@ -12,8 +12,6 @@
   const { Vec3, Quat, DEG, clamp, rand, approach } = FL;
   const T = FL.AIRCRAFT_TYPES;
   const AX = new Vec3(1, 0, 0), AY = new Vec3(0, 1, 0), AZ = new Vec3(0, 0, 1);
-  const geo = () => FL.eggs.geo;
-  const seg = (...a) => FL.secrets.seg(...a);
   const MIL = () => FL.MIL_DETENT;
 
   /* ================= 光束武器 ================= */
@@ -26,7 +24,7 @@
   FL.isBeam = (w) => w === 'LASER' || w === 'BREATH';
 
   /* ================= 特殊彈藥 ================= */
-  // dia 只影響阻力：外觀由 flyers.MESHES 的火球 / 禮物模型決定
+  // dia 只影響阻力：外觀由 hd_craft.js 的火球 / 禮物模型決定
   FL.MISSILES.FIREBALL = Object.assign({}, FL.MISSILES.RPG, { name: '火球', dmg: 140, lethal: 11, range: 4000, len: 1.2, dia: 0.11, fireball: true, burn: 1.8 });
   FL.MISSILES.GIFT = Object.assign({}, FL.MISSILES.RPG, { name: '禮物炸彈', dmg: 130, lethal: 10, range: 4000, len: 1.0, dia: 0.11, gift: true, burn: 1.8 });
 
@@ -74,347 +72,8 @@
     tip: '巨鷹：↑↓ 升降、←→ 轉向。開火射羽箭；從敵人旁邊俯衝掠過（25 m 內）會用利爪攻擊'
   });
 
-  /* ================= 模型 ================= */
-  // 飛龍配色：背部鱗片色差、腹甲分節（hash 讓每片鱗略有不同，近看不平塗）
-  const WY = {
-    sc: [0.2, 0.44, 0.26, 0.5], sc2: [0.15, 0.34, 0.2, 0.5], sc3: [0.27, 0.52, 0.3, 0.55],
-    bel: [0.78, 0.7, 0.45, 0.3], bel2: [0.68, 0.6, 0.38, 0.3], horn: [0.9, 0.85, 0.7, 0.4],
-    dk: [0.1, 0.1, 0.1, 0.5], eye: [1, 0.85, 0.2, 1], mouth: [0.45, 0.12, 0.1, 0.25],
-    bone: [0.16, 0.36, 0.22, 0.5], mem: [0.58, 0.22, 0.17, 0.2], mem2: [0.46, 0.16, 0.13, 0.2], memU: [0.72, 0.38, 0.26, 0.15]
-  };
-  const wyHash = (a, b) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x); };
-  const wyCol = (th, z) => {
-    const c = Math.cos(th);
-    if (c < -0.35) return Math.floor(z * 1.6) % 2 ? WY.bel : WY.bel2;   // 腹甲一節一節
-    const h = wyHash(Math.round(z * 1.7), Math.round(th * 2.2));
-    return h < 0.18 ? WY.sc2 : h > 0.86 ? WY.sc3 : WY.sc;
-  };
-  function wySpike(mb, y, z, h, len) {
-    mb.tri(new Vec3(-0.09, y, z + len * 0.5), new Vec3(0, y + h, z + len * 0.3), new Vec3(0, y, z - len * 0.5), WY.sc2);
-    mb.tri(new Vec3(0.09, y, z + len * 0.5), new Vec3(0, y, z - len * 0.5), new Vec3(0, y + h, z + len * 0.3), WY.sc2);
-  }
-  function wyvernBody() {
-    const mb = geo().MB();
-    mb.loft([[-3.4, 0.55, 0.65, 0.35], [-2.6, 0.95, 1.0, 0.22], [-1.2, 1.32, 1.32, 0], [0.6, 1.38, 1.34, -0.04], [2.2, 1.18, 1.16, 0.02], [3.6, 0.88, 0.88, 0.12], [5, 0.5, 0.52, 0.22]] , 14, wyCol);
-    // 肩胛隆起（翅膀根部的肌肉）
-    for (const sx of [-1, 1]) mb.loft([[-2.2, 0.42, 0.5, 0.72, sx * 0.78], [-1.2, 0.55, 0.62, 0.82, sx * 0.95], [0.2, 0.4, 0.45, 0.66, sx * 0.8]], 10, wyCol);
-    // 胸口鱗甲（呼吸時微微發亮的喉囊位置以色差標示）
-    mb.loft([[-3.1, 0.62, 0.72, 0.1], [-2.2, 0.8, 0.9, -0.12], [-1.2, 0.85, 0.95, -0.3]], 12,
-      (th, z) => (Math.cos(th) < -0.55 ? [0.85, 0.55, 0.3, 0.45] : wyCol(th, z)));
-    for (let z = -2.4; z < 4.8; z += 1.15) wySpike(mb, 1.28 - Math.max(0, z - 0.6) * 0.13, z, 0.55, 0.95);
-    return mb.build();
-  }
-  // 頸：原點在胸口，往 -z 抬升到頭部
-  function wyvernNeck() {
-    const mb = geo().MB();
-    mb.loft([[0.5, 0.72, 0.8, 0.1], [-0.8, 0.66, 0.74, 0.42], [-2.2, 0.56, 0.62, 0.82], [-3.6, 0.5, 0.56, 1.18], [-4.3, 0.48, 0.52, 1.32]] , 12,
-      (th, z) => wyCol(th, z - 4));
-    for (let i = 0; i < 4; i++) wySpike(mb, 0.95 + i * 0.28, -0.6 - i * 0.95, 0.42, 0.8);
-    return mb.build();
-  }
-  // 頭：原點在頭部基部，吻部往 -z
-  function wyvernHead() {
-    const mb = geo().MB();
-    mb.loft([[0.7, 0.42, 0.46, 0], [-0.2, 0.6, 0.58, 0.12], [-1.2, 0.62, 0.54, 0.14], [-2.2, 0.42, 0.38, 0.02], [-3.0, 0.2, 0.2, -0.08], [-3.35, 0.05, 0.06, -0.1]] , 12,
-      (th, z) => (Math.cos(th) < -0.72 && z < -0.8 ? WY.mouth : wyCol(th, z - 8)));
-    for (const sx of [-1, 1]) {
-      // 往後彎的雙角 + 眉骨 + 耳鰭 + 頰刺
-      seg(mb, new Vec3(sx * 0.34, 0.55, -0.5), new Vec3(sx * 0.58, 1.05, 0.7), 0.1, WY.horn, 0.06);
-      seg(mb, new Vec3(sx * 0.58, 1.05, 0.7), new Vec3(sx * 0.66, 1.18, 1.7), 0.06, WY.horn, 0.015);
-      seg(mb, new Vec3(sx * 0.5, 0.08, -0.2), new Vec3(sx * 0.85, 0.18, 0.9), 0.06, WY.horn, 0.015);
-      geo().obox(mb, sx * 0.42, 0.42, -1.35, 0.16, 0.07, 0.34, 0.15, WY.sc2, -0.3 * sx);
-      geo().obox(mb, sx * 0.44, 0.3, -1.5, 0.07, 0.09, 0.11, 0, WY.eye, -0.35 * sx);
-      geo().obox(mb, sx * 0.5, 0.3, -1.56, 0.025, 0.07, 0.04, 0, WY.dk, -0.35 * sx);
-      geo().obox(mb, sx * 0.16, 0.12, -3.05, 0.045, 0.04, 0.06, 0, WY.dk);   // 鼻孔
-      mb.tri(new Vec3(sx * 0.48, 0.35, -0.55), new Vec3(sx * 1.05, 0.62, 0.45), new Vec3(sx * 0.52, -0.12, 0.15), WY.mem2);   // 耳鰭
-      mb.tri(new Vec3(sx * 0.48, 0.35, -0.55), new Vec3(sx * 0.52, -0.12, 0.15), new Vec3(sx * 0.95, 0.05, 0.75), WY.mem);
-      for (let i = 0; i < 4; i++) {
-        const z = -1.7 - i * 0.38, w = 0.42 - i * 0.08;
-        mb.tri(new Vec3(sx * w, -0.28, z - 0.09), new Vec3(sx * w, -0.28, z + 0.09), new Vec3(sx * (w - 0.03), -0.52 - (i === 1 ? 0.14 : 0), z), WY.horn);
-      }
-    }
-    wySpike(mb, 0.62, -0.4, 0.34, 0.7);
-    return mb.build();
-  }
-  // 下顎：原點在顎關節，張口時繞 x 軸轉
-  function wyvernJaw() {
-    const mb = geo().MB();
-    mb.loft([[0.5, 0.4, 0.2, -0.05], [-0.6, 0.44, 0.22, -0.12], [-1.8, 0.34, 0.18, -0.16], [-2.8, 0.16, 0.12, -0.14], [-3.15, 0.04, 0.05, -0.1]], 10,
-      (th, z) => (Math.cos(th) > 0.55 ? WY.mouth : wyCol(th, z - 8)));
-    for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) {
-      const z = -1.1 - i * 0.42, w = 0.34 - i * 0.06;
-      mb.tri(new Vec3(sx * w, 0.02, z - 0.08), new Vec3(sx * w, 0.02, z + 0.08), new Vec3(sx * (w - 0.02), 0.24 + (i === 1 ? 0.1 : 0), z), WY.horn);
-    }
-    seg(mb, new Vec3(0, -0.18, -2.7), new Vec3(0, -0.42, -2.2), 0.05, WY.horn, 0.015);   // 下巴刺
-    return mb.build();
-  }
-  // 尾巴一節：原點在本節根部，往 +z 延伸
-  function wyvernTail(r0, r1, len, last) {
-    const mb = geo().MB();
-    mb.loft([[-0.35, r0 * 0.92, r0 * 0.9, 0], [len * 0.45, (r0 + r1) / 2, (r0 + r1) / 2 * 0.94, -0.04], [len, r1, r1 * 0.92, -0.1]], 12,
-      (th, z) => wyCol(th, z + 6));
-    wySpike(mb, r0 * 0.82, len * 0.45, r0 * 0.75, len * 0.55);
-    if (last) {
-      // 尾鰭：水平菱形 + 中央骨刃（轉彎平衡面）
-      mb.tri(new Vec3(0, -0.1, len - 0.4), new Vec3(-1.15, -0.1, len + 1.15), new Vec3(0, -0.1, len + 1.9), WY.mem2);
-      mb.tri(new Vec3(0, -0.1, len - 0.4), new Vec3(0, -0.1, len + 1.9), new Vec3(1.15, -0.1, len + 1.15), WY.mem2);
-      mb.tri(new Vec3(0, -0.1, len - 0.4), new Vec3(0, 0.75, len + 0.9), new Vec3(0, -0.1, len + 1.9), WY.sc2);
-      seg(mb, new Vec3(0, -0.1, len + 1.2), new Vec3(0, -0.05, len + 2.25), 0.07, WY.horn, 0.01);
-    }
-    return mb.build();
-  }
-  // 後腿：原點在髖，飛行時往後收、地面時站立
-  function wyvernLeg() {
-    const mb = geo().MB();
-    seg(mb, new Vec3(0, 0.25, -0.2), new Vec3(0, -1.15, 0.75), 0.34, WY.sc, 0.24);
-    seg(mb, new Vec3(0, -1.15, 0.75), new Vec3(0, -1.95, 0.05), 0.2, WY.sc2, 0.13);
-    for (const dx of [-0.22, 0, 0.22]) {
-      seg(mb, new Vec3(dx * 0.5, -1.95, 0.05), new Vec3(dx, -2.12, -0.55), 0.07, WY.sc2, 0.045);
-      seg(mb, new Vec3(dx, -2.12, -0.55), new Vec3(dx * 1.25, -2.28, -1.05), 0.045, WY.dk, 0.01);
-    }
-    seg(mb, new Vec3(0, -1.95, 0.05), new Vec3(0, -2.05, 0.62), 0.06, WY.dk, 0.01);   // 後爪
-    return mb.build();
-  }
-  // 內翼：肩 → 腕（原點在肩，沿 ±x 展開），翼膜連回身體後緣
-  function wyvernArm(sx) {
-    const mb = geo().MB();
-    const V = (x, y, z) => new Vec3(sx * x, y, z);
-    const sh = V(0, 0, 0), el = V(3.6, 0.38, 0.9), wr = V(6.6, 0.28, -0.5);
-    seg(mb, sh, el, 0.3, WY.bone, 0.22); seg(mb, el, wr, 0.22, WY.bone, 0.15);
-    seg(mb, wr, V(7.15, 0.55, -1.25), 0.07, WY.horn, 0.015);   // 腕部拇指爪
-    const pts = [wr, V(4.3, -0.02, 6.7), V(1.3, -0.02, 6.5), V(0.25, 0, 2.3)];
-    for (let i = 0; i < pts.length - 1; i++) {
-      mb.tri(sh, pts[i], pts[i + 1], i % 2 ? WY.mem : WY.mem2);
-      const o = new Vec3(0, -0.045, 0);
-      mb.tri(sh.clone().add(o), pts[i + 1].clone().add(o), pts[i].clone().add(o), WY.memU);   // 翼膜下表面較亮
-    }
-    mb.tri(sh, el, wr, WY.mem);
-    for (const p of [pts[1], pts[2]]) seg(mb, V(3.4, 0.3, 0.8), p.clone().add(new Vec3(0, 0.04, -0.3)), 0.05, WY.bone, 0.02);   // 翼膜骨脈
-    return mb.build();
-  }
-  // 外翼：腕 → 四根指骨 + 扇貝狀翼膜（原點在腕）
-  function wyvernHand(sx) {
-    const mb = geo().MB();
-    const V = (x, y, z) => new Vec3(sx * x, y, z);
-    const tips = [V(4.9, 0, 1.1), V(3.4, -0.03, 4.3), V(1.0, -0.03, 6.9), V(-2.0, -0.03, 8.1)];
-    for (const t of tips) {
-      const mid = t.clone().scale(0.52).add(new Vec3(0, 0.22, 0));   // 指骨微拱，翼膜有弧面
-      seg(mb, V(0, 0, 0), mid, 0.13, WY.bone, 0.09);
-      seg(mb, mid, t, 0.09, WY.bone, 0.025);
-    }
-    const back = V(-2.45, -0.03, 7.25), pts = [];
-    for (let i = 0; i < tips.length; i++) {
-      pts.push(tips[i]);
-      const nx = i < tips.length - 1 ? tips[i + 1] : back;
-      pts.push(tips[i].clone().add(nx).scale(0.5).scale(0.8));   // 後緣扇貝內凹
-    }
-    pts.push(back);
-    for (let i = 0; i < pts.length - 1; i++) {
-      mb.tri(V(0, 0, 0), pts[i], pts[i + 1], i % 2 ? WY.mem : WY.mem2);
-      const o = new Vec3(0, -0.04, 0);
-      mb.tri(o, pts[i + 1].clone().add(o), pts[i].clone().add(o), WY.memU);
-    }
-    return mb.build();
-  }
-
-  /* ---------- 達文西腳踏螺旋飛行器 ----------
-   * 固定翼（木骨架＋帆布）＋腳踏車曲柄 → 鏈條 → 傘齒輪箱 → 後推螺旋槳。
-   * 後推式不擋前方視野與弩箭；駕駛員雙腿、曲柄、齒盤、螺旋槳分開繪製並連動。 */
-  const DV = {
-    wood: [0.55, 0.38, 0.2, 0.2], wood2: [0.44, 0.29, 0.15, 0.2], can: [0.92, 0.86, 0.68, 0.1], can2: [0.84, 0.76, 0.57, 0.1],
-    rope: [0.72, 0.64, 0.47, 0.1], metal: [0.45, 0.47, 0.5, 0.75], dark: [0.16, 0.15, 0.14, 0.5],
-    tunic: [0.6, 0.16, 0.12, 0.15], hose: [0.24, 0.2, 0.16, 0.15], skin: [0.93, 0.76, 0.62, 0.1],
-    cap: [0.2, 0.15, 0.3, 0.2], leather: [0.42, 0.26, 0.14, 0.3], red: [0.72, 0.14, 0.1, 0.3]
-  };
+  // 達文西腳踏飛行器的連動關節：曲柄、螺旋槳、髖關節（外觀在 hd_craft.js）
   const DV_CRANK = new Vec3(0, 0.42, -0.05), DV_PROP = new Vec3(0, 0.78, 3.82), DV_HIP_Y = 0.8, DV_HIP_Z = 0.58;
-  function dvWheel(mb, x, y, z, r) {
-    const V = (a, b, c) => new Vec3(a, b, c);
-    for (let i = 0; i < 10; i++) {
-      const a0 = i / 10 * Math.PI * 2, a1 = (i + 1) / 10 * Math.PI * 2;
-      seg(mb, V(x, y + Math.cos(a0) * r, z + Math.sin(a0) * r), V(x, y + Math.cos(a1) * r, z + Math.sin(a1) * r), 0.028, DV.dark);
-      if (i % 2 === 0) seg(mb, V(x, y, z), V(x, y + Math.cos(a0) * r, z + Math.sin(a0) * r), 0.014, DV.wood2);
-    }
-    geo().obox(mb, x, y, z, 0.05, 0.07, 0.07, 0, DV.metal);
-  }
-  function davinciBody() {
-    const mb = geo().MB();
-    const V = (x, y, z) => new Vec3(x, y, z);
-    // 木骨架機身：縱樑、橫木、斜撐
-    for (const sx of [-1, 1]) {
-      seg(mb, V(sx * 0.38, 0, -2.5), V(sx * 0.38, 0.08, 3.3), 0.065, DV.wood);
-      seg(mb, V(sx * 0.38, 0.55, -1.7), V(sx * 0.38, 0.62, 2.4), 0.045, DV.wood2);
-      seg(mb, V(sx * 0.38, 0, -2.5), V(sx * 0.38, 0.55, -1.7), 0.04, DV.wood2);
-      seg(mb, V(sx * 0.38, 0.62, 2.4), V(sx * 0.38, 0.08, 3.3), 0.04, DV.wood2);
-      // 尾樑（繞過後推螺旋槳）
-      seg(mb, V(sx * 0.38, 0.35, 2.7), V(sx * 0.58, 0.62, 4.95), 0.045, DV.wood);
-      // 翼支柱與張線
-      seg(mb, V(sx * 0.38, 0.1, -0.55), V(sx * 0.48, 1.58, -0.95), 0.05, DV.wood);
-      seg(mb, V(sx * 0.48, 1.58, -0.95), V(sx * 2.6, 1.72, -0.72), 0.014, DV.rope);
-      seg(mb, V(sx * 0.38, 0, 0.7), V(sx * 2.6, 1.72, 0.35), 0.014, DV.rope);
-      // 起落架 + 車輪
-      seg(mb, V(sx * 0.38, 0, -0.15), V(sx * 0.78, -0.72, 0.18), 0.04, DV.wood2);
-      seg(mb, V(sx * 0.38, 0, 0.75), V(sx * 0.78, -0.72, 0.18), 0.04, DV.wood2);
-      dvWheel(mb, sx * 0.8, -0.72, 0.18, 0.34);
-    }
-    for (const z of [-2.3, -1.2, 0, 1.2, 2.4]) seg(mb, V(-0.42, 0.02, z), V(0.42, 0.02, z), 0.045, DV.wood2);
-    seg(mb, V(0, 0.1, -2.5), V(0, 0.42, -3.15), 0.055, DV.wood);          // 機鼻骨架
-    seg(mb, V(-0.45, 0.98, -0.78), V(0.45, 0.98, -0.78), 0.035, DV.wood2); // 把手
-    seg(mb, V(0, 0.98, -0.78), V(0, 0.35, -0.55), 0.04, DV.wood2);
-    // 座椅（坐墊 + 靠背）與腳踏曲柄軸座
-    geo().obox(mb, 0, 0.72, 0.62, 0.3, 0.06, 0.34, 0.08, DV.leather);
-    geo().obox(mb, 0, 1.02, 0.98, 0.3, 0.36, 0.06, 0.22, DV.leather);
-    seg(mb, V(-0.3, 0.42, -0.05), V(0.3, 0.42, -0.05), 0.05, DV.metal);
-    for (const sx of [-1, 1]) seg(mb, V(sx * 0.3, 0.42, -0.05), V(sx * 0.38, 0.02, 0.35), 0.035, DV.wood2);
-    // 鏈條：右側齒盤（x=0.30）往後到傘齒輪箱前的從動齒盤，上下兩股
-    seg(mb, V(0.3, 0.42 + 0.33, -0.05), V(0.3, 0.72 + 0.16, 3.32), 0.02, DV.dark);
-    seg(mb, V(0.3, 0.42 - 0.33, -0.05), V(0.3, 0.72 - 0.16, 3.32), 0.02, DV.dark);
-    geo().obox(mb, 0, 0.74, 3.48, 0.24, 0.24, 0.22, 0, DV.wood2);       // 傘齒輪箱
-    seg(mb, V(0, 0.78, 3.48), V(0, 0.78, 3.86), 0.055, DV.metal);       // 螺旋槳軸
-    // 尾翼：帆布水平尾 + 垂直尾，木條骨架
-    const tc = V(0, 0.62, 4.95);
-    const fan = [V(-1.75, 0.62, 5.75), V(-0.9, 0.62, 6.05), V(0, 0.62, 6.15), V(0.9, 0.62, 6.05), V(1.75, 0.62, 5.75)];
-    for (let i = 0; i < fan.length - 1; i++) { mb.tri(tc, fan[i], fan[i + 1], i % 2 ? DV.can : DV.can2); seg(mb, tc, fan[i], 0.025, DV.wood2); }
-    seg(mb, tc, fan[fan.length - 1], 0.025, DV.wood2);
-    mb.tri(tc, V(0, 1.75, 5.55), V(0, 0.62, 6.05), DV.can);
-    mb.tri(tc, V(0, 0.62, 6.05), V(0, -0.05, 5.7), DV.can2);
-    seg(mb, tc, V(0, 1.75, 5.55), 0.025, DV.wood2);
-    dvWheel(mb, 0, -0.35, 5.35, 0.2);                                    // 尾輪
-    seg(mb, V(0, 0.55, 4.95), V(0, -0.35, 5.35), 0.035, DV.wood2);
-    // 駕駛員（坐姿微前傾）：軀幹、頭、帽、護目鏡、手臂扶把手、圍巾
-    seg(mb, V(0, 0.82, 0.62), V(0, 1.34, 0.18), 0.21, DV.tunic, 0.18);
-    geo().obox(mb, 0, 0.92, 0.52, 0.24, 0.07, 0.2, 0.35, DV.dark);      // 腰帶
-    geo().sphere(mb, 0, 1.58, 0.02, 0.16, DV.skin);
-    geo().lathe(mb, 0, 1.66, 0.02, [[0.18, 0, DV.cap], [0.16, 0.07, DV.cap], [0.001, 0.13, DV.cap]], 10);
-    geo().obox(mb, 0, 1.6, -0.14, 0.13, 0.045, 0.035, 0, DV.dark);      // 護目鏡
-    seg(mb, V(0.08, 1.48, 0.18), V(0.22, 1.34, 0.85), 0.055, DV.red, 0.035);   // 圍巾往後飄
-    seg(mb, V(0.22, 1.34, 0.85), V(0.3, 1.42, 1.45), 0.035, DV.red, 0.015);
-    for (const sx of [-1, 1]) {
-      seg(mb, V(sx * 0.24, 1.28, 0.22), V(sx * 0.4, 1.02, -0.32), 0.06, DV.tunic, 0.05);
-      seg(mb, V(sx * 0.4, 1.02, -0.32), V(sx * 0.42, 0.98, -0.76), 0.05, DV.tunic, 0.04);
-      geo().obox(mb, sx * 0.42, 0.98, -0.78, 0.05, 0.05, 0.05, 0, DV.skin);
-    }
-    // 把手上的弩（武器外觀）
-    seg(mb, V(0.3, 1.0, -0.78), V(0.3, 1.02, -1.45), 0.035, DV.wood2);
-    seg(mb, V(0.02, 1.02, -1.38), V(0.58, 1.02, -1.38), 0.025, DV.wood);
-    seg(mb, V(0.02, 1.02, -1.38), V(0.3, 1.02, -0.95), 0.012, DV.rope);
-    seg(mb, V(0.58, 1.02, -1.38), V(0.3, 1.02, -0.95), 0.012, DV.rope);
-    return mb.build();
-  }
-  // 固定翼：原點在翼根前緣，沿 ±x 展開（木肋 + 帆布分格，微上反角）
-  function davinciWing(sx) {
-    const mb = geo().MB();
-    const V = (x, y, z) => new Vec3(sx * x, y, z);
-    const N = 8, span = 6.2;
-    const lead = [], trail = [];
-    for (let i = 0; i <= N; i++) {
-      const t = i / N, x = span * t;
-      const y = 0.5 * t * t, chord = 1.75 - 0.75 * t * t;
-      lead.push(V(x, y, 0.35 * t * t)); trail.push(V(x, y - 0.04, 0.35 * t * t + chord));
-    }
-    for (let i = 0; i < N; i++) {
-      const col = i % 2 ? DV.can : DV.can2;
-      mb.quad(lead[i], lead[i + 1], trail[i + 1], trail[i], col);
-      const d = new Vec3(0, -0.045, 0);
-      mb.quad(lead[i].clone().add(d), trail[i].clone().add(d), trail[i + 1].clone().add(d), lead[i + 1].clone().add(d), DV.can2);
-      seg(mb, lead[i], lead[i + 1], 0.055, DV.wood, 0.04);
-      seg(mb, trail[i], trail[i + 1], 0.03, DV.wood2, 0.022);
-      seg(mb, lead[i], trail[i], 0.028, DV.wood2, 0.02);               // 翼肋
-    }
-    seg(mb, lead[N], trail[N], 0.028, DV.wood2, 0.02);
-    return mb.build();
-  }
-  // 大腿 / 小腿：原點在髖 / 膝，往下長 0.52（繪製時以二連桿解膝位置）
-  function davinciThigh() {
-    const mb = geo().MB();
-    seg(mb, new Vec3(0, 0.05, 0), new Vec3(0, -0.52, 0), 0.095, DV.hose, 0.07);
-    return mb.build();
-  }
-  function davinciShin() {
-    const mb = geo().MB();
-    seg(mb, new Vec3(0, 0, 0), new Vec3(0, -0.5, 0), 0.065, DV.hose, 0.05);
-    geo().obox(mb, 0, -0.54, -0.09, 0.06, 0.045, 0.15, 0, DV.leather);   // 鞋
-    return mb.build();
-  }
-  // 曲柄 + 齒盤：原點在曲柄軸，繞 x 軸旋轉；齒盤在右側 x=0.30（YZ 平面）
-  function davinciCrank() {
-    const mb = geo().MB();
-    const V = (x, y, z) => new Vec3(x, y, z);
-    for (let i = 0; i < 12; i++) {
-      const a0 = i / 12 * Math.PI * 2, a1 = (i + 1) / 12 * Math.PI * 2;
-      seg(mb, V(0.3, Math.cos(a0) * 0.34, Math.sin(a0) * 0.34), V(0.3, Math.cos(a1) * 0.34, Math.sin(a1) * 0.34), 0.022, DV.metal);
-      if (i % 2 === 0) geo().obox(mb, 0.3, Math.cos(a0) * 0.375, Math.sin(a0) * 0.375, 0.018, 0.03, 0.03, -a0, DV.metal);
-      if (i % 3 === 0) seg(mb, V(0.3, 0, 0), V(0.3, Math.cos(a0) * 0.34, Math.sin(a0) * 0.34), 0.016, DV.metal);
-    }
-    for (const sx of [-1, 1]) {
-      const dir = sx > 0 ? 1 : -1;                                        // 左右曲柄相差 180°
-      seg(mb, V(sx * 0.2, 0, 0), V(sx * 0.2, dir * 0.26, 0), 0.032, DV.metal, 0.026);
-      seg(mb, V(sx * 0.2, dir * 0.26, 0), V(sx * 0.34, dir * 0.26, 0), 0.022, DV.metal);
-      geo().obox(mb, sx * 0.36, dir * 0.26, 0, 0.09, 0.025, 0.13, 0, DV.dark);   // 踏板
-    }
-    geo().obox(mb, 0, 0, 0, 0.24, 0.06, 0.06, 0, DV.metal);
-    return mb.build();
-  }
-  // 從動齒盤：原點在傘齒輪箱前，繞 x 軸旋轉（鏈條帶動）
-  function davinciSprocket() {
-    const mb = geo().MB();
-    const V = (x, y, z) => new Vec3(x, y, z);
-    for (let i = 0; i < 10; i++) {
-      const a0 = i / 10 * Math.PI * 2, a1 = (i + 1) / 10 * Math.PI * 2;
-      seg(mb, V(0, Math.cos(a0) * 0.17, Math.sin(a0) * 0.17), V(0, Math.cos(a1) * 0.17, Math.sin(a1) * 0.17), 0.02, DV.metal);
-      if (i % 3 === 0) seg(mb, V(0, 0, 0), V(0, Math.cos(a0) * 0.17, Math.sin(a0) * 0.17), 0.014, DV.metal);
-    }
-    return mb.build();
-  }
-  // 螺旋槳：原點在槳轂，槳葉在 XY 平面，繞 z 軸旋轉
-  function davinciProp() {
-    const mb = geo().MB();
-    mb.loft([[0.22, 0.07, 0.07, 0], [0.02, 0.13, 0.13, 0], [-0.2, 0.1, 0.1, 0], [-0.34, 0.02, 0.02, 0]], 10, () => DV.wood2);
-    for (let b = 0; b < 3; b++) {
-      const a = b / 3 * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
-      const P = (r, w, z) => new Vec3(ca * r - sa * w, sa * r + ca * w, z);
-      // 槳葉帶扭轉（根部迎角大、尖端小），木色 + 紅色尖端
-      mb.quad(P(0.14, -0.09, 0.07), P(0.14, 0.09, -0.07), P(1.05, 0.13, -0.035), P(1.05, -0.13, 0.035), DV.wood);
-      mb.quad(P(1.05, -0.13, 0.035), P(1.05, 0.13, -0.035), P(1.55, 0.07, -0.015), P(1.55, -0.07, 0.015), DV.red);
-      mb.quad(P(0.14, 0.09, -0.07), P(0.14, -0.09, 0.07), P(1.05, -0.13, 0.035), P(1.05, 0.13, -0.035), DV.wood2);
-    }
-    return mb.build();
-  }
-  // 螺旋槳旋轉模糊盤（以加法發光低強度繪製，顏色 alpha 控制濃淡）
-  function davinciPropDisc() {
-    const mb = geo().MB();
-    const col = [0.72, 0.74, 0.72, 0.16];
-    for (let i = 0; i < 28; i++) {
-      const a0 = i / 28 * Math.PI * 2, a1 = (i + 1) / 28 * Math.PI * 2;
-      mb.quad(new Vec3(Math.cos(a0) * 0.3, Math.sin(a0) * 0.3, 0), new Vec3(Math.cos(a1) * 0.3, Math.sin(a1) * 0.3, 0),
-        new Vec3(Math.cos(a1) * 1.58, Math.sin(a1) * 1.58, 0), new Vec3(Math.cos(a0) * 1.58, Math.sin(a0) * 1.58, 0), col);
-    }
-    return mb.build();
-  }
-  function fireballMesh() {
-    const mb = geo().MB();
-    geo().sphere(mb, 0, 0, 0, 0.6, [1, 0.62, 0.18, 0.0]);
-    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; seg(mb, new Vec3(Math.cos(a) * 0.3, Math.sin(a) * 0.3, 0.1), new Vec3(Math.cos(a) * 0.25, Math.sin(a) * 0.25, 1.4), 0.18, [0.95, 0.3, 0.08, 0], 0.02); }
-    return mb.build();
-  }
-  function giftMesh() {
-    const mb = geo().MB();
-    const RED = [0.85, 0.12, 0.1, 0.4], GOLD = [0.98, 0.78, 0.2, 0.9];
-    geo().obox(mb, 0, 0, 0, 0.4, 0.4, 0.4, 0, RED);
-    geo().obox(mb, 0, 0, 0, 0.42, 0.42, 0.08, 0, GOLD);
-    geo().obox(mb, 0, 0, 0, 0.08, 0.42, 0.42, 0, GOLD);
-    seg(mb, new Vec3(0, 0.42, 0), new Vec3(-0.25, 0.62, -0.12), 0.07, GOLD, 0.03);
-    seg(mb, new Vec3(0, 0.42, 0), new Vec3(0.25, 0.62, 0.12), 0.07, GOLD, 0.03);
-    return mb.build();
-  }
-  const MESHES = {
-    wy_body: wyvernBody, wy_neck: wyvernNeck, wy_head: wyvernHead, wy_jaw: wyvernJaw, wy_leg: wyvernLeg,
-    wy_tail1: () => wyvernTail(0.5, 0.34, 3.4, false), wy_tail2: () => wyvernTail(0.34, 0.2, 3.4, false), wy_tail3: () => wyvernTail(0.2, 0.07, 3.2, true),
-    wy_armR: () => wyvernArm(1), wy_armL: () => wyvernArm(-1), wy_handR: () => wyvernHand(1), wy_handL: () => wyvernHand(-1),
-    dv_body: davinciBody, dv_wingR: () => davinciWing(1), dv_wingL: () => davinciWing(-1),
-    dv_thigh: davinciThigh, dv_shin: davinciShin, dv_crank: davinciCrank, dv_sprocket: davinciSprocket,
-    dv_prop: davinciProp, dv_prop_disc: davinciPropDisc,
-    FIREBALL: fireballMesh, GIFT: giftMesh
-  };
 
   /* ================= 共用的飛行單位（繼承噴射背包的簡單操作） ================= */
   class Flyer extends FL.Jetpack {
@@ -666,7 +325,7 @@
     }
   }
 
-  const MK = (FL.models3 && FL.models3.EAGLE) || { k: 28, sh: [0.085, 0.045, -0.1], arm: 0.4, hand: 0.27, hip: [0.055, -0.075, 0.07] };
+  const MK = FL.geodata.EAGLE;
   class GiantEagle extends Flyer {
     constructor(opts) { super('GEAGLE', opts); this.talonCd = 0; }
     at(q, v) { return this.bodyPos().clone().add(q.rotate(new Vec3(v[0] * EK, v[1] * EK, v[2] * EK))); }
@@ -718,6 +377,6 @@
   }
 
   const CLASSES = { WYVERN: Wyvern, DAVINCI: DaVinci, SLEIGH_P: Sleigh, SAUCER: Saucer, GEAGLE: GiantEagle };
-  FL.flyers = { MESHES, CLASSES, BEAMS, Flyer };
+  FL.flyers = { CLASSES, BEAMS, Flyer };
   void DEG;
 })(window.FL);
