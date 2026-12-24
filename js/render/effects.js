@@ -76,9 +76,14 @@
       if (Math.random() < 0.55) this.spawn({ p: pos.clone(), v: vel.clone().scale(0.03),
         life: rand(1.6, 2.6), s0: 0.55, s1: rand(2.5, 4), c0: [0.97, 0.97, 0.97, 0.55], c1: [0.9, 0.9, 0.92, 0], drag: 0.8, turb: 0.5 });
     }
-    missileFlame(pos) {
-      this.spawn({ p: pos.clone(), life: 0.05, s0: rand(1.3, 1.8), s1: 0.9, c0: [1.0, 0.82, 0.5, 1.0], add: true, flicker: true });
-      this.spawn({ p: pos.clone(), life: 0.04, s0: 0.75, s1: 0.5, c0: [1.0, 0.98, 0.9, 1.0], add: true });
+    missileFlame(pos, k = 1) {
+      this.spawn({ p: pos.clone(), life: 0.05, s0: rand(1.3, 1.8) * k, s1: 0.9 * k, c0: [1.0, 0.82, 0.5, 1.0], add: true, flicker: true });
+      this.spawn({ p: pos.clone(), life: 0.04, s0: 0.75 * k, s1: 0.5 * k, c0: [1.0, 0.98, 0.9, 1.0], add: true });
+    }
+    // 70mm 火箭：細而短的煙跡（一次連發十幾枚，不能像飛彈那樣一團團的大白煙）
+    rocketSmoke(pos, vel) {
+      this.spawn({ p: pos.clone(), v: vel.clone().scale(0.04).add(new Vec3(rand(-0.5, 0.5), rand(-0.3, 0.6), rand(-0.5, 0.5))),
+        life: rand(1.1, 1.9), s0: 0.35, s1: rand(1.5, 2.4), c0: [0.9, 0.9, 0.9, 0.3], c1: [0.82, 0.83, 0.85, 0], drag: 0.7, g: -0.2, turb: 0.6 });
     }
     explosion(pos, vel, scale = 1) {
       const v0 = vel ? vel.clone().scale(0.3) : new Vec3();

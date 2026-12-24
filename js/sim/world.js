@@ -3,6 +3,7 @@
 (function (FL) {
   const { Vec3, DEG, clamp, rand } = FL;
   const G = 9.80665;
+  const TMPV = new Vec3(), TMPD = new Vec3();
 
   class World {
     constructor(settings) {
@@ -81,15 +82,23 @@
       }
       this.missiles.push(m);
       const isIR = m.d.seeker === 'IR';
-      if (ac === this.player) {
+      if (m.d.dumb) {
+        // 無導引：火箭有一點散布；炸彈離架時略微往下推開
+        if (m.d.bomb) m.vel.addScaled(ac.q.up(), -3);
+        else { const V = m.vel.len(); m.vel.addScaled(ac.q.right(), rand(-0.003, 0.003) * V).addScaled(ac.q.up(), rand(-0.0015, 0.0015) * V); }      // 上下散布小一點：淺角度俯衝時，上下誤差會被拉長成前後好幾十公尺
+        if (ac === this.player && m.d.bomb) this.msg('投彈！', 'ok', 1.5);
+      } else if (ac === this.player) {
         this.stats.missiles++;
         if (m.d.rocket) this.msg(m.d.name + '發射！' + (target ? '' : '（未鎖定，直射）'), 'ok', 2);
+        else if (m.d.arm) this.msg('MAGNUM — ' + m.type + (target ? ' → ' + target.t.tag : '（無鎖定）'), 'ok');
         else this.msg((isIR ? 'FOX 2 — ' : 'FOX 3 — ') + m.type + (target ? '' : '（無鎖定）'), 'ok');
       } else if (target === this.player && !isIR) {
         this.msg('飛彈發射！' + m.type, 'alert', 4);
         this.sound('launchWarn');
       }
-      this.sound('launch', { pos: m.pos.clone(), own: ac === this.player });
+      if (m.d.bomb) this.sound('click');                                  // 炸彈離架：只有掛架的喀一聲
+      else if (m.d.ripple) { if (this.time - (this.rktSndT || -9) > 0.1) { this.rktSndT = this.time; this.sound('launch', { pos: m.pos.clone(), own: ac === this.player, rocket: true }); } }
+      else this.sound('launch', { pos: m.pos.clone(), own: ac === this.player });
       return m;
     }
 
@@ -269,34 +278,77 @@
       return best;
     }
 
+    // 無導引武器的碰撞：這一步的飛行路徑有沒有穿過敵方車輛、船艦或飛機
+    dumbHit(m, prev) {
+      const side = m.owner ? m.owner.side : null, p = m.pos;
+      for (const u of this.ground) {
+        if (!u.alive || u.side === side) continue;
+        const R = (u.t.len || 20) * 0.5 + 60;
+        if (Math.abs(u.pos.x - p.x) > R || Math.abs(u.pos.z - p.z) > R || Math.abs(u.pos.y - p.y) > R + 40) continue;
+        // 近炸：從目標上方擦過 2.5 公尺內就引爆（淺角度俯衝時，瞄得稍微遠一點也炸得到）
+        const L = prev.dist(p), n = Math.max(2, Math.ceil(L / 2));
+        for (let i = 0; i <= n; i++) { TMPV.copy(prev).addScaled(TMPD.copy(p).sub(prev), i / n); if (u.distTo(TMPV) <= 2.5) return TMPV.clone(); }
+      }
+      for (const a of this.aircraft) {
+        if (!a.alive || a === m.owner || a.side === side) continue;
+        if (Math.abs(a.pos.x - p.x) > 400 || Math.abs(a.pos.z - p.z) > 400 || Math.abs(a.pos.y - p.y) > 400) continue;
+        const h = a.segHit ? a.segHit(prev, p) : FL.weapons.segSphere(prev, p, a.pos, a.t.radius * 0.6);
+        if (h) return h;
+      }
+      return null;
+    }
     onPitbull(m) {
       if (m.owner === this.player) this.msg('PITBULL — ' + m.type + ' 主動導引', 'dim', 2.5);
-      if (m.target === this.player) { this.msg('飛彈主動鎖定！', 'alert', 3); this.sound('launchWarn'); }
+      if (m.target === this.player) {
+        // 電戰莢艙：雷達飛彈開主動尋標的那一刻，有機會直接被干擾到失去目標
+        if (this.player.ecm && !m.dud && Math.random() < this.player.ecm) { m.mode = 'lost'; m.target = null; m.evadeSaid = true; this.msg('電戰莢艙干擾成功：飛彈失去目標', 'ok', 3); return; }
+        this.msg('飛彈主動鎖定！', 'alert', 3); this.sound('launchWarn');
+      }
     }
 
     onMissileDetonate(m, dist, ground) {
+      const bl = m.d.blast || 0;     // 火箭 / 炸彈的爆炸規模
       if (ground) {
         const h = FL.terrain.height(m.pos.x, m.pos.z);
-        if (h < 0) this.fx.waterSplash(m.pos); else this.fx.groundImpact(m.pos, 0.4);
-      } else this.fx.explosion(m.pos, m.vel.clone().scale(0.15), 0.55);
+        if (h < 0) this.fx.waterSplash(m.pos); else this.fx.groundImpact(m.pos, bl ? bl * 0.9 : 0.4);
+        if (bl) { this.fx.explosion(m.pos.clone().add(new Vec3(0, 2 + bl * 3, 0)), null, bl); if (bl > 1 && this.player && m.pos.dist(this.player.pos) < 1500) this.shake = Math.max(this.shake || 0, 0.35); }
+      } else this.fx.explosion(m.pos, m.vel.clone().scale(0.15), bl ? Math.max(0.55, bl) : 0.55);
       if (m.d.gift) this.fx.confetti(m.pos, m.vel);
-      this.sound('boom', { pos: m.pos.clone(), size: 0.6 });
+      this.sound('boom', { pos: m.pos.clone(), size: bl ? 0.5 + bl * 0.7 : 0.6 });
       if (m.dud) { if (m.target === this.player) this.msg('訓練飛彈引爆（無傷害）', 'dim', 2.5); return; }
       if (m.beaten) return;   // 被急轉甩開後的自毀：不造成傷害
       const pl = this.player, hp0 = pl ? pl.hp : 0;
       if (this.birds) this.birds.blast(m.pos, m.d.lethal * 1.5, m.owner === this.player);
       let hitAny = false;
+      const dumb = m.d.dumb, wname = m.d.rocket || dumb ? m.d.name : m.type;
       for (const u of this.ground) {
         if (!u.alive || (u === m.owner && m.t < 3)) continue;
+        if (dumb && m.owner && u.side === m.owner.side) continue;      // 火箭 / 炸彈不會炸傷友軍
         const d = u.distTo(m.pos);
         if (d > m.d.lethal) continue;
-        const dmg = d < 2 ? m.d.dmg : m.d.dmg * (1 - (d - 2) / (m.d.lethal - 2)) * 0.85 + 10;
+        let dmg = d < 2 ? m.d.dmg : m.d.dmg * (1 - (d - 2) / (m.d.lethal - 2)) * 0.85 + 10;
+        // 小彈頭（火箭）：打卡車、防空砲、小艇很有效，打大船的厚鋼板效果差（介於飛彈和機砲之間）
+        if (m.d.light && u.t.armor > 0 && u.t.gunArmor > 0) dmg *= Math.sqrt(u.t.armor / u.t.gunArmor);
         hitAny = true;
-        if (u.damage(dmg, m.type, false, m.pos)) this.onGroundKill(u, m.owner, m.d.rocket ? m.d.name : m.type);
-        else if (m.owner === this.player && !u.isBoss) this.msg(m.type + ' 命中 ' + u.t.tag + '（受損 ' + Math.round((1 - u.hp / u.t.hp) * 100) + '%）', 'ok', 3);
+        if (u.damage(dmg, m.type, false, m.pos)) this.onGroundKill(u, m.owner, wname);
+        else if (m.owner === this.player && !u.isBoss && (!m.d.ripple || this.time - (this.rktMsgT || -9) > 1.2)) { this.rktMsgT = this.time; this.msg(wname + ' 命中 ' + u.t.tag + '（受損 ' + Math.round((1 - u.hp / u.t.hp) * 100) + '%）', 'ok', 3); }
+      }
+      if (dumb) {
+        // 無導引武器也炸得到敵機（低飛的直升機、停在地面的飛機…）；不會傷到自己和友機
+        for (const a of this.aircraft) {
+          if (!a.alive || a === m.owner || (m.owner && a.side === m.owner.side) || (a.isUFO && a.shield > 0)) continue;
+          const d = a.distTo ? a.distTo(m.pos) : Math.max(0, a.pos.dist(m.pos) - a.t.radius * 0.6);
+          if (d > m.d.lethal) continue;
+          const wasAlive = a.alive;
+          a.damage(d < 3 ? m.d.dmg : m.d.dmg * (1 - (d - 3) / Math.max(m.d.lethal - 3, 1)) * 0.85 + 8, m.type, m.pos);
+          hitAny = true;
+          if (wasAlive && !a.alive) this.onKill(a, m.owner, wname);
+        }
+        if (m.owner === this.player && hitAny) this.stats.dumbHits = (this.stats.dumbHits || 0) + 1;
+        return;
       }
       if ((m.target && m.target.isGround) || m.d.ag) {
-        if (m.owner === this.player) {
+        if (m.owner === this.player && !m.d.dumb) {
           if (hitAny) this.stats.missileHits++;
           else if (m.target) this.msg(m.type + ' 未命中', 'dim', 2);
         }
@@ -756,8 +808,8 @@
           if (m.fxAcc > 0.03) { m.fxAcc = 0; if (m.d.gift) this.fx.sparkle(m.pos, m.vel); else this.fx.spawn({ p: m.pos.clone(), v: m.vel.clone().scale(0.1), life: rand(0.3, 0.6), s0: 1.6, s1: 3.5, c0: [1, 0.6, 0.2, 0.9], c1: [0.6, 0.15, 0.05, 0], add: true, drag: 2 }); }
         } else if (m.motorOn) {
           const tail = m.pos.clone().addScaled(m.q.forward(), -m.d.len * 0.55);
-          if (m.fxAcc > 0.022) { m.fxAcc = 0; this.fx.missileSmoke(tail, m.vel); }
-          this.fx.missileFlame(tail);
+          if (m.d.ripple) { if (m.fxAcc > 0.04) { m.fxAcc = 0; this.fx.rocketSmoke(tail, m.vel); } this.fx.missileFlame(tail, 0.5); }
+          else { if (m.fxAcc > 0.022) { m.fxAcc = 0; this.fx.missileSmoke(tail, m.vel); } this.fx.missileFlame(tail); }
         }
       }
       for (const u of this.ground) u.update(dt, this);

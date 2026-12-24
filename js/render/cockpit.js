@@ -9,7 +9,7 @@
   const { Vec3, Quat, DEG, clamp } = FL;
   const V = (x, y, z) => new Vec3(x, y, z), AX = V(1, 0, 0), AY = V(0, 1, 0), AZ = V(0, 0, 1), W1 = [1, 1, 1];
   const rx = (a) => Quat.axisAngle(AX, a), ry = (a) => Quat.axisAngle(AY, a), rz = (a) => Quat.axisAngle(AZ, a);
-  const STYLE = { f16: 'W', f16roc: 'W', idf: 'W', mig21: 'E', mig29: 'E', su27: 'E' };
+  const STYLE = { f16: 'W', f16roc: 'W', idf: 'W', m2000: 'W', a10: 'W', mig21: 'E', mig29: 'E', su27: 'E' };
   const style = (P) => (P && P.t && STYLE[P.t.mesh]) || null;
   const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -36,7 +36,7 @@
   const ease = (S, k, v, r, dt) => { const o = S.k[k]; return (S.k[k] = o === undefined ? v : o + (v - o) * (1 - Math.exp(-r * dt))); };
 
   // 選單閒置時先把座艙建好，起飛第一秒就是精細版
-  const KEY = { F16: 'W', F16V: 'W', IDF: 'W', MIG21: 'E', MIG29: 'E', SU27: 'E' };
+  const KEY = { F16: 'W', F16V: 'W', IDF: 'W', M2000: 'W', A10: 'W', MIG21: 'E', MIG29: 'E', SU27: 'E' };
   function preload(R, key) {
     const st = KEY[key]; if (!st) return;
     if (FL.deck && FL.game && FL.game.touchUI) { const N = ['ck_hud' + st, 'ck_hood' + st, 'ck_glass' + st, 'ck_charm']; R.depot.preload(N, 1, 520); R.depot.preload(N, 0, 480); if (FL.game.state !== 'playing') deckModels(R, FL.deck.plan(FL.game), st); return; }

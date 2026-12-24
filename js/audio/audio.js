@@ -222,6 +222,11 @@
       const delay = Math.min(dist / 343, 4);
       switch (name) {
         case 'launch': {
+          if (opts.rocket) {   // 火箭連發：短促的嘶一聲
+            const b = this._burst(0.55, opts.own ? 3000 : 1500, (opts.own ? 0.32 : 0.22) * att, 'noise', delay);
+            if (b) b.f.frequency.exponentialRampToValueAtTime(500, b.t0 + 0.5);
+            break;
+          }
           // 彈射 pop + 馬達點火 whoosh 兩層
           this._burst(0.12, 3200, (opts.own ? 0.30 : 0.18) * att, 'noise', delay);
           const b = this._burst(opts.own ? 1.6 : 2.2, opts.own ? 2500 : 1200, (opts.own ? 0.55 : 0.42) * att, 'noise', delay + 0.05);

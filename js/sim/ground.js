@@ -210,7 +210,8 @@
       const tg = this.radar.target;
       if (!tg || !tg.alive) { this.trackT = 0; return; }
       this.trackT += dt;
-      if (this.trackT < S.react * (world.settings.difficulty === 'rookie' ? 1.6 : world.settings.difficulty === 'ace' ? 0.6 : 1)) return;
+      // 目標掛著電戰莢艙：雷達要多花一半時間才能穩定鎖定
+      if (this.trackT < S.react * (world.settings.difficulty === 'rookie' ? 1.6 : world.settings.difficulty === 'ace' ? 0.6 : 1) * (tg.ecm ? 1.5 : 1)) return;
       if (this.time - this.lastLaunch < S.salvo) return;
       const d = tg.pos.dist(this.pos);
       const agl = tg.pos.y - FL.terrain.surface(tg.pos.x, tg.pos.z);

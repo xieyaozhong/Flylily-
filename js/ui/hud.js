@@ -459,6 +459,7 @@
       this.pen(1);
       this.text(name + '  ' + av.count(w), bs.x, wy, 16);
       if (!this.compact && this.kb === 1) this.text(av.isAG ? 'A-G' : R.mode, bs.x - hudR * 0.95, wy, 13, 'left');
+      if (av.isDumb) { this.ccipSymbology(bs, hudR, P, w); this.inFlight(bs, wy, P); return; }
       if (av.isAG) { this.agSymbology(bs, hudR, P, w); if (tg) { const p = this.R.project(tg.pos); if (p) { this.pen(0.7, 1.4); g.strokeRect(p.x - 10 * s, p.y - 10 * s, 20 * s, 20 * s); } } this.inFlight(bs, wy, P); return; }
       // 鎖定目標
       if (tg) {
@@ -528,6 +529,52 @@
     }
 
     // 空對地（AGM-65）：目標指示框（TD box）、尋標鎖定菱形、射程刻度
+    // 無導引武器（火箭 / 炸彈）的落點準星（CCIP）：算出現在投射會落在哪裡，在那個地面位置畫圈；
+    // 從飛行路徑標記拉一條下墜線到準星。落點在視野外（機腹下方）時提示壓機頭。
+    ccipPoint(w) {
+      const P = this.P, d = FL.MISSILES[w];
+      this._ccN = (this._ccN || 0) + 1;
+      if (!this._cc || this._ccW !== w || this._ccN % 3 === 0) {      // 落點每 3 格重算一次
+        const st = P.loadout.find(x => x.type === w && !x.fired), v = P.vel.clone();
+        if (d.bomb) v.addScaled(P.q.up(), -3);
+        this._cc = { I: st ? FL.weapons.impactPoint(w, P.toWorld(st.pos), v) : null }; this._ccW = w;
+      }
+      return this._cc.I;
+    }
+    // 準星本體：圓圈＋中心點＋距離與飛行時間；回傳是否畫在畫面內
+    ccipMark(I, w, lim) {
+      const g = this.g, s = this.s, P = this.P;
+      const p = this.R.project(I.pos);
+      if (!p || p.y > lim || p.x < 10 || p.x > this.W - 10 || p.y < 10) return null;
+      const r = 13 * s, rng = I.pos.dist(P.pos);
+      this.pen(1, 2);
+      g.beginPath(); g.arc(p.x, p.y, r, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = g.strokeStyle; g.beginPath(); g.arc(p.x, p.y, 2.2 * s, 0, Math.PI * 2); g.fill();
+      for (const a of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) this.line(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, p.x + Math.cos(a) * (r + 6 * s), p.y + Math.sin(a) * (r + 6 * s));
+      this.pen(1);
+      this.text((this.metric ? (rng / 1000).toFixed(1) + ' KM' : (rng / 1852).toFixed(1) + ' NM') + '  ' + I.t.toFixed(0) + 's', p.x, p.y + r + 16 * s, 12);
+      return { x: p.x, y: p.y, r, rng };
+    }
+    ccipSymbology(bs, hudR, P, w) {
+      const g = this.g, s = this.s, d = FL.MISSILES[w], A = this.av.ag, n = this.av.count(w), yT = bs.y + hudR * 0.62 * this.kb;
+      if (!n) { this.text('無彈藥', bs.x, yT, 13); return; }
+      const I = this.ccipPoint(w);
+      // 自動截獲的地面目標：畫方框幫忙對準
+      if (A.target) { const q = this.R.project(A.target.pos); if (q) { this.pen(0.75, 1.4); const b = 12 * s; g.strokeRect(q.x - b, q.y - b, b * 2, b * 2); } }
+      if (!I) { this.text('落點太遠', bs.x, yT, 13); return; }
+      const lim = (this.dk ? this.vb(bs.x) : this.H) - 10 * s, f = this.fpm || bs;
+      const m = this.ccipMark(I, w, lim);
+      if (m) {
+        const dx = m.x - f.x, dy = m.y - f.y, L = Math.hypot(dx, dy);
+        if (L > m.r + 14 * s) { this.pen(0.8, 1.4); this.line(f.x + dx / L * 12 * s, f.y + dy / L * 12 * s, m.x - dx / L * m.r, m.y - dy / L * m.r); }
+        if (m.rng < d.range) { if (!d.bomb || this.blink || m.rng < d.range * 0.6) this.cue('SHOOT', bs.x, bs.y + hudR * 0.66 * this.kb); }
+        else this.text('太遠', bs.x, yT, 13);
+      } else {
+        // 落點在畫面下方：從飛行路徑標記往下畫虛線
+        this.pen(0.9, 1.6); g.setLineDash([6 * s, 5 * s]); this.line(f.x, f.y + 12 * s, f.x, Math.min(lim, f.y + hudR * 0.6)); g.setLineDash([]);
+        this.text(d.bomb ? '落點在機腹下方：壓機頭' : '壓機頭對準地面', bs.x, yT, 13);
+      }
+    }
     agSymbology(bs, hudR, P, w) {
       const g = this.g, s = this.s, A = this.av.ag, d = FL.MISSILES[w], T = A.target;
       if (!T) {
@@ -1037,6 +1084,8 @@
       this.text('HDG ' + String(Math.round(d.hdg / DEG) % 360).padStart(3, '0'), x, y + 60 * s, 14, 'left');
       const w = this.av.weapon;
       this.text(this.wname(w) + (FL.isBeam(w) ? (this.P.beamLock ? ' 過熱' : ' ') : ' ×') + this.av.count(w), x, y + 80 * s, 14, 'left');
+      // 外部視角也畫火箭 / 炸彈的落點準星
+      if (this.av.isDumb && this.av.count(w)) { const I = this.ccipPoint(w); if (I) this.ccipMark(I, w, this.H - 10 * s); }
       const tg = this.av.isAG ? this.av.ag.target : this.av.radar.target;
       if (tg) {
         const p = this.R.project(tg.pos);
@@ -1254,6 +1303,9 @@
       if (w === 'LASER') return short ? 'LASER' : (P && P.beams && P.beams.LASER ? P.beams.LASER.name : '電漿雷射');
       if (w === 'BREATH') return short ? 'FIRE' : '火焰吐息';
       if (FL.MISSILES[w] && FL.MISSILES[w].rocket) return FL.MISSILES[w].name;
+      if (w === 'HYDRA') return short ? 'RKT' : '70mm 火箭';
+      if (w === 'MK-82') return short ? 'MK82' : 'Mk 82 炸彈';
+      if (w === 'AGM-88') return short ? 'HARM' : 'AGM-88';
       return short ? w.replace('AIM-', '') : w;
     }
 

@@ -409,7 +409,13 @@
     P.beamOn = beamW && !!inp.trigger;
     if (beamW) P.beamType = av.weapon;
     if (av.weapon === 'GUN') { P.trigger = !!inp.trigger; }
-    else { P.trigger = false; if (!beamW && c.fire) { const n = w.missiles.length; av.fire(); if (w.missiles.length > n) vib(30); } }
+    else {
+      P.trigger = false;
+      const md = FL.MISSILES[av.weapon];
+      if (md && md.ripple) {      // 火箭：按住連發，左右莢艙各一發
+        if (inp.trigger && Math.abs(w.time - (game.lastRkt || -9)) > md.ripple) { game.lastRkt = w.time; const n = w.missiles.length; av.fire(); av.fire(); if (w.missiles.length > n) vib(15); }
+      } else if (!beamW && c.fire) { const n = w.missiles.length; av.fire(); if (w.missiles.length > n) vib(30); }
+    }
     // 反制：按一下丟一顆熱焰彈，有雷達威脅時連干擾絲一起丟；按住每 0.5 秒連發。
     // 連發時會看威脅種類省著用：只有雷達飛彈就不丟熱焰彈，干擾絲也只在騙得到的時候丟——按住不放也不會一下子灑光
     const cmTap = (c.cm || (inp.cmHeld && !game.cmWas)) && Math.abs(w.time - game.lastCM) > 0.06;   // 剛按下的那一下（手把只有「按住」訊號，自己抓邊緣；0.06 秒內不重複算）
@@ -650,7 +656,8 @@
         if (a.draw) { a.draw(R, a.alive ? [1, 1, 1] : [0.45, 0.42, 0.4]); continue; }
         const rs = FL.rigs.state(a, dt), k = sizeOf(a, P); rs.fin = a === P && FL.wonders.mode('gold');
         FL.rigs.draw(R, a.t.mesh, a.q, a.pos, (a.t.meshScale || 1) * k, a.isSanta && a.alive ? [1, 1, 1] : tint, rs);
-        for (const s of a.loadout) if (!s.fired) drawStore(R, a, s, k, P);
+        for (const s of a.loadout) if (!s.fired && !s.hide) drawStore(R, a, s, k, P);
+        if (a.pods) for (const pd of a.pods) R.drawObject(pd.mesh, a.q, k === 1 ? a.toWorld(pd.pos) : a.pos.clone().add(a.q.rotate(new Vec3(pd.pos[0] * k, pd.pos[1] * k, pd.pos[2] * k))), k, tint);      // 火箭莢艙、電戰莢艙
         if (a.t.parts) drawParts(R, a, tint, a.alive ? 1 : 0.35);
         R.clip = 0;
       }

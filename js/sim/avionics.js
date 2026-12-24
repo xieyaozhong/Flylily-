@@ -11,8 +11,8 @@
       ac.radar = this.radar = { target: null, contacts: [], rangeKm: 40, mode: 'RWS' };
       const types = [];
       for (const s of ac.loadout) if (!types.includes(s.type)) types.push(s.type);
-      const ord = { ARH: 0, IR: 1, EO: 2 };
-      types.sort((a, b) => ord[FL.MISSILES[a].seeker] - ord[FL.MISSILES[b].seeker]);
+      const ord = { ARH: 0, IR: 1, EO: 2, NONE: 4 }, rank = (t) => { const d = FL.MISSILES[t]; return d.arm ? 3 : d.bomb ? 5 : ord[d.seeker] === undefined ? 6 : ord[d.seeker]; };
+      types.sort((a, b) => rank(a) - rank(b));
       // 光束武器（電漿雷射 / 火焰吐息）；沒有機砲彈的飛行單位不列 GUN
       const beams = ac.beams ? Object.keys(ac.beams) : [];
       const gun = ac.t.gun && ac.t.gun.rounds > 0 ? ['GUN'] : [];
@@ -27,12 +27,13 @@
     }
     get weapon() { return this.weapons[this.sel]; }
     get isAG() { const w = this.weapon; return isMsl(w) && !!FL.MISSILES[w].ag; }
+    get isDumb() { const w = this.weapon; return isMsl(w) && !!FL.MISSILES[w].dumb; }      // 無導引：火箭、炸彈（看 CCIP 準星投射）
     count(type) {
       if (type === 'GUN') return this.ac.gunRounds;
       if (isBeam(type)) return Math.round(this.ac.energy || 0) + '%';
       return this.ac.loadout.filter(s => s.type === type && !s.fired).length;
     }
-    cycle() { this.sel = (this.sel + 1) % this.weapons.length; this.world.sound('click'); if (this.isAG && !this.ag.target) this.world.msg('空對地模式：' + (this.world.ui && this.world.ui.touch ? '點「鎖定」' : '按 T ') + '鎖定地面目標', 'dim', 2.5); }
+    cycle() { this.sel = (this.sel + 1) % this.weapons.length; this.world.sound('click'); if (this.isDumb) this.world.msg(FL.MISSILES[this.weapon].bomb ? '炸彈：把地面上的準星（落點）壓到目標上再投彈' : '火箭：把準星壓到目標上，按住開火連發', 'dim', 3); else if (this.isAG && FL.MISSILES[this.weapon].arm && !this.ag.target) this.world.msg('反輻射飛彈：' + (this.world.ui && this.world.ui.touch ? '點「鎖定」' : '按 T ') + '鎖定雷達（防空飛彈、防空砲、雷達站、軍艦）', 'dim', 3); else if (this.isAG && !this.ag.target) this.world.msg('空對地模式：' + (this.world.ui && this.world.ui.touch ? '點「鎖定」' : '按 T ') + '鎖定地面目標', 'dim', 2.5); }
     select(type) { const i = this.weapons.indexOf(type); if (i >= 0) { this.sel = i; this.world.sound('click'); } }
 
     hostiles() { return this.world.aircraft.filter(a => a.side !== this.ac.side && a.alive); }
@@ -93,9 +94,10 @@
       if (this.isAG) {
         const d = FL.MISSILES[w];
         if (!A.target) {
-          // 自動截獲：機頭前方 6° 內最近的地面目標
-          let best = null, ba = 6 * DEG;
+          // 自動截獲：機頭前方 6° 內最近的地面目標（反輻射飛彈：前方 14° 內的雷達）
+          let best = null, ba = (d.arm ? 14 : 6) * DEG;
           for (const u of this.world.groundTargets(ac.side)) {
+            if (d.arm && !u.radar) continue;
             const los = Vec3.sub(u.pos, ac.pos);
             if (los.len() > d.range * 1.3) continue;
             const a = FL.angleBetween(los, fwd);
@@ -103,6 +105,7 @@
           }
           if (best) A.target = best;
         }
+        if (A.target && d.arm && !A.target.radar) A.target = null;      // 換到反輻射飛彈時，原本鎖的不是雷達就放掉
         if (A.target) {
           const los = Vec3.sub(A.target.pos, ac.pos);
           A.state = FL.angleBetween(los, fwd) < (d.lockCone || d.gimbal * 0.6) * DEG && los.len() < d.range * 1.15 ? 'lock' : 'track';
@@ -177,11 +180,12 @@
     // 地面目標：依離機頭的角度循環選擇（前方 45°、40 km 內）
     lockGround() {
       const ac = this.ac, fwd = ac.q.forward();
-      const list = this.world.groundTargets(ac.side).map(u => {
+      const arm = isMsl(this.weapon) && FL.MISSILES[this.weapon].arm;
+      const list = this.world.groundTargets(ac.side).filter(u => !arm || u.radar).map(u => {
         const los = Vec3.sub(u.pos, ac.pos);
         return { u, R: los.len(), ang: FL.angleBetween(los, fwd) };
       }).filter(c => c.R < 40000 && c.ang < 45 * DEG).sort((a, b) => a.ang - b.ang);
-      if (!list.length) { this.world.msg('前方沒有地面目標', 'dim'); return; }
+      if (!list.length) { this.world.msg(arm ? '前方沒有雷達訊號' : '前方沒有地面目標', 'dim'); return; }
       const cur = list.findIndex(c => c.u === this.ag.target);
       const next = list[(cur + 1) % list.length].u;
       this.ag.target = next;
@@ -208,19 +212,28 @@
       if (!isMsl(w)) return;
       const ac = this.ac;
       const stations = ac.loadout.filter(s => s.type === w && !s.fired);
-      if (!stations.length) { this.world.msg('無 ' + (FL.MISSILES[w].rocket ? FL.MISSILES[w].name : w), 'warn'); this.world.sound('click'); return; }
+      if (!stations.length) { if (!FL.MISSILES[w].ripple || this.world.time - (this.emptyT || -9) > 1.5) { this.emptyT = this.world.time; this.world.msg('無 ' + (FL.MISSILES[w].rocket || FL.MISSILES[w].dumb ? FL.MISSILES[w].name : w), 'warn'); this.world.sound('click'); } return; }
       stations.sort((a, b) => (Math.sign(a.pos[0]) === this.lastSide) - (Math.sign(b.pos[0]) === this.lastSide));
       const st = stations[0];
       this.lastSide = Math.sign(st.pos[0]);
       const d = FL.MISSILES[w];
       let target = null;
-      if (d.ag) {
-        if (this.ag.state !== 'lock') {
+      if (d.dumb) target = null;
+      else if (d.ag) {
+        // 反輻射飛彈沒鎖定時：自動打正在鎖定你的雷達（前方 70° 內最近的）
+        if (d.arm && this.ag.state !== 'lock') {
+          let bd = d.range;
+          for (const u of this.world.groundTargets(ac.side)) {
+            if (!u.radar || u.radar.target !== ac) continue;
+            const los = Vec3.sub(u.pos, ac.pos), R = los.len();
+            if (R < bd && FL.angleBetween(los, ac.q.forward()) < 70 * DEG) { bd = R; target = u; }
+          }
+        }
+        if (target) { /* 已自動選定 */ } else if (this.ag.state !== 'lock') {
           this.world.msg(this.ag.target ? w + '：目標超出尋標範圍（機頭對準目標）' : w + ' 未鎖定：' + (this.world.ui && this.world.ui.touch ? '點「鎖定」' : '按 T ') + '鎖定地面目標', 'warn', 2.5);
           this.world.sound('click');
           return;
-        }
-        target = this.ag.target;
+        } else target = this.ag.target;
       } else if (d.seeker === 'IR') target = this.seeker.state === 'lock' ? this.seeker.target : null;
       else target = this.radar.target;
       // 火箭筒：沒有空中鎖定時，追蹤前方（或已鎖定）的地面 / 海上目標

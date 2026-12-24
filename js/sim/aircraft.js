@@ -77,6 +77,42 @@
       radius: 6, irSig: 1.0, rcs: 3,
       gun: { name: 'GSh-23L 23mm', rate: 57, mv: 715, rounds: 200, dmg: 12, pos: [0, -0.7, -2.5], disp: 0.0024, mass: 0.32 },
       stations: { tip: [[2.75, -0.35, 1.6], [-2.75, -0.35, 1.6]], wing: [[1.75, -0.45, 0.6], [-1.75, -0.45, 0.6]] }
+    },
+    // 無尾三角翼：翼面積大、瞬間轉彎很猛，但展弦比小、誘導阻力大（大攻角轉彎掉速快）
+    M2000: {
+      name: '幻象 2000-5', mesh: 'm2000', short: 'M2000', rwr: 'M2',
+      empty: 7500, fuelMax: 3160, S: 41.0, span: 9.13,
+      thrMil: 64300, thrAB: 95100, idle: 0.05,          // SNECMA M53-P2
+      sfcMil: 2.5e-5, sfcAB: 5.9e-5,
+      clA: 0.052, clMax: 1.28, aStall: 34, aLimit: 27, aNeg: -13,
+      cd0: 0.0115, k: 0.25, cdGear: 0.02, cdBrake: 0.045, clFlap: 0.06,
+      gMax: 9, gMin: -3.2, rollMax: 270, pitchMax: 34, yawMax: 22,
+      gearH: 2.02, belly: 0.95, tailStrike: 13,
+      eye: [0, 0.95, -3.95], engines: [[0, 0, 7.1]], flameR: 0.44, flameL: 4.0,
+      radius: 6, irSig: 1.0, rcs: 2,
+      gun: { name: 'DEFA 554 30mm ×2', rate: 60, mv: 820, rounds: 250, dmg: 20, pos: [0.56, -0.50, -3.0], disp: 0.0022, mass: 0.53 },
+      stations: {
+        tip: [[3.5, -0.50, 3.0], [-3.5, -0.50, 3.0]],
+        wing: [[2.55, -0.56, 2.0], [-2.55, -0.56, 2.0], [1.6, -0.63, 0.9], [-1.6, -0.63, 0.9]]
+      }
+    },
+    // 平直翼攻擊機：兩具高旁通比渦扇（沒有後燃器、速度一快推力就掉）、機鼻 30mm 七管機砲
+    A10: {
+      name: 'A-10C 雷霆二式', mesh: 'a10', short: 'A-10C', rwr: 'A',
+      empty: 11320, fuelMax: 4850, S: 47.0, span: 17.53,
+      thrMil: 80600, thrAB: 80600, idle: 0.06, noAB: true, byp: 1.15,  // 2 × TF34-GE-100A
+      sfcMil: 1.05e-5, sfcAB: 1.05e-5,
+      clA: 0.105, clMax: 1.60, aStall: 18, aLimit: 13, aNeg: -8,
+      cd0: 0.042, k: 0.052, cdGear: 0.02, cdBrake: 0.07, clFlap: 0.32,
+      gMax: 7.3, gMin: -3, rollMax: 115, pitchMax: 22, yawMax: 18,
+      gearH: 2.36, belly: 0.78, tailStrike: 13,
+      eye: [0, 1.05, -4.9], engines: [[-1.48, 1.02, 5.8], [1.48, 1.02, 5.8]], flameR: 0, flameL: 0,
+      radius: 8, irSig: 0.55, rcs: 12,
+      gun: { name: 'GAU-8/A 30mm', rate: 65, mv: 1010, rounds: 1174, dmg: 24, pos: [-0.07, -0.47, -8.3], disp: 0.0021, mass: 0.39 },
+      stations: {
+        tip: [[6.6, -0.44, 0.2], [-6.6, -0.44, 0.2]],
+        wing: [[5.4, -0.60, 0.2], [-5.4, -0.60, 0.2], [4.2, -0.70, 0.2], [-4.2, -0.70, 0.2], [1.75, -0.95, 0.2], [-1.75, -0.95, 0.2]]
+      }
     }
   };
 
@@ -180,7 +216,7 @@
       const tgtCore = clamp(thr / MIL, 0, 1);
       const rate = tgtCore > e.core ? (0.22 + 0.6 * e.core) : 0.55;
       e.core = moveToward(e.core, tgtCore, rate * dt);
-      const tgtAB = thr > MIL + 0.001 ? (thr - MIL) / (1 - MIL) : 0;
+      const tgtAB = !t.noAB && thr > MIL + 0.001 ? (thr - MIL) / (1 - MIL) : 0;      // 沒有後燃器的機型：油門推過軍用推力檔位也不會再增加
       if (tgtAB > 0 && e.core > 0.93) {
         e.abT += dt;
         if (e.abT > 0.4) e.ab = moveToward(e.ab, Math.max(tgtAB, 0.2), 1.2 * dt);
@@ -196,7 +232,7 @@
       const t = this.t, e = this.eng;
       if (this.fuel <= 0 || !this.alive) { e.thrust = 0; e.flow = 0; return 0; }
       const lapse = Math.pow(atm.rho / 1.225, 0.8);
-      const ramMil = Math.max(1 + 0.18 * M - 0.12 * M * M, 0.35);
+      const ramMil = Math.max(1 + 0.18 * M - 0.12 * M * M, 0.35) / (1 + (t.byp || 0) * M);      // 高旁通比渦扇：速度越快推力掉越多
       const ramAB = 1 + 0.30 * M - 0.04 * M * M;
       const milFrac = t.idle + (1 - t.idle) * Math.pow(e.core, 1.6);
       const Tmil = t.thrMil * milFrac * ramMil * lapse;

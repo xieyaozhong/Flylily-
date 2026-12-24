@@ -43,6 +43,25 @@
       dia: 0.305, len: 2.49, fin: 0.36, maxG: 16, gimbal: 50, lockCone: 20, range: 22000, minRange: 600,
       ccm: 1, life: 75, N: 3, fuse: 3, lethal: 10, dmg: 165, minV: 90
     },
+    // AGM-88 反輻射飛彈：只鎖會發射雷達波的地面 / 海上目標（防空飛彈車、防空砲、雷達站、軍艦），射程遠、速度快
+    'AGM-88': {
+      name: 'AGM-88', seeker: 'EO', arm: true, ag: true, mass: 355, prop: 127, thrust: 46000, burn: 6.5, ignite: 0.25,
+      dia: 0.254, len: 4.17, fin: 0.45, maxG: 20, gimbal: 60, lockCone: 32, range: 36000, minRange: 1500,
+      ccm: 1, life: 80, N: 3.5, fuse: 3, lethal: 13, dmg: 150, minV: 120
+    },
+    // 無導引武器（dumb）：沒有尋標器，射出去就是彈道飛行；落地時炸傷 lethal 半徑內的地面 / 海上目標
+    // 70mm 火箭：按住連發（ripple = 連發間隔秒數）
+    'HYDRA': {
+      name: '70mm 火箭', seeker: 'NONE', dumb: true, ag: true, ripple: 0.13, mass: 10.6, prop: 3.2, thrust: 6400, burn: 1.05, ignite: 0,
+      dia: 0.07, len: 1.3, fin: 0.1, maxG: 0, gimbal: 0, range: 5000, minRange: 150,
+      ccm: 1, life: 16, N: 0, fuse: 2, lethal: 14, dmg: 50, light: true, minV: 1, blast: 0.55
+    },
+    // Mk 82 炸彈：自由落體，爆炸半徑大
+    'MK-82': {
+      name: 'Mk 82 炸彈', seeker: 'NONE', dumb: true, bomb: true, ag: true, mass: 227, prop: 0, thrust: 0, burn: 0.01, ignite: 999,
+      dia: 0.273, len: 2.2, fin: 0.35, maxG: 0, gimbal: 0, range: 8000, minRange: 100,
+      ccm: 1, life: 70, N: 0, fuse: 3, lethal: 42, dmg: 200, minV: 1, blast: 1.7
+    },
     // 陸基 SA-8 與艦載 SA-N-7：由發射平台的雷達以指令導引（以資料鏈模式表示），末段主動
     'SA-8': {
       name: 'SA-8', seeker: 'ARH', sam: true, mass: 128, prop: 40, thrust: 15500, burn: 5.5, ignite: 0.05,
@@ -96,7 +115,7 @@
       this.t = 0;
       this.alive = true;
       this.motorOn = false;
-      this.mode = this.d.seeker === 'ARH' ? (target ? 'datalink' : 'active') : (target ? 'track' : 'boresight');
+      this.mode = this.d.dumb ? 'dumb' : this.d.seeker === 'ARH' ? (target ? 'datalink' : 'active') : (target ? 'track' : 'boresight');
       this.known = target ? { pos: target.pos.clone(), vel: target.vel.clone() } : null;
       this.closest = Infinity;
       this.smokeAcc = 0;
@@ -201,7 +220,7 @@
             if (world.onEvade) world.onEvade(this, 'turn');
           }
         }
-      } else if (this.t > 0.3) {
+      } else if (this.t > 0.3 && !d.dumb) {
         aCmd.y += G * 0.6;
       }
       aCmd.addScaled(vhat, -aCmd.dot(vhat));
@@ -248,9 +267,20 @@
           return;
         }
       }
+      // ---- 無導引武器：直接撞上車輛、船艦或敵機就引爆 ----
+      if (d.dumb && this.t > 0.2 && world && world.dumbHit) {
+        const h = world.dumbHit(this, prev);
+        if (h) { this.pos.copy(h); this.detonate(world, 0); return; }
+      }
       // ---- 其他終止條件 ----
       const ground = FL.terrain.surface(this.pos.x, this.pos.z);
-      if (this.pos.y < ground) { this.pos.y = ground; this.detonate(world, Infinity, true); return; }
+      if (this.pos.y < ground) {
+        if (d.dumb) {      // 火箭很快：一步可以飛十幾公尺，內插回真正的落點
+          const h0 = prev.y - FL.terrain.surface(prev.x, prev.z), f = clamp(h0 / Math.max(h0 + ground - this.pos.y, 1e-6), 0, 1);
+          this.pos.set(prev.x + (this.pos.x - prev.x) * f, 0, prev.z + (this.pos.z - prev.z) * f); this.pos.y = FL.terrain.surface(this.pos.x, this.pos.z);
+        } else this.pos.y = ground;
+        this.detonate(world, Infinity, true); return;
+      }
       if (this.beaten && this.t - this.beatT > this.beatLife) { this.detonate(world, Infinity); return; }
       if (this.t > d.life || (this.t > d.ignite + d.burn + 2 && V < (d.minV || 180))) { this.detonate(world, Infinity); return; }
     }
@@ -299,8 +329,35 @@
     return { rmin: d.minRange, rmax, rne, vc };
   }
 
+  // 無導引武器的落點預估（CCIP）：和 Missile.update 同一套推力 / 阻力 / 重力，從掛點積分到落地
+  function impactPoint(type, pos, vel) {
+    const d = MISSILES[type], p = pos.clone(), v = vel.clone(), S = Math.PI * d.dia * d.dia / 4, tb = d.ignite + d.burn;
+    let m = d.mass, t = 0, g0 = FL.terrain.surface(p.x, p.z);
+    for (let i = 0; i < 900 && t < 45; i++) {
+      // 火箭馬達燃燒時用和模擬一樣的 1/60 秒步長（加速度很大，步長不同落點會差十幾公尺），之後放寬
+      const dt = d.thrust > 0 && t < tb + 0.05 ? 1 / 60 : p.y - g0 > 900 ? 0.1 : 0.05;
+      t += dt;
+      const burning = t > d.ignite && t < tb;
+      if (burning) m -= d.prop / d.burn * dt;
+      const atm = FL.atmosphere(p.y), V = Math.max(v.len(), 1), q = 0.5 * atm.rho * V * V;
+      const a = ((burning ? d.thrust : 0) - q * S * missileCd0(V / atm.a) * (burning ? 0.75 : 1)) / m;
+      v.addScaled(v, a * dt / V); v.y -= G * dt;
+      const h0 = p.y - g0, px = p.x, pz = p.z;
+      p.addScaled(v, dt);
+      if (p.y > 3800) continue;                    // 比最高的山還高：不用查地形
+      const g = FL.terrain.surface(p.x, p.z);
+      if (p.y < g) {      // 這一步穿過地面：內插出真正的落點
+        const f = clamp(h0 / Math.max(h0 + g - p.y, 1e-6), 0, 1);
+        p.set(px + (p.x - px) * f, 0, pz + (p.z - pz) * f); p.y = FL.terrain.surface(p.x, p.z);
+        return { pos: p, t: t - dt * (1 - f) };
+      }
+      g0 = g;
+    }
+    return null;
+  }
+
   FL.MISSILES = MISSILES;
   FL.DODGE = DODGE;
   FL.Missile = Missile;
-  FL.weapons = { stepBullet, segSphere, dlz, missileCd0 };
+  FL.weapons = { stepBullet, segSphere, dlz, missileCd0, impactPoint };
 })(window.FL);
