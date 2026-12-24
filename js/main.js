@@ -311,7 +311,9 @@
       if (fp) {
         const esc = (t) => String(t).replace(/[<>&]/g, '');
         fpBox.innerHTML = '<div class="d-fp-head"><span>飛行點數</span><b>+' + fp.delta.toLocaleString() + '</b><small>累計 ' + fp.fp.toLocaleString() + ' 點 · 到選單「機庫」兌換升級與新機種</small></div>' +
-          '<div class="d-fp-list">' + fp.lines.map(l => '<span>' + esc(l[0]) + ' <b>' + (l[1] < 0 ? '−' + (-l[1]) : '+' + l[1]) + '</b></span>').join('') + '</div>';
+          '<div class="d-fp-list">' + fp.lines.map(l => '<span>' + esc(l[0]) + ' <b>' + (l[1] < 0 ? '−' + (-l[1]) : '+' + l[1]) + '</b></span>').join('') + '</div>' +
+          // 這趟拿到的勳章與晉升
+          (fp.news && fp.news.length ? '<div class="d-fp-news">' + fp.news.map(x => '<span>' + (x.type === 'rank' ? '<i>' + esc(x.mark) + '</i> 晉升 <b>' + esc(x.name) + '</b>' : x.type === 'daily' ? '✔ 每日任務 <b>' + esc(x.name) + '</b>' : '🏅 勳章 <b>' + esc(x.name) + '</b><small>' + esc(x.desc) + '</small>') + '<em>+' + x.pts.toLocaleString() + '</em></span>').join('') + '</div>' : '');
         fpBox.hidden = false;
       } else fpBox.hidden = true;
     }
@@ -1263,6 +1265,7 @@
     // 機庫：飛行點數、升級、機種
     const syncHangar = () => {
       const chip = $('#fp-chip b'); if (chip) chip.textContent = FL.hangar.fp.toLocaleString();
+      const rk = $('#fp-rank'); if (rk && FL.career) { const r = FL.career.rank(); rk.textContent = r.mark + ' ' + r.name; }
       const bc = $('#b-craft'); if (bc) bc.textContent = FL.hangar.craftLabel();
     };
     FL.hangar.buildUI($('#hangar-ui'));

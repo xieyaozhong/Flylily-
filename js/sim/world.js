@@ -432,6 +432,7 @@
       if (killer === this.player) {
         // 巡弋飛彈、自殺無人機數量多又好打：另外計數，不算進「擊落敵機」
         if (victim.isKamikaze) this.stats.minor = (this.stats.minor || 0) + 1; else this.stats.kills++;
+        if (!victim.isKamikaze && killer.t && killer.t.gun && weapon === killer.t.gun.name) this.stats.gunKills = (this.stats.gunKills || 0) + 1;      // 生涯統計：機砲擊落
         this.msg((victim.isKamikaze ? '攔截 ' : 'SPLASH！擊落 ') + victim.callsign + '（' + weapon + '）', 'ok', 4);
         this.sound('splash');
       }
@@ -452,7 +453,13 @@
       else this.fx.groundImpact(u.pos, u.t.mesh === 'g_truck' ? 0.8 : 1.0);
       this.sound('boom', { pos: u.pos.clone(), size: sea ? 1.6 : 1.1 });
       if (killer === this.player) {
-        this.stats.kills++; this.stats.groundKills++;
+        const S = this.stats, M = FL.MISSILES;
+        S.kills++; S.groundKills++;
+        // 生涯統計：用什麼打掉的
+        if (killer.t && killer.t.gun && weapon === killer.t.gun.name) S.strafeKills = (S.strafeKills || 0) + 1;
+        else if (weapon === 'AGM-88') S.harmKills = (S.harmKills || 0) + 1;
+        else if (weapon === M.HYDRA.name || weapon === M['MK-82'].name) S.dumbKills = (S.dumbKills || 0) + 1;
+        if (u.typeKey === 'CVR') S.cvrKills = (S.cvrKills || 0) + 1;
         this.msg((sea ? '擊沉 ' : '摧毀 ') + u.t.name + '（' + weapon + '）', 'ok', 4);
         this.sound('splash');
       }
@@ -776,6 +783,7 @@
 
     step(dt) {
       this.time += dt;
+      if (FL.career && this.player && !this.isDemo && this.time - (this.crT || 0) > 2) { this.crT = this.time; FL.career.live(this); }      // 生涯勳章：飛行中拿到就當場通知
       for (const [ac, ai] of this.ai) ai.update(dt, this);
       for (const ac of this.aircraft) {
         if (ac.crashed) continue;

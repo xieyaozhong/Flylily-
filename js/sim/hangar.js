@@ -290,15 +290,19 @@
       w.fpFound[k] = true;
       D.found[k] = (D.found[k] || 0) + 1;
     }
+    // 生涯：累加戰果、檢查新勳章與晉升（獎勵直接入帳）
+    let news = [];
+    if (FL.career) { try { news = FL.career.tally(w); } catch (e) { console.error(e); } }
     save();
     notify();
-    return { delta, total: r.total, lines: r.lines, fp: D.fp };
+    return { delta, total: r.total, lines: r.lines, fp: D.fp, news };
   }
   function discover(key, w) {
     const first = !D.found[key];
     D.found[key] = (D.found[key] || 0) + 1;
     const n = nFound(), done = D.miles || (D.miles = []);
     for (const [m, pts] of MILES) if (n >= m && !done.includes(m)) { done.push(m); D.fp += pts; D.total += pts; if (w && w.msg) w.msg('🏅 圖鑑達成 ' + m + ' 個彩蛋：獎勵 ' + num(pts) + ' 飛行點數！', 'ok', 6); }
+    if (FL.career) { const nw = FL.career.check(); for (const x of nw) if (w && w.msg) w.msg('🏅 獲得勳章「' + x.name + '」：' + x.desc + '　+' + num(x.pts) + ' 點', 'ok', 6); }
     save();
     if (w && w.stats) { const s = w.stats.secrets || (w.stats.secrets = {}); if (!s[key]) s[key] = first ? 'first' : 'again'; }
     notify();
@@ -307,13 +311,16 @@
 
   /* ================= 購買 ================= */
   function spend(n) { if (D.fp < n) return false; D.fp -= n; return true; }
-  function buyCraft(k) { const c = craftOf(k); if (D.owned.includes(k) || !spend(c.price)) return false; D.owned.push(k); D.sel = k; save(); notify(); return true; }
+  // 買東西、發現彩蛋後看看有沒有拿到收藏類勳章；拿到就在機庫頁面上方提示一次
+  let flash = null;
+  function medalCheck() { if (!FL.career) return; const n = FL.career.check(); if (n.length) flash = (flash || []).concat(n); }
+  function buyCraft(k) { const c = craftOf(k); if (D.owned.includes(k) || !spend(c.price)) return false; D.owned.push(k); D.sel = k; medalCheck(); save(); notify(); return true; }
   function select(k) { if (!D.owned.includes(k)) return false; D.sel = k; save(); notify(); return true; }
-  function buyEquip(k) { const e = EQUIP.find(x => x.key === k); if (!e || D.equip.includes(k) || !canEquip(e) || !spend(e.price)) return false; D.equip.push(k); save(); notify(); return true; }
+  function buyEquip(k) { const e = EQUIP.find(x => x.key === k); if (!e || D.equip.includes(k) || !canEquip(e) || !spend(e.price)) return false; D.equip.push(k); medalCheck(); save(); notify(); return true; }
   function canEquip(e) { return e.needs === 'PLANE' || D.owned.includes(e.needs); }
   // 已買的裝備可以卸下 / 裝回（不想帶的武器就不會出現在武器切換裡）
   function toggleEquip(k) { if (!D.equip.includes(k)) return false; const i = D.off.indexOf(k); if (i >= 0) D.off.splice(i, 1); else D.off.push(k); save(); notify(); return true; }
-  function buyPaint(k) { const x = PAINTS.find(q => q.key === k); if (!x || D.paint.owned.includes(k) || !spend(x.price)) return false; D.paint.owned.push(k); D.paint.sel = k; save(); notify(); return true; }
+  function buyPaint(k) { const x = PAINTS.find(q => q.key === k); if (!x || D.paint.owned.includes(k) || !spend(x.price)) return false; D.paint.owned.push(k); D.paint.sel = k; medalCheck(); save(); notify(); return true; }
   function selectPaint(k) { if (!D.paint.owned.includes(k)) return false; D.paint.sel = k; save(); notify(); return true; }
   function buyUpgrade(k) {
     const u = UPGRADES.find(x => x.key === k), L = D.up[k];
@@ -334,6 +341,8 @@
       : '<button class="hg-buy poor" disabled>還差 ' + num(price - fp) + ' 點</button>';
     let h = '<div class="hg-fp"><div><span>飛行點數</span><b>' + num(fp) + '</b></div><small>每次飛行依表現獲得：擊落、摧毀目標、完成任務、平穩落地、發現彩蛋…' +
       (TEST ? '<br><em>測試存檔（?save=rich）：不影響正式存檔</em>' : '') + '</small></div>';
+    if (flash) h += '<div class="cr-flash">' + flash.map(x => (x.type === 'rank' ? '晉升 <b>' + esc(x.name) + '</b>' : x.type === 'daily' ? '✔ 每日任務 <b>' + esc(x.name) + '</b>' : '🏅 獲得勳章 <b>' + esc(x.name) + '</b>') + '　+' + num(x.pts) + ' 點').join('<br>') + '</div>';
+    if (FL.career) h += FL.career.html();
     const card = (c) => {
       const own = D.owned.includes(c.key), on = D.sel === c.key;
       return '<div class="hg-card' + (on ? ' on' : '') + (own ? '' : ' locked') + '"><div class="hg-top"><b>' + esc(c.name) + '</b><small>' + esc(c.tag) + '</small></div>' +
@@ -396,11 +405,12 @@
   function buildUI(el) {
     root = el;
     el.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter' && ev.target.id === 'hg-code') sendCode(); });
-    el.addEventListener('toggle', (ev) => { const c = ev.target.dataset && ev.target.dataset.cat; if (c) shut[c] = !ev.target.open; }, true);
+    el.addEventListener('toggle', (ev) => { const ds = ev.target.dataset || {}; if (ds.cat) shut[ds.cat] = !ev.target.open; if (ds.cr && FL.career) FL.career.setOpen(ev.target.open); }, true);
     el.addEventListener('click', (ev) => {
       const b = ev.target.closest('button'); if (!b || b.disabled) return;
       const d = b.dataset;
       let ok = false;
+      flash = null;
       if (d.code) { sendCode(); return; }
       if (d.mode) { FL.wonders.setMode(d.mode, !FL.wonders.mode(d.mode)); radio = null; render(); return; }
       if (d.buy) ok = buyCraft(d.buy);
@@ -426,7 +436,7 @@
   FL.hangar = {
     CRAFT, EQUIP, UPGRADES, EGGS, PAINTS, AUX, TEST, isArcade, equipped, toggleEquip, buyPaint, selectPaint,
     get data() { return D; }, get fp() { return D.fp; }, get selected() { return D.owned.includes(D.sel) ? D.sel : 'F16'; },
-    reload() { D = load(); notify(); },
+    reload() { D = load(); notify(); }, commit() { save(); notify(); },
     grant(n) { D.fp += n; D.total += n; save(); notify(); },
     spawnPlayer, playerType, score, award, discover, buyCraft, buyEquip, buyUpgrade, select,
     buildUI, render, craftLabel, onChange(f) { listeners.push(f); }
