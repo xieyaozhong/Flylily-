@@ -692,7 +692,7 @@
       if (this.bossShots.length) FL.bosses.updateShots(this, dt);
       if (this.birds && this.player) this.birds.update(dt);
       if (this.supply) this.supply.update(dt);
-      if (FL.secrets && !this.isDemo && !this.tutorial && this.player) FL.secrets.update(this, dt);
+      if (FL.secrets && !this.isDemo && !this.tutorial && this.player) { FL.secrets.update(this, dt); if (FL.wonders) FL.wonders.update(this, dt); }
       this.updateBullets(dt);
       this.updateCM(dt);
       this.checkCollisions();

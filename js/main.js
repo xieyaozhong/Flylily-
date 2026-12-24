@@ -7,7 +7,7 @@
   const $$ = (s) => [...document.querySelectorAll(s)];
 
   // 新玩家預設「新手」難度；已儲存過設定的玩家會由 loadSettings 以儲存值覆蓋，不受影響
-  const DEFAULTS = { difficulty: 'rookie', quality: null, weather: 'scattered', gEffects: true, maws: true, labels: true, invert: false, metric: false, volume: 0.8, assist: null, tilt: false };
+  const DEFAULTS = { difficulty: 'rookie', quality: null, weather: 'scattered', tod: 'day', gEffects: true, maws: true, labels: true, cockpit3d: true, invert: false, metric: false, volume: 0.8, assist: null, tilt: false };
   const WEATHER = { clear: { cover: 2.0, fog: 0.00005 }, scattered: { cover: 0.56, fog: 0.00007 }, broken: { cover: 0.47, fog: 0.00009 } };
   const VIEWS = ['cockpit', 'chase', 'target', 'flyby', 'orbit'];
   const VIEW_NAMES = { cockpit: '座艙', chase: '追蹤', target: '目標', flyby: '低空通過', orbit: '環繞' };
@@ -60,6 +60,11 @@
     const wx = WEATHER[S.weather] || WEATHER.scattered;
     FL.weather.WEATHER.cover = wx.cover;
     FL.weather.WEATHER.fogDensity = wx.fog;
+    // 天色：黃昏太陽壓低；夜晚用同一個方向當月光
+    const hr = new Date().getHours() + new Date().getMinutes() / 60, td = S.tod === 'auto' ? (hr >= 18.6 || hr < 5.2 ? 'night' : hr >= 16.8 || hr < 6.4 ? 'dusk' : 'day') : S.tod;
+    FL.weather.WEATHER.tod = td === 'night' ? [0, 1] : td === 'dusk' ? [1, 0] : [0, 0];
+    FL.weather.WEATHER.sunDir = (td === 'dusk' ? new Vec3(0.60, 0.20, -0.78) : new Vec3(0.45, 0.62, -0.64)).normalize();
+    document.body.classList.toggle('night', td === 'night'); document.body.classList.toggle('dusk', td === 'dusk');
     if (game.renderer) game.renderer.setQuality(S.quality);
     if (game.renderer) game.world && game.world.fx.setMax(game.renderer.q.particles);
     game.hud.metric = S.metric; game.hud.labels = S.labels;
@@ -97,30 +102,12 @@
       $('#errtxt').innerHTML = '顯示晶片的繪圖資源用完了（常見於手機）。畫質已自動改為「低」，請重新整理頁面。<br><br><button class="primary" onclick="location.reload()">重新整理</button>';
       $('#err').classList.add('show');
     };
-    R.addMesh('f16', FL.models.f16());
-    R.addMesh('su27', FL.models.su27());
-    R.addMesh('mig29', FL.models.mig29());
-    R.addMesh('flame', FL.models.flame());
-    R.addMesh('buildings', FL.models.airportBuildings());
-    for (const [k, f] of Object.entries(FL.santa.MESHES)) R.addMesh(k, f());   // 雪橇 + 分節麋鹿隊伍
-    R.addMesh('ufo', FL.eggs.ufoMesh());
-    R.addMesh('hero', FL.eggs.heroMesh());
-    R.addMesh('f16roc', FL.eggs.f16rocMesh());
-    R.addMesh('idf', FL.eggs.idfMesh());
-    R.addMesh('chute', FL.eggs.chuteMesh());
-    for (const [k, f] of Object.entries(FL.models2.MESHES)) R.addMesh(k, f());
-    for (const [k, f] of Object.entries(FL.models3.MESHES)) R.addMesh(k, f());
-    for (const [k, f] of Object.entries(FL.models4.MESHES)) R.addMesh(k, f());
-    for (const [k, f] of Object.entries(FL.models5.MESHES)) R.addMesh(k, f());
-    for (const [k, f] of Object.entries(FL.secrets.MESHES)) R.addMesh(k, f());
-    for (const [k, f] of Object.entries(FL.jetpack.MESHES)) R.addMesh(k, f());
-    const md = { 'AIM-9X': [0.88, 0.88, 0.86], 'AIM-120C': [0.9, 0.9, 0.88], 'R-73': [0.78, 0.8, 0.74], 'R-77': [0.76, 0.78, 0.74],
-      'R-60': [0.8, 0.8, 0.76], 'AGM-65': [0.62, 0.64, 0.58], 'SA-8': [0.86, 0.86, 0.82], 'SA-N-7': [0.88, 0.88, 0.86], 'RPG': [0.42, 0.48, 0.3] };
-    for (const k in FL.MISSILES) {
-      const d = FL.MISSILES[k];
-      R.addMesh(k, FL.models.missile(d.len, d.dia, d.fin, [...(md[k] || [0.85, 0.85, 0.85]), 0.4]));
-    }
-    for (const [k, f] of Object.entries(FL.flyers.MESHES)) R.addMesh(k, f());   // 飛龍、達文西腳踏螺旋飛行器、火球、禮物（蓋掉通用飛彈模型）
+    // 模型在背景執行緒逐步精細化：先用粗略層頂著，靠近才建細節
+    const ver = (([...document.scripts].map(x => x.getAttribute('src') || '').find(x => /js\/main\.js/.test(x)) || '').split('v=')[1] || '').split('&')[0];
+    R.depot.startWorker(ver);
+    const HERO = ['f16', 'f16_stR', 'f16_stL', 'f16_flR', 'f16_flL', 'f16_ru', 'f16_noz', 'AIM-9X', 'AIM-120C'];
+    R.depot.preload(HERO, 1, 900); R.depot.preload(HERO, 0, 800);
+    if (game.settings.cockpit3d !== false) FL.cockpit.preload(R, FL.hangar.selected);
     game.input.attachLook($('#gl'));
     applySettings();
     // 測試存檔：?save=boss（或 #boss）
@@ -144,6 +131,7 @@
     const warm = () => {
       updateCamera(0.016);
       R.begin(game.cam, 0, weatherState());
+      R.depot.tick(performance.now() / 1000, 30);
       R.drawTerrain(++game.frame, 40, n > 2);
       n++;
       setLoad(0.3 + n * 0.12);
@@ -160,7 +148,7 @@
 
   function weatherState() {
     const W = FL.weather.WEATHER;
-    return { sunDir: W.sunDir, cover: W.cover, cloudBase: W.cloudBase, cloudTop: W.cloudTop, wind: W.wind, fogDensity: W.fogDensity || 0.00007 };
+    return { sunDir: W.sunDir, cover: W.cover, cloudBase: W.cloudBase, cloudTop: W.cloudTop, wind: W.wind, fogDensity: W.fogDensity || 0.00007, tod: W.tod };
   }
 
   /* ---------- 示範（選單背景） ---------- */
@@ -300,7 +288,7 @@
     if (w.birds && w.birds.kills) rows.push(['擊落鳥類', String(w.birds.kills)]);
     if (S.eagle) rows.push(['隱藏 Boss', '擊敗巨鷹王' + (S.eagle > 1 ? ' ×' + S.eagle : '') + ' ✓']);
     if (S.dragon) rows.push(['真・最終 Boss', '擊敗尼格霍格 ✓']);
-    const sec = S.secrets || {}, SN = { alien: '山頂秘密基地', camp: '山坡露營客', island: '孤島 SOS', rescue: '孤島救援', hero: '噴射阿伯' };
+    const sec = S.secrets || {}, SN = {}; for (const e of FL.hangar.EGGS) SN[e.key] = e.name;
     const found = Object.keys(SN).filter(k => sec[k]).map(k => SN[k] + (sec[k] === 'first' ? '（新！）' : ''));
     if (found.length) rows.push(['隱藏彩蛋', found.join('、')]);
     $('#d-stats').innerHTML = rows.map(r => '<tr><td>' + r[0] + '</td><td>' + String(r[1]).replace(/[<>&]/g, '') + '</td></tr>').join('');
@@ -569,15 +557,19 @@
   }
 
   /* ---------- 渲染 ---------- */
-  const IDQ = new Quat();
   const AX = { x: new Vec3(1, 0, 0), y: new Vec3(0, 1, 0), z: new Vec3(0, 0, 1) };
   function render() {
     const R = game.renderer;
     const w = game.world || (game.demo && game.demo.world);
     const time = w ? w.time : game.time;
     const inGame = game.state === 'playing' || game.state === 'debrief';
+    R.depot.tick(performance.now() / 1000, R.qName === 'low' ? 3 : 5);
     R.begin(game.cam, time, weatherState());
-    drawScene(w, { hideSelf: game.view === 'cockpit' && inGame, budget: R.qName === 'low' ? 3 : 5, snow: true });
+    const hide = game.view === 'cockpit' && inGame, ck = hide && FL.cockpit.active(game);
+    // 座艙裡轉頭時，看得到自己的機翼、尾翼與掛彈
+    const selfClip = ck && game.cam.q.forward().dot(w.player.q.forward()) < 0.86 ? 1.25 : 0;
+    drawScene(w, { hideSelf: hide, selfClip, budget: R.qName === 'low' ? 3 : 5, snow: true, shadows: true });
+    if (ck) FL.cockpit.draw(R, game, game.lastDt || 0.016); else FL.cockpit.off();
     game.scopeView = null;
     if (game.scope && inGame && game.world && game.world.player) renderScope(game.world, time);
   }
@@ -591,36 +583,47 @@
     }
   }
 
+  // 神秘頻率：MINI 縮小自己、GIANT 放大敵機（命中範圍也跟著變大）
+  function sizeOf(a, P) {
+    if (a === P) return FL.wonders.mode('mini') ? 0.35 : 1;
+    if (!FL.wonders.mode('giant') || !P || a.side === P.side || a.isBoss || a.draw) return 1;
+    if (!a.egBig) { a.egBig = true; a.t = Object.assign({}, a.t, { radius: a.t.radius * 2.6, span: (a.t.span || 10) * 3 }); }
+    return 3;
+  }
+  function drawStore(R, a, s, k, P) {
+    const p = k === 1 ? a.toWorld(s.pos) : a.pos.clone().add(a.q.rotate(new Vec3(s.pos[0] * k, s.pos[1] * k, s.pos[2] * k)));
+    if (a === P && FL.wonders.mode('duck')) R.drawObject('eg_duck', a.q, p, 0.032 * k); else R.drawObject(s.type, a.q, p, k);
+  }
+
   function drawScene(w, o) {
-    const R = game.renderer;
-    R.drawSky();
-    R.drawTerrain(game.frame, o.budget);
+    const R = game.renderer, dt = game.lastDt || 0.016;
     R.beginObjects();
-    R.drawObject('buildings', IDQ, new Vec3(0, FL.terrain.AIRPORT.elev, 0));
-    // 停機坪上的 F-16
-    for (let i = 0; i < 3; i++) {
-      R.drawObject('f16', Quat.fromEuler(270 * DEG, 0, 0), new Vec3(400, FL.terrain.AIRPORT.elev + 2.0, -150 + i * 35));
-    }
+    FL.scenery.draw(R);
     FL.secrets.draw(R, w && !w.isDemo ? w : null, w ? w.time : game.time);
+    FL.wonders.draw(R, w && !w.isDemo ? w : null, w ? w.time : game.time);
     if (w) {
       const P = w.player;
       for (const a of w.aircraft) {
         if (a.crashed) continue;
-        if (a === P && o.hideSelf) continue;
+        if (a === P && o.hideSelf && !o.selfClip) continue;
+        if (a === P) R.clip = o.selfClip || 0;
         const tint = a.alive ? (a.hp < 40 ? [0.7, 0.68, 0.66] : [1, 1, 1]) : [0.3, 0.28, 0.27];
         if (a.draw) { a.draw(R, a.alive ? [1, 1, 1] : [0.45, 0.42, 0.4]); continue; }
-        R.drawObject(a.t.mesh, a.q, a.pos, a.t.meshScale || 1, a.isSanta && a.alive ? [1, 1, 1] : tint);
-        for (const s of a.loadout) if (!s.fired) R.drawObject(s.type, a.q, a.toWorld(s.pos), 1);
+        const rs = FL.rigs.state(a, dt), k = sizeOf(a, P); rs.fin = a === P && FL.wonders.mode('gold');
+        FL.rigs.draw(R, a.t.mesh, a.q, a.pos, (a.t.meshScale || 1) * k, a.isSanta && a.alive ? [1, 1, 1] : tint, rs);
+        for (const s of a.loadout) if (!s.fired) drawStore(R, a, s, k, P);
         if (a.t.parts) drawParts(R, a, tint, a.alive ? 1 : 0.35);
+        R.clip = 0;
       }
       for (const u of w.ground) {
         if (u.gone) continue;
         if (u.draw) { u.draw(R, [1, 1, 1]); continue; }
         const tint = u.alive ? (u.hp < u.t.hp * 0.5 ? [0.72, 0.7, 0.68] : [1, 1, 1]) : [0.24, 0.22, 0.21];
-        R.drawObject(u.t.mesh, u.q, u.base, 1, tint);
+        FL.rigs.ground(R, u, tint, dt);
         if (u.t.parts && u.alive) drawParts(R, u, tint, 1);
       }
-      for (const m of w.missiles) R.drawObject(m.type, m.q, m.pos, 1);
+      const duck = FL.wonders.mode('duck');
+      for (const m of w.missiles) if (duck && m.owner === P) R.drawObject('eg_duck', m.q, m.pos, 0.055); else R.drawObject(m.type, m.q, m.pos, 1);
       for (const sh of w.bossShots) if (sh.kind === 'rock') R.drawObject('boulder', sh.q, sh.pos, sh.r / 4);
       if (w.supply) for (const d of w.supply.drops) {
         R.drawObject('crate', Quat.fromEuler(game.time * 0.2, 0, 0), d.pos, 1);
@@ -643,8 +646,7 @@
         }
       }
       for (const f of w.flares) if (f.isFeather) R.drawObject('feather_big', Quat.fromEuler(f.t * 3 + f.ph, f.t * 2.1, f.t * 4.3 + f.ph), f.pos, 1);
-      if (w.chutes) for (const c of w.chutes) if (c.phase === 'chute') R.drawObject('chute', Quat.fromEuler(c.hdg, 0, 0), c.pos, 1);
-      R.endObjects();
+      if (w.chutes) for (const c of w.chutes) if (c.phase === 'chute') { const cq = Quat.fromEuler(c.hdg, 0, 0); R.drawObject('chute', cq, c.pos, 1); R.drawObject('chute_man', cq, c.pos, 1); }
       // 後燃器火焰（噴氣加速時更長、更亮）
       for (const a of w.aircraft) {
         if (a.crashed || !a.alive) continue;
@@ -675,7 +677,17 @@
       for (const m of w.missiles) {
         if (m.motorOn) R.drawGlow('flame', m.q, m.pos.clone().addScaled(m.q.forward(), -m.d.len * 0.5), m.d.dia * 1.6, m.d.dia * 1.6, 3.5, [1, 1, 1], 1.6);
       }
-    } else R.endObjects();
+    }
+    // 物件都排好隊後：陰影 → 天空 → 地形（接收陰影）→ 物件
+    if (o.shadows) {
+      const P = w && !w.isDemo && w.player, sub = P || (w && game.demo && game.demo.ac), rad = sub ? sub.t.radius || 9 : 9;
+      const near = o.hideSelf && !o.selfClip || !sub || game.camOverride;
+      const f = near ? R.cam.pos.clone().addScaled(R.cam.q.forward(), 32) : sub.pos;
+      R.drawShadows(f, near ? 46 : Math.max(14, Math.min(rad, 60) * 1.6), 300);
+    } else R.shOn = false;
+    R.drawSky();
+    R.drawTerrain(game.frame, o.budget);
+    R.endObjects();
     R.drawClouds();
     const parts = [];
     if (w) {
@@ -731,6 +743,7 @@
       if (w.supply) for (const d of w.supply.drops) if (Math.floor(game.time * 2.5) % 2) parts.push({ p: d.pos.clone().add(new Vec3(0, 1.4, 0)), size: 2.6, col: [0.6, 1, 0.65, 1], add: true });
     }
     FL.secrets.glow(parts, w && !w.isDemo ? w : null, w ? w.time : game.time, game.renderer.cam.pos);
+    FL.wonders.glow(parts, w && !w.isDemo ? w : null, w ? w.time : game.time, game.renderer.cam.pos);
     runwayLights(parts);
     if (o.snow) snowfall(parts);
     R.drawParticles(parts);
@@ -898,6 +911,7 @@
     // 動態解析度：依實際幀時間調整渲染倍率
     game.frameEma = game.frameEma * 0.95 + dt * 0.05;
     game.dynT += dt;
+    if (FL.wonders.mode('pixel')) { game.renderer.dyn = 0.22; game.dynT = 0; }
     if (game.dynT > 1.2) {
       game.dynT = 0;
       const R = game.renderer, minDyn = game.touchUI ? 0.5 : 0.6;
@@ -936,7 +950,7 @@
     updateScopeHit(sv);
     updateToggleButtons();
     if ((game.state === 'playing' || game.state === 'debrief') && w) {
-      game.hud.draw({ world: w, renderer: game.renderer, cam: game.cam, view: game.view, time: game.time, hudOn: game.hudOn, lookingAway: game.lookingAway, touchUI: game.touchUI,
+      game.hud.draw({ cockpit: FL.cockpit.screens, world: w, renderer: game.renderer, cam: game.cam, view: game.view, time: game.time, hudOn: game.hudOn, lookingAway: game.lookingAway, touchUI: game.touchUI,
         tutPoint: w.tutorial && game.state === 'playing' ? w.tutorial.point : null, msgTop: game.msgTop, safe: game.safe,
         scopeView: game.scopeView, pursuit: game.pursuit, autoland: game.autoland });
       audioFrame(w);
@@ -988,7 +1002,7 @@
 
   function audioFrame(w) {
     const P = w.player, A = game.audio, av = w.avionics;
-    for (const s of w.soundQ.splice(0)) A.play(s.name, s.opts, game.cam);
+    for (const s of w.soundQ.splice(0)) { A.play(s.name, s.opts, game.cam); if (s.name === 'launch' && s.opts.own && FL.wonders.mode('duck')) A.play('quack', {}, game.cam); }
     let ufo = 0;
     for (const a of w.aircraft) if (a.isUFO && a.alive) ufo = Math.max(ufo, clamp(1 - a.pos.dist(game.cam.pos) / 1500, 0, 1));
     game.ufoNear = ufo;
@@ -1041,6 +1055,9 @@
     game.audio.play(name === 'ufo' ? 'glitch' : 'whoosh', {});
     void label;
   }
+  function applyModes() { for (const k of ['noir', 'pixel', 'disco']) document.body.classList.toggle('m-' + k, FL.wonders.mode(k)); if (!FL.wonders.mode('pixel') && game.renderer && game.renderer.dyn < 0.5) game.renderer.dyn = 1; }
+  let toastT = 0;
+  function toast(text) { let el = $('#toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); } el.textContent = text; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 3600); }
   function setupEasterEgg() {
     let taps = [], pressT = null, longFired = false;
     const brand = $('.title .brand');
@@ -1062,10 +1079,16 @@
       taps = taps.filter(t => now - t < 4000); taps.push(now);
       if (taps.length >= 5) { taps = []; setFestive(!FL.santa.festive()); }
     });
-    let typed = '';
+    let typed = '', konami = 0;
+    const KON = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'];
+    FL.wonders.onMode = applyModes; applyModes();
     window.addEventListener('keydown', e => {
+      // 上上下下左右左右 B A
+      konami = e.key === KON[konami] || e.key.toLowerCase() === KON[konami] ? konami + 1 : e.key === KON[0] ? 1 : 0;
+      if (konami === KON.length) { konami = 0; if (game.state === 'menu') { const got = store.get('flylily-konami'); if (!got) { store.set('flylily-konami', '1'); FL.hangar.grant(300); } toast(got ? '上上下下左右左右 BA！（三十條命？這裡只有備用機兩架）' : '上上下下左右左右 BA！獲得 300 飛行點數'); game.audio.init(); game.audio.play('coins', {}); } }
       if (e.key.length !== 1) return;
-      typed = (typed + e.key.toLowerCase()).slice(-6);
+      typed = (typed + e.key.toLowerCase()).slice(-10);
+      if (game.state === 'menu') for (const k in FL.wonders.CODES) if (typed.endsWith(k)) { typed = ''; const r = FL.wonders.enter(k); toast(r.name + (r.on ? '：開啟 — ' + r.text : '：關閉')); game.audio.init(); game.audio.play('discover', {}); FL.hangar.render(); return; }
       if (typed.endsWith('hohoho') || typed.endsWith('santa')) { typed = ''; setFestive(!FL.santa.festive()); }
       else if (typed.endsWith('ufo')) { typed = ''; toggleEgg('ufo'); }
       else if (typed.endsWith('hero')) { typed = ''; toggleEgg('hero'); }
@@ -1174,7 +1197,7 @@
       const bc = $('#b-craft'); if (bc) bc.textContent = FL.hangar.craftLabel();
     };
     FL.hangar.buildUI($('#hangar-ui'));
-    FL.hangar.onChange(syncHangar);
+    FL.hangar.onChange(syncHangar); FL.hangar.onChange(() => { if (game.renderer && game.settings.cockpit3d !== false) FL.cockpit.preload(game.renderer, FL.hangar.selected); });
     syncHangar();
     $('#fp-chip').addEventListener('click', () => { openTab('hangar'); game.audio.init(); const t = $('#tab-hangar'); if (t && t.scrollIntoView) t.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
     $('#b-craft-link').addEventListener('click', (e) => { e.preventDefault(); openTab('hangar'); });

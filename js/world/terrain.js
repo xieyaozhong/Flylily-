@@ -38,29 +38,53 @@
   }
 
   /*
-   * 隱藏彩蛋地點（secrets.js）：
-   *  alien  南方山頂的秘密基地（削平成平台）
-   *  camp   西邊山坡的露營地（小塊平地）
-   *  island 海灣西側的孤島（從海床隆起，中央有小山丘與沙灘）
+   * 隱藏彩蛋地點：需要平地的（flat 內完全平坦、blend 外恢復原地形；h 省略 = 用中心點原高度）
+   *  alien  南方山頂的秘密基地　camp 西邊山坡的露營地　island 海灣西側的孤島（從海床隆起）
+   *  其餘見 js/sim/wonders.js
    */
   const SITES = {
     alien: { x: -8500, z: 11500, flat: 210, blend: 460 },
     camp: { x: -15000, z: 6000, flat: 60, blend: 190 },
-    island: { x: -17500, z: -13500, r: 1500 }
+    island: { x: -17500, z: -13500, r: 1500 },
+    park: { x: -8600, z: 2300, flat: 185, blend: 470 },
+    farm: { x: 9500, z: -4200, flat: 400, blend: 820 },
+    rocket: { x: 12900, z: -23500, flat: 190, blend: 430 },
+    yeti: { x: -3120, z: 18420, flat: 34, blend: 170 },
+    cat: { x: 11000, z: 3440, flat: 95, blend: 330 },
+    robot: { x: -21000, z: 10500, flat: 40, blend: 130 },
+    bear: { x: -12500, z: 9500, flat: 45, blend: 140 },
+    dino: { x: 4000, z: 20500, flat: 330, blend: 760 },
+    spring: { x: -19000, z: 17000, flat: 36, blend: 110 },
+    glyph: { x: 21000, z: -13500, flat: 660, blend: 1150 },
+    bluff: { x: 8995, z: -9300, flat: 95, blend: 430, h: 67.6 },      // 跨海大橋東端的岬角
+    // 從海床隆起的小島：[中心距, 高度] 折線
+    light: { x: 6750, z: -9300, r: 620, prof: [[0, 67.6], [84, 67.6], [112, 40], [150, 6], [185, -9], [400, -30]] },
+    heads: { x: -20500, z: -21500, r: 900, prof: [[0, 9], [120, 7], [190, 2.4], [235, -0.6], [420, -16]] },
+    treasure: { x: 8200, z: -24500, r: 640, prof: [[0, 3.4], [26, 2.8], [52, 0.9], [72, -0.8], [240, -12]] }
   };
+  const FLATS = Object.values(SITES).filter(s => s.flat), ISLES = Object.values(SITES).filter(s => s.prof);
   function islandProfile(d) {
     if (d < 170) return 7 + 24 * (1 - (d / 170) * (d / 170));   // 小山丘（頂端約 31 m）
     if (d < 320) return 7 - (d - 170) / 150 * 5.5;               // 沙灘
     return 1.5 - (d - 320) * 0.12;                               // 淺海坡
   }
   function siteMods(x, z, h) {
-    for (const k of ['alien', 'camp']) {
-      const S = SITES[k], dx = x - S.x, dz = z - S.z;
+    for (let i = 0; i < FLATS.length; i++) {
+      const S = FLATS[i], dx = x - S.x, dz = z - S.z;
       if (dx > S.blend || dx < -S.blend || dz > S.blend || dz < -S.blend) continue;
       const d = Math.sqrt(dx * dx + dz * dz);
       if (d >= S.blend) continue;
       if (S.h === undefined) S.h = rawHeight(S.x, S.z);
       h = lerp(h, S.h, 1 - smoothstep(S.flat, S.blend, d));
+    }
+    for (let i = 0; i < ISLES.length; i++) {
+      const S = ISLES[i], dx = x - S.x, dz = z - S.z;
+      if (dx > S.r || dx < -S.r || dz > S.r || dz < -S.r) continue;
+      const d = Math.sqrt(dx * dx + dz * dz), P = S.prof;
+      if (d >= S.r) continue;
+      let v = P[P.length - 1][1];
+      for (let k = 0; k < P.length - 1; k++) if (d < P[k + 1][0]) { const t = (d - P[k][0]) / (P[k + 1][0] - P[k][0]); v = lerp(P[k][1], P[k + 1][1], t * t * (3 - 2 * t)); break; }
+      h = lerp(v, h, smoothstep(P[P.length - 1][0] * 0.8, S.r, d));
     }
     const I = SITES.island, ix = x - I.x, iz = z - I.z;
     if (ix < I.r && ix > -I.r && iz < I.r && iz > -I.r) {
@@ -241,4 +265,4 @@
 
   FL.terrain = { WORLD, AIRPORT, SITES, CHUNK, rawHeight, height, surface, onRunway, onPavement, buildChunk, noiseTexture, sampleTex };
   FL.weather = { WEATHER, cloudDensity, inCloud };
-})(window.FL);
+})(typeof window !== 'undefined' ? window.FL : self.FL);

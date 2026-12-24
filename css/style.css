@@ -294,6 +294,28 @@ body.touch.playing #touch { display: block; }
 .hg-egg b { display: block; font-size: 14px; }
 .hg-egg.found b { color: var(--green); }
 .hg-egg small { color: var(--dim); font-size: 12px; line-height: 1.4; }
+.hg-prog { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.10); overflow: hidden; margin: 0 0 10px; }
+.hg-prog i { display: block; height: 100%; background: var(--green); }
+.hg-radio { padding: 11px 12px; margin: 0 0 10px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); }
+.hg-radio > b { font-size: 15px; } .hg-radio > small { display: block; color: var(--dim); font-size: 12px; margin: 2px 0 8px; }
+.hg-code { display: flex; gap: 8px; }
+.hg-code input { flex: 1 1 auto; min-width: 0; padding: 9px 11px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(0, 0, 0, 0.35); color: inherit; font: inherit; font-weight: 600; font-size: 16px; letter-spacing: 0.12em; text-transform: uppercase; user-select: text; -webkit-user-select: text; }
+.hg-code button, .hg-modes button { padding: 9px 14px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.08); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.hg-radio p { margin: 8px 0 0; font-size: 13px; } .hg-radio p.ok { color: var(--green); } .hg-radio p.no { color: var(--dim); }
+.hg-modes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .hg-modes:empty { display: none; }
+.hg-modes button { padding: 7px 11px; font-size: 13px; } .hg-modes button i { font-style: normal; margin-left: 6px; color: var(--dim); } .hg-modes button.on { border-color: var(--yellow); } .hg-modes button.on i { color: var(--yellow); }
+.hg-cat { margin: 0 0 8px; } .hg-cat summary { cursor: pointer; padding: 8px 2px; font-weight: 700; font-size: 15px; } .hg-cat summary small { margin-left: 8px; color: var(--dim); font-weight: 400; }
+.set-row > span > small { display: block; color: var(--dim); font-size: 12px; }
+/* 神秘頻率的畫面效果 */
+body.m-noir #gl { filter: grayscale(1) contrast(1.25) brightness(1.04); }
+body.m-noir::after { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 1; background: radial-gradient(ellipse at center, transparent 52%, rgba(0, 0, 0, 0.55) 100%); }
+body.m-pixel #gl { image-rendering: pixelated; }
+body.m-disco #gl { animation: disco 12s linear infinite; }
+@keyframes disco { to { filter: hue-rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { body.m-disco #gl { animation: none; filter: hue-rotate(140deg); } }
+body.night #cloudfx { filter: brightness(0.14); } body.dusk #cloudfx { filter: brightness(0.62) sepia(0.4); }
+#toast { position: fixed; left: 50%; bottom: 8vh; transform: translate(-50%, 20px); z-index: 60; padding: 12px 18px; border-radius: 12px; background: rgba(16, 20, 26, 0.94); border: 1px solid var(--yellow); font-weight: 700; opacity: 0; pointer-events: none; transition: opacity 0.25s, transform 0.25s; max-width: 86vw; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
 .hg-note { color: var(--dim); font-size: 12px; margin: 12px 0 0; }
 /* 噴射背包：用不到的觸控按鈕 */
 body.jetpack #touch [data-key="KeyG"], body.jetpack #touch [data-key="KeyK"] { display: none; }

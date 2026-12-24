@@ -18,20 +18,20 @@
   T.TU95 = Object.assign({}, SBASE, {
     name: 'Tu-95MS 熊式轟炸機', mesh: 'tu95', short: 'Tu-95', tag: 'Tu-95', empty: 90000, span: 50, eye: [0, 1.2, -20],
     engines: [[7.5, -0.55, 3], [-7.5, -0.55, 3], [15.5, -0.35, 8], [-15.5, -0.35, 8]], radius: 30, irSig: 1.9, rcs: 100, armor: 2.3,
-    fall: [0.25, 0.05, 0.4], parts: FL.models2 && FL.models2.TU95_PROPS,
+    fall: [0.25, 0.05, 0.4], parts: FL.geodata.PARTS.TU95,
     gun: { name: 'AM-23 尾砲', rate: 18, mv: 690, rounds: 700, dmg: 8, pos: [0, 0.55, 24.6], disp: 0.0045, mass: 0 }
   });
   T.MI24 = Object.assign({}, SBASE, {
     name: 'Mi-24 雌鹿攻擊直升機', mesh: 'mi24', short: 'Mi-24', tag: 'Mi-24', empty: 8500, span: 17.3, eye: [0, 0.6, -6],
     engines: [[0.6, 1.5, 2.5], [-0.6, 1.5, 2.5]], radius: 9, irSig: 0.55, rcs: 8, armor: 1.6, heli: true,
-    fall: [0.3, 3.2, 0.5], parts: FL.models2 && FL.models2.MI24_PARTS,
+    fall: [0.3, 3.2, 0.5], parts: FL.geodata.PARTS.MI24,
     gun: { name: 'YakB 12.7mm 機槍', rate: 22, mv: 820, rounds: 1400, dmg: 4, pos: [0, -0.85, -9.4], disp: 0.003, mass: 0 },
     stations: { tip: [[3.4, -0.45, -1.4], [-3.4, -0.45, -1.4]], wing: [] }
   });
   T.UAV = Object.assign({}, SBASE, {
     name: '偵察無人機', mesh: 'uav', short: 'UAV', tag: 'UAV', empty: 1100, span: 16.4, eye: [0, 0, -3],
     engines: [[0, 0, 3.6]], radius: 7, irSig: 0.25, rcs: 0.6, armor: 0.7,
-    fall: [1.5, 0.6, 2.4], parts: FL.models2 && FL.models2.UAV_PARTS,
+    fall: [1.5, 0.6, 2.4], parts: FL.geodata.PARTS.UAV,
     gun: { name: '—', rate: 0, mv: 0, rounds: 0, dmg: 0, pos: [0, 0, 0], disp: 0, mass: 0 }
   });
 

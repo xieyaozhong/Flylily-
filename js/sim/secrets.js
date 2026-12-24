@@ -11,78 +11,7 @@
 (function (FL) {
   const { Vec3, Quat, clamp, rand } = FL;
   const TR = FL.terrain, S = TR.SITES;
-  const geo = () => FL.eggs.geo;
   const IDQ = new Quat();
-  const PK = 1.3;   // 人物放大一點，從空中比較看得到
-  const xyz = (v) => [v.x, v.y, v.z];
-
-  /* ================= 幾何工具 ================= */
-  // 兩點之間的方柱（四肢、欄杆、樹幹）
-  const FACES = [[0, 1, 2, 3], [5, 4, 7, 6], [4, 0, 3, 7], [1, 5, 6, 2], [3, 2, 6, 7], [4, 5, 1, 0]];
-  function seg(mb, a, b, w, col, w2) {
-    const d = Vec3.sub(b, a), L = d.len();
-    if (L < 1e-4) return;
-    const f = d.clone().scale(1 / L);
-    const up = Math.abs(f.y) < 0.9 ? new Vec3(0, 1, 0) : new Vec3(1, 0, 0);
-    const s = f.cross(up).normalize(), u = f.cross(s).normalize();
-    const wb = w2 === undefined ? w : w2;
-    const P = (o, i, j, ww) => o.clone().addScaled(s, i * ww).addScaled(u, j * ww);
-    const c = [P(a, -1, -1, w), P(a, 1, -1, w), P(a, 1, 1, w), P(a, -1, 1, w), P(b, -1, -1, wb), P(b, 1, -1, wb), P(b, 1, 1, wb), P(b, -1, 1, wb)];
-    for (const q of FACES) mb.quad(c[q[0]], c[q[1]], c[q[2]], c[q[3]], col);
-  }
-  function box(mb, x, y, z, hx, hy, hz, col, ry = 0, rx = 0) { geo().obox(mb, x, y, z, hx, hy, hz, rx, col, ry); }
-  function disc(mb, x, y, z, r, col, n = 16) {
-    for (let i = 0; i < n; i++) {
-      const a0 = i / n * Math.PI * 2, a1 = (i + 1) / n * Math.PI * 2;
-      mb.tri(new Vec3(x, y, z), new Vec3(x + Math.cos(a0) * r, y, z + Math.sin(a0) * r), new Vec3(x + Math.cos(a1) * r, y, z + Math.sin(a1) * r), col);
-    }
-  }
-  // 三角帳篷（沿 z 軸的三稜柱），可壓扁（倒塌）
-  function prismTent(mb, x, z, ry, w, h, l, col, down) {
-    const c = Math.cos(ry), s = Math.sin(ry);
-    const P = (lx, ly, lz) => new Vec3(x + lx * c + lz * s, ly, z - lx * s + lz * c);
-    const hh = down ? 0.28 : h, ww = down ? w * 1.25 : w;
-    const a = P(-ww / 2, 0.02, -l / 2), b = P(ww / 2, 0.02, -l / 2), t = P(0, hh, -l / 2);
-    const a2 = P(-ww / 2, 0.02, l / 2), b2 = P(ww / 2, 0.02, l / 2), t2 = P(0, hh, l / 2);
-    mb.quad(a, t, t2, a2, col); mb.quad(b, t, t2, b2, col);
-    const dark = [col[0] * 0.55, col[1] * 0.55, col[2] * 0.55, 0.1];
-    mb.tri(a, b, t, down ? col : dark); mb.tri(a2, b2, t2, col);
-  }
-  // 人物（腳在 y=0、面向 -z）。frame：0 手放下、1 / 2 揮手兩格
-  const SKIN = [0.93, 0.76, 0.62, 0.1];
-  function person(mb, o) {
-    const k = (o.k || 1) * PK, c = Math.cos(o.ry || 0), s = Math.sin(o.ry || 0);
-    const R = (lx, ly, lz) => new Vec3(o.x + (lx * c + lz * s) * k, o.y + ly * k, o.z + (-lx * s + lz * c) * k);
-    const limb = (a, b, w, col, w2) => seg(mb, R(...a), R(...b), w * k, col, w2 === undefined ? undefined : w2 * k);
-    limb([0.1, 0, 0], [0.1, 0.84, 0], 0.075, o.pa); limb([-0.1, 0, 0], [-0.1, 0.84, 0], 0.075, o.pa);
-    limb([0, 0.82, 0], [0, 1.42, 0], 0.19, o.sh, 0.21);
-    if (o.coat) limb([0, 0.42, 0], [0, 0.9, 0], 0.2, o.coat, 0.19);
-    geo().sphere(mb, ...xyz(R(0, 1.61, 0)), 0.13 * k, o.sk || SKIN);
-    if (o.hat) geo().lathe(mb, ...xyz(R(0, 1.68, 0)), [[0.17 * k, 0, o.hat], [0.14 * k, 0.03 * k, o.hat], [0.12 * k, 0.1 * k, o.hat], [0.001, 0.13 * k, o.hat]], 8);
-    else if (o.hair) geo().lathe(mb, ...xyz(R(0, 1.63, 0.01)), [[0.14 * k, 0, o.hair], [0.12 * k, 0.07 * k, o.hair], [0.001, 0.12 * k, o.hair]], 8);
-    const f = o.frame || 0;
-    for (const sx of [-1, 1]) {
-      const sh = [sx * 0.25, 1.38, 0];
-      const hand = f === 0 ? [sx * 0.29, 0.84, 0.02] : f === 1 ? [sx * 0.62, 1.95, 0] : [sx * 0.34, 2.06, -0.05];
-      limb(sh, hand, 0.05, o.arm || o.sh);
-    }
-  }
-  // 綠色小個子（外星人）
-  function alien(mb, o) {
-    const k = (o.k || 1) * PK, c = Math.cos(o.ry || 0), s = Math.sin(o.ry || 0);
-    const R = (lx, ly, lz) => new Vec3(o.x + (lx * c + lz * s) * k, o.y + ly * k, o.z + (-lx * s + lz * c) * k);
-    const GR = [0.45, 0.82, 0.4, 0.5], EYE = [0.03, 0.03, 0.04, 1.0];
-    const limb = (a, b, w, col) => seg(mb, R(...a), R(...b), w * k, col);
-    limb([0.07, 0, 0], [0.07, 0.42, 0], 0.04, GR); limb([-0.07, 0, 0], [-0.07, 0.42, 0], 0.04, GR);
-    limb([0, 0.4, 0], [0, 0.78, 0], 0.11, GR, 0.12);
-    geo().sphere(mb, ...xyz(R(0, 1.02, 0)), 0.26 * k, GR);
-    for (const sx of [-1, 1]) {
-      box(mb, ...xyz(R(sx * 0.1, 1.04, -0.22)), 0.075 * k, 0.045 * k, 0.03 * k, EYE, (o.ry || 0) + sx * 0.35);
-      const f = o.frame || 0;
-      const hand = f === 0 ? [sx * 0.2, 0.42, 0] : f === 1 ? [sx * 0.42, 1.0, 0] : [sx * 0.22, 1.1, -0.05];
-      limb([sx * 0.12, 0.74, 0], hand, 0.03, GR);
-    }
-  }
 
   /* ================= 地點座標 ================= */
   const A = S.alien, C = S.camp, I = S.island;
@@ -102,208 +31,6 @@
   const BEACON = () => new Vec3(A.x + 45, heights().alien + 31, A.z - 45);
   const UFO_POS = () => new Vec3(A.x + 4, heights().alien + 1.5, A.z - 6);
   const UFO_Q = Quat.fromEuler(0.7, 0.16, -0.1);
-
-  /* ================= 模型 ================= */
-  function baseMesh() {
-    const mb = geo().MB();
-    const CON = [0.52, 0.52, 0.5, 0.15], MET = [0.55, 0.58, 0.52, 0.5], DARK = [0.12, 0.12, 0.13, 0.1], WH = [0.88, 0.88, 0.86, 0.3];
-    const OL = [0.33, 0.37, 0.24, 0.25], RED = [0.75, 0.15, 0.12, 0.3], STEEL = [0.62, 0.64, 0.66, 0.7], YEL = [0.92, 0.76, 0.12, 0.2];
-    // 混凝土停機坪
-    mb.quad(new Vec3(-80, 0.12, -80), new Vec3(80, 0.12, -80), new Vec3(80, 0.12, 80), new Vec3(-80, 0.12, 80), CON);
-    // 拱形機庫（朝東開口）
-    const hx = -32, hz = -26, R = 14, L = 23, n = 12;
-    for (let i = 0; i < n; i++) {
-      const a0 = i / n * Math.PI, a1 = (i + 1) / n * Math.PI;
-      const p = (a, x) => new Vec3(hx + x, Math.sin(a) * R, hz + Math.cos(a) * R);
-      mb.quad(p(a0, -L), p(a1, -L), p(a1, L), p(a0, L), MET);
-      mb.tri(new Vec3(hx - L, 0, hz), p(a0, -L), p(a1, -L), MET);
-      mb.quad(p(a0, L - 0.4), p(a1, L - 0.4), p(a1, L - 1.2), p(a0, L - 1.2), DARK);
-    }
-    mb.quad(new Vec3(hx - L, 0.15, hz - R), new Vec3(hx + L, 0.15, hz - R), new Vec3(hx + L, 0.15, hz + R), new Vec3(hx - L, 0.15, hz + R), DARK);
-    // 雷達塔與碟形天線
-    const rx = 45, rz = -45;
-    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) seg(mb, new Vec3(rx + sx * 2.4, 0, rz + sz * 2.4), new Vec3(rx + sx * 0.7, 28, rz + sz * 0.7), 0.18, STEEL);
-    for (let y = 5; y < 28; y += 5.5) {
-      const w = 2.4 - y / 28 * 1.7;
-      seg(mb, new Vec3(rx - w, y, rz - w), new Vec3(rx + w, y, rz - w), 0.08, STEEL); seg(mb, new Vec3(rx - w, y, rz + w), new Vec3(rx + w, y, rz + w), 0.08, STEEL);
-      seg(mb, new Vec3(rx - w, y, rz - w), new Vec3(rx - w, y, rz + w), 0.08, STEEL); seg(mb, new Vec3(rx + w, y, rz - w), new Vec3(rx + w, y, rz + w), 0.08, STEEL);
-    }
-    geo().lathe(mb, rx, 28.5, rz, [[0.4, 0, WH], [3.5, 1.2, WH], [5.5, 2.6, WH], [5.6, 2.8, WH], [0.3, 1.0, WH]], 14);
-    seg(mb, new Vec3(rx, 28, rz), new Vec3(rx, 33, rz), 0.12, STEEL);
-    // 實驗室貨櫃屋
-    for (const z of [18, 30]) {
-      box(mb, 32, 1.7, z, 7, 1.6, 2.2, WH);
-      for (const x of [27, 31, 35]) box(mb, x, 2.1, z - 2.25, 0.9, 0.5, 0.05, DARK);
-      box(mb, 25.4, 1.4, z, 0.6, 1.3, 1.0, DARK);
-    }
-    // 直升機坪
-    disc(mb, -6, 0.2, 46, 11, [0.22, 0.24, 0.25, 0.1], 20);
-    box(mb, -9, 0.26, 46, 0.7, 0.04, 4, WH); box(mb, -3, 0.26, 46, 0.7, 0.04, 4, WH); box(mb, -6, 0.26, 46, 2.3, 0.04, 0.6, WH);
-    // 圍籬
-    const FR = 98, posts = 52;
-    for (let i = 0; i < posts; i++) {
-      const a = i / posts * Math.PI * 2, b = (i + 1) / posts * Math.PI * 2;
-      if (i === 13 || i === 12) continue;   // 大門
-      const pa = new Vec3(Math.cos(a) * FR, 0, Math.sin(a) * FR), pb = new Vec3(Math.cos(b) * FR, 0, Math.sin(b) * FR);
-      seg(mb, pa, pa.clone().add(new Vec3(0, 2.6, 0)), 0.07, STEEL);
-      for (const y of [1.1, 2.4]) seg(mb, pa.clone().add(new Vec3(0, y, 0)), pb.clone().add(new Vec3(0, y, 0)), 0.025, STEEL);
-    }
-    // 大門與警衛亭
-    const ga = 12.5 / posts * Math.PI * 2, gp = new Vec3(Math.cos(ga) * FR, 0, Math.sin(ga) * FR);
-    box(mb, gp.x - 6, 1.4, gp.z, 1.4, 1.4, 1.4, WH);
-    seg(mb, gp.clone().add(new Vec3(-4, 1.1, 0)), gp.clone().add(new Vec3(5, 1.1, 0)), 0.1, RED);
-    // 探照燈柱
-    for (const [x, z] of [[-70, -70], [70, -70], [70, 70], [-70, 70]]) {
-      seg(mb, new Vec3(x, 0, z), new Vec3(x, 12, z), 0.15, STEEL);
-      box(mb, x, 12.3, z, 0.8, 0.5, 0.8, DARK);
-    }
-    // 吉普車
-    for (const [x, z, ry] of [[-12, 30, 0.3], [-18, 34, 0.2]]) {
-      box(mb, x, 1.0, z, 1.0, 0.55, 2.2, OL, ry); box(mb, x, 1.75, z + 0.4, 0.95, 0.35, 1.0, OL, ry);
-      for (const [wx, wz] of [[-1, -1.4], [1, -1.4], [-1, 1.4], [1, 1.4]]) box(mb, x + wx * Math.cos(ry) + wz * Math.sin(ry), 0.45, z - wx * Math.sin(ry) + wz * Math.cos(ry), 0.18, 0.45, 0.45, DARK, ry);
-    }
-    // 飛碟周圍的警戒線與工作燈
-    for (let i = 0; i < 10; i++) {
-      const a = i / 10 * Math.PI * 2, b = (i + 1) / 10 * Math.PI * 2, r = 17;
-      const pa = new Vec3(4 + Math.cos(a) * r, 0, -6 + Math.sin(a) * r), pb = new Vec3(4 + Math.cos(b) * r, 0, -6 + Math.sin(b) * r);
-      seg(mb, pa, pa.clone().add(new Vec3(0, 1.0, 0)), 0.05, YEL);
-      seg(mb, pa.clone().add(new Vec3(0, 0.95, 0)), pb.clone().add(new Vec3(0, 0.95, 0)), 0.02, YEL);
-    }
-    // 研究員（白袍）與衛兵
-    const sci = { sh: WH, coat: WH, pa: [0.2, 0.22, 0.28, 0.2], hair: [0.25, 0.18, 0.12, 0.2] };
-    person(mb, Object.assign({ x: 15, y: 0, z: 0, ry: -1.3 }, sci));
-    person(mb, Object.assign({ x: 18, y: 0, z: 7, ry: -2.2 }, sci));
-    person(mb, Object.assign({ x: 9, y: 0, z: 9, ry: 2.6 }, sci, { hair: [0.6, 0.6, 0.6, 0.2] }));
-    person(mb, Object.assign({ x: -4, y: 0, z: 5, ry: 0.8 }, sci, { frame: 0 }));
-    const sold = { sh: OL, pa: OL, hat: [0.26, 0.3, 0.18, 0.3] };
-    person(mb, Object.assign({ x: gp.x - 2, y: 0, z: gp.z - 3, ry: Math.PI }, sold));
-    person(mb, Object.assign({ x: gp.x + 3, y: 0, z: gp.z - 3, ry: Math.PI }, sold));
-    return mb.build();
-  }
-
-  function campMesh() {
-    const mb = geo().MB();
-    const STONE = [0.5, 0.5, 0.48, 0.1], LOG = [0.38, 0.25, 0.14, 0.1], ASH = [0.12, 0.1, 0.09, 0.1];
-    const RED = [0.78, 0.14, 0.12, 0.6], DARK = [0.1, 0.1, 0.11, 0.3], GLASS = [0.2, 0.28, 0.34, 0.9], WOOD = [0.6, 0.45, 0.28, 0.2];
-    // 營火
-    disc(mb, 0, 0.05, 3, 0.75, ASH, 10);
-    for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; box(mb, Math.cos(a) * 0.85, 0.12, 3 + Math.sin(a) * 0.85, 0.16, 0.12, 0.13, STONE, a); }
-    seg(mb, new Vec3(-0.5, 0.1, 2.7), new Vec3(0.5, 0.35, 3.3), 0.07, LOG); seg(mb, new Vec3(0.5, 0.1, 2.7), new Vec3(-0.4, 0.35, 3.3), 0.07, LOG);
-    // 坐的木頭
-    seg(mb, new Vec3(-2.6, 0.2, 2.0), new Vec3(-2.3, 0.2, 4.4), 0.2, LOG);
-    seg(mb, new Vec3(1.7, 0.2, 5.0), new Vec3(3.0, 0.2, 3.2), 0.2, LOG);
-    // 折疊桌、烤肉架、冰桶
-    box(mb, 6, 0.75, 6, 0.9, 0.04, 0.5, WOOD);
-    for (const [x, z] of [[-0.8, -0.4], [0.8, -0.4], [-0.8, 0.4], [0.8, 0.4]]) seg(mb, new Vec3(6 + x, 0, 6 + z), new Vec3(6 + x, 0.74, 6 + z), 0.025, DARK);
-    box(mb, 7.8, 0.75, 4.4, 0.4, 0.12, 0.3, DARK); seg(mb, new Vec3(7.8, 0, 4.4), new Vec3(7.8, 0.65, 4.4), 0.04, DARK);
-    box(mb, 4.6, 0.25, 7.2, 0.35, 0.25, 0.25, [0.15, 0.45, 0.85, 0.5]);
-    // 紅色休旅車
-    const cx = -12, cz = 9, ry = 0.6, c = Math.cos(ry), s = Math.sin(ry);
-    const P = (lx, lz) => [cx + lx * c + lz * s, cz - lx * s + lz * c];
-    box(mb, P(0, 0)[0], 0.95, P(0, 0)[1], 0.95, 0.5, 2.3, RED, ry);
-    box(mb, P(0, 0.35)[0], 1.72, P(0, 0.35)[1], 0.9, 0.3, 1.55, RED, ry);
-    box(mb, P(0, -1.22)[0], 1.7, P(0, -1.22)[1], 0.86, 0.26, 0.04, GLASS, ry);
-    for (const sx of [-1, 1]) box(mb, P(sx * 0.91, 0.35)[0], 1.72, P(sx * 0.91, 0.35)[1], 0.03, 0.22, 1.3, GLASS, ry);
-    for (const [wx, wz] of [[-1, -1.5], [1, -1.5], [-1, 1.5], [1, 1.5]]) box(mb, P(wx * 0.95, wz)[0], 0.4, P(wx * 0.95, wz)[1], 0.16, 0.4, 0.4, DARK, ry);
-    box(mb, P(0, 0.35)[0], 2.12, P(0, 0.35)[1], 0.7, 0.12, 1.0, [0.2, 0.3, 0.6, 0.3], ry);   // 車頂行李箱
-    return mb.build();
-  }
-  function tentsMesh(down) {
-    const mb = geo().MB();
-    prismTent(mb, -7, -4, 0.3, 2.6, 1.8, 3.2, [0.95, 0.5, 0.12, 0.25], down);
-    prismTent(mb, -1, -11, -0.4, 2.2, 1.5, 2.8, [0.25, 0.55, 0.3, 0.25], down);
-    const B = [0.2, 0.45, 0.9, 0.3];
-    if (down) geo().lathe(mb, 5, 0, -7, [[1.9, 0, B], [1.6, 0.2, B], [0.001, 0.3, B]], 12);
-    else geo().lathe(mb, 5, 0, -7, [[1.6, 0, B], [1.5, 0.6, B], [1.1, 1.15, B], [0.001, 1.45, B]], 12);
-    return mb.build();
-  }
-
-  const LETTERS = { S: [[1, 1], [0, 1], [0, 0.5], [1, 0.5], [1, 0], [0, 0]], O: [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]] };
-  function islandMesh() {
-    const mb = geo().MB();
-    const STONE = [0.94, 0.94, 0.9, 0.15], TRUNK = [0.45, 0.32, 0.2, 0.1], LEAF = [0.2, 0.55, 0.18, 0.2], LEAF2 = [0.28, 0.62, 0.22, 0.2];
-    const WOOD = [0.55, 0.4, 0.25, 0.1], HULL = [0.85, 0.85, 0.82, 0.3], ASH = [0.12, 0.1, 0.09, 0.1], LOG = [0.38, 0.25, 0.14, 0.1];
-    const L = (wx, wz) => new Vec3(wx - I.x, TR.surface(wx, wz), wz - I.z);
-    // SOS：每個字 13 m 寬、22 m 高，字頭朝島中央
-    const W = 13, H = 22, GAP = 6, total = W * 3 + GAP * 2;
-    const C0 = new Vec3(I.x, 0, I.z).addScaled(toBase, 252);
-    ['S', 'O', 'S'].forEach((ch, li) => {
-      const u0 = -total / 2 + li * (W + GAP);
-      const pts = LETTERS[ch].map(([px, py]) => C0.clone().addScaled(right, u0 + px * W).addScaled(toBase, -(py - 0.5) * H));
-      for (let i = 0; i < pts.length - 1; i++) {
-        const a = pts[i], b = pts[i + 1], n = Math.max(1, Math.round(a.dist(b) / 2.3));
-        for (let k = 0; k < n; k++) {
-          const p = Vec3.lerp(a, b, k / n), q = L(p.x, p.z);
-          box(mb, q.x, q.y + 0.25, q.z, 0.85, 0.32, 0.85, STONE, Math.random() * 3);
-        }
-      }
-      const q = L(pts[pts.length - 1].x, pts[pts.length - 1].z);
-      box(mb, q.x, q.y + 0.25, q.z, 0.85, 0.32, 0.85, STONE, 0.5);
-    });
-    // 椰子樹
-    for (const [d, da, h] of [[60, 0.6, 9], [40, -1.4, 8], [95, 2.5, 10], [130, -0.4, 7.5]]) {
-      const p = onIsland(d, da), b = L(p.x, p.z);
-      const lean = new Vec3(Math.cos(da * 3), 0, Math.sin(da * 3)).scale(0.35);
-      let prev = b.clone();
-      for (let i = 1; i <= 4; i++) {
-        const t = i / 4, q = b.clone().add(new Vec3(lean.x * h * t * t, h * t, lean.z * h * t * t));
-        seg(mb, prev, q, 0.22 - t * 0.08, TRUNK); prev = q;
-      }
-      for (let i = 0; i < 7; i++) {
-        const a = i / 7 * Math.PI * 2, dir = new Vec3(Math.cos(a), 0, Math.sin(a));
-        const mid = prev.clone().addScaled(dir, 2.4).add(new Vec3(0, 0.6, 0)), tip = prev.clone().addScaled(dir, 4.6).add(new Vec3(0, -1.6, 0));
-        const side = new Vec3(-dir.z, 0, dir.x).scale(0.7);
-        mb.tri(prev, mid.clone().add(side), mid.clone().sub(side), i % 2 ? LEAF : LEAF2);
-        mb.tri(mid.clone().add(side), tip, mid.clone().sub(side), i % 2 ? LEAF : LEAF2);
-      }
-    }
-    // 簡易遮棚（兩根柱子 + 斜頂）
-    { const p = onIsland(188, 0.12), b = L(p.x, p.z), r = right.clone().scale(2.2), f = toBase.clone().scale(1.8);
-      const a1 = b.clone().add(r).add(f), a2 = b.clone().sub(r).add(f);
-      seg(mb, a1, a1.clone().add(new Vec3(0, 2.2, 0)), 0.08, WOOD); seg(mb, a2, a2.clone().add(new Vec3(0, 2.2, 0)), 0.08, WOOD);
-      mb.quad(a1.clone().add(new Vec3(0, 2.2, 0)), a2.clone().add(new Vec3(0, 2.2, 0)), b.clone().sub(r).sub(f).add(new Vec3(0, 0.3, 0)), b.clone().add(r).sub(f).add(new Vec3(0, 0.3, 0)), LEAF); }
-    // 擱淺的小船
-    { const p = onIsland(292, 0.32), b = L(p.x, p.z), ry = islandAng + 1.2;
-      box(mb, b.x, b.y + 0.4, b.z, 0.9, 0.4, 2.6, HULL, ry, 0.12); box(mb, b.x, b.y + 0.85, b.z, 0.75, 0.06, 2.3, [0.15, 0.35, 0.6, 0.3], ry, 0.12); }
-    // 烽火堆
-    { const b = new Vec3(FIRE.x - I.x, FIRE.y, FIRE.z - I.z);
-      disc(mb, b.x, b.y + 0.05, b.z, 1.1, ASH, 10);
-      for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI; seg(mb, b.clone().add(new Vec3(Math.cos(a) * 1.1, 0.05, Math.sin(a) * 1.1)), b.clone().add(new Vec3(-Math.cos(a) * 0.4, 0.9, -Math.sin(a) * 0.4)), 0.08, LOG); } }
-    return mb.build();
-  }
-
-  // 救難直升機（白底橘紅條紋）
-  function heliMesh() {
-    const mb = geo().MB();
-    const WH = [0.92, 0.92, 0.9, 0.5], OR = [0.92, 0.32, 0.12, 0.5], GL = [0.15, 0.22, 0.28, 1.0], DK = [0.2, 0.2, 0.22, 0.4];
-    mb.loft([[-5.2, 0.05, 0.05, 0.6], [-4.9, 0.8, 0.8, 0.5], [-4.0, 1.25, 1.2, 0.35], [-2.0, 1.4, 1.35, 0.3], [0.5, 1.4, 1.3, 0.35], [2.4, 1.1, 1.0, 0.55], [3.6, 0.55, 0.5, 0.8], [8.8, 0.24, 0.26, 1.1], [9.6, 0.2, 0.22, 1.2]], 12,
-      (th, z) => (z < -3.6 && Math.cos(th) > -0.1 ? GL : (z > -1.5 && z < 1.2 && Math.abs(Math.cos(th)) < 0.4) ? OR : WH));
-    mb.wing({ x: 0, y: 1.2, z: 8.2, c: 1.6 }, { x: 0, y: 3.4, z: 9.6, c: 0.9 }, 0.08, OR, false);
-    for (const sx of [-1, 1]) {
-      seg(mb, new Vec3(sx * 1.1, -1.0, -3.4), new Vec3(sx * 1.25, -1.55, -3.4), 0.06, DK);
-      seg(mb, new Vec3(sx * 1.1, -1.0, 1.0), new Vec3(sx * 1.25, -1.55, 1.0), 0.06, DK);
-      seg(mb, new Vec3(sx * 1.25, -1.6, -4.6), new Vec3(sx * 1.25, -1.6, 2.2), 0.07, DK);
-    }
-    seg(mb, new Vec3(0, 1.3, -0.6), new Vec3(0, 2.1, -0.6), 0.18, DK);
-    return mb.build();
-  }
-  function rotorMesh() {
-    const mb = geo().MB(), DK = [0.15, 0.15, 0.16, 0.4];
-    for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2; seg(mb, new Vec3(0, 0, 0), new Vec3(Math.cos(a) * 7, 0, Math.sin(a) * 7), 0.14, DK, 0.1); }
-    return mb.build();
-  }
-
-  const MESHES = { sec_base: baseMesh, sec_camp: campMesh, sec_tents: () => tentsMesh(false), sec_tents_down: () => tentsMesh(true), sec_island: islandMesh, sec_heli: heliMesh, sec_rotor: rotorMesh };
-  const KINDS = {
-    camper0: { sh: [0.85, 0.2, 0.18, 0.2], pa: [0.2, 0.25, 0.4, 0.2], hair: [0.18, 0.12, 0.08, 0.2] },
-    camper1: { sh: [0.95, 0.8, 0.2, 0.2], pa: [0.35, 0.3, 0.22, 0.2], hat: [0.2, 0.45, 0.25, 0.2] },
-    kid: { sh: [0.3, 0.75, 0.4, 0.2], pa: [0.25, 0.25, 0.5, 0.2], hair: [0.1, 0.08, 0.06, 0.2], k: 0.7 },
-    surv0: { sh: [0.85, 0.83, 0.78, 0.1], pa: [0.4, 0.38, 0.34, 0.1], hair: [0.15, 0.1, 0.06, 0.2], arm: SKIN },
-    surv1: { sh: [0.3, 0.45, 0.7, 0.1], pa: [0.55, 0.5, 0.4, 0.1], hair: [0.7, 0.55, 0.3, 0.2], arm: SKIN },
-    surv2: { sh: [0.75, 0.3, 0.25, 0.1], pa: [0.3, 0.3, 0.32, 0.1], hat: [0.85, 0.8, 0.6, 0.1], arm: SKIN }
-  };
-  for (const k in KINDS) for (let f = 0; f < 3; f++) MESHES['sec_' + k + f] = () => { const mb = geo().MB(); person(mb, Object.assign({ x: 0, y: 0, z: 0, ry: 0, frame: f }, KINDS[k])); return mb.build(); };
-  for (let f = 0; f < 3; f++) MESHES['sec_alien' + f] = () => { const mb = geo().MB(); alien(mb, { x: 0, y: 0, z: 0, ry: 0, frame: f }); return mb.build(); };
 
   /* ================= 狀態與發現 ================= */
   function state(w) {
@@ -483,6 +210,11 @@
     if (hdist(cam, A.x, A.z) < far) {
       R.drawObject('sec_base', IDQ, new Vec3(A.x, hs.alien, A.z));
       R.drawObject('ufo', UFO_Q, UFO_POS(), 0.9, [0.85, 0.9, 0.88]);
+      // 研究員圍著飛碟、大門衛兵、吉普車
+      const y = hs.alien + 0.12, look = (x, z) => Math.atan2(4 - x, z + 6);
+      [['ap_sci1', 15, 0], ['ap_sci0', 18, 7], ['ap_sci2', 9, 9], ['ap_sci0', -4, 5], ['ap_sci2', -11, -2]].forEach(([n, x, z], i) => R.drawObject(n, Quat.fromEuler(look(x, z) + 0.12 * Math.sin(time * 0.5 + i * 2), 0, 0), new Vec3(A.x + x, y, A.z + z), 1.3));
+      R.drawObject('ap_guard', Quat.fromEuler(Math.PI * 0.62, 0, 0), new Vec3(A.x + 3.8, y - 0.1, A.z + 92.5), 1.3); R.drawObject('ap_guard', Quat.fromEuler(Math.PI * 0.95, 0, 0), new Vec3(A.x + 10, y - 0.1, A.z + 92), 1.3); R.drawObject('ap_guard', Quat.fromEuler(-1.2, 0, 0), new Vec3(A.x - 6, y, A.z - 36), 1.3);
+      R.drawObject('ap_jeep', Quat.fromEuler(-0.3, 0, 0), new Vec3(A.x - 22, y, A.z + 28), 1.1); R.drawObject('ap_jeep', Quat.fromEuler(-0.45, 0, 0), new Vec3(A.x - 28, y, A.z + 31), 1.1);
       const near = P && hdist(P.pos, A.x, A.z) < 1500;
       R.drawObject('sec_alien' + frame(time, near), Quat.fromEuler(-1.9, 0, 0), new Vec3(A.x + 12, hs.alien, A.z + 3));
     }
@@ -544,5 +276,5 @@
     }
   }
 
-  FL.secrets = { MESHES, update, draw, glow, state, seg, SURV, FIRE, sites: { alien: A, camp: C, island: I } };
+  FL.secrets = { update, draw, glow, state, later, hdist, found, landedNear, SURV, FIRE, sites: { alien: A, camp: C, island: I } };
 })(window.FL);

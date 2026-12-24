@@ -87,16 +87,22 @@
       eff: (L) => '每次飛行獲得的飛行點數 +' + 10 * L + '%' }
   ];
   const EGGS = [
-    { key: 'alien', name: '山頂秘密基地', hint: '南方山區有一座山頂被削平了……飛低一點看看' },
-    { key: 'camp', name: '山坡露營客', hint: '基地西南方約 16 公里的山坡上，好像有人在烤肉' },
-    { key: 'island', name: '孤島 SOS', hint: '海灣西側有一道煙柱' },
-    { key: 'rescue', name: '孤島救援', hint: '找到受困者後，從他們頭上低空通過' },
-    { key: 'hero', name: '噴射阿伯', hint: '在選單連點副標題 5 下開啟噴射阿伯模式，再起飛' },
-    { key: 'ufo', name: '擊落 UFO', hint: '長按選單標題 FLYLILY 1.2 秒；或在山頂秘密基地附近晃晃' },
-    { key: 'santa', name: '擊落聖誕老人', hint: '12 月的天空（或連點選單標題 5 下）' },
-    { key: 'eagle', name: '擊敗巨鷹王', hint: '打下 20 隻鳥' },
-    { key: 'dragon', name: '擊敗尼格霍格', hint: '戰區作戰的真・最終 Boss' }
+    { key: 'alien', cat: '山區', name: '山頂秘密基地', hint: '南方山區有一座山頂被削平了……飛低一點看看' },
+    { key: 'camp', cat: '山區', name: '山坡露營客', hint: '基地西南方約 16 公里的山坡上，好像有人在烤肉' },
+    { key: 'island', cat: '海上', name: '孤島 SOS', hint: '海灣西側有一道煙柱' },
+    { key: 'rescue', cat: '海上', name: '孤島救援', hint: '找到受困者後，從他們頭上低空通過' },
+    { key: 'hero', cat: '節慶', name: '噴射阿伯', hint: '在選單連點副標題 5 下開啟噴射阿伯模式，再起飛' },
+    { key: 'ufo', cat: 'Boss', name: '擊落 UFO', hint: '長按選單標題 FLYLILY 1.2 秒；或在山頂秘密基地附近晃晃' },
+    { key: 'santa', cat: 'Boss', name: '擊落聖誕老人', hint: '12 月的天空（或連點選單標題 5 下）' },
+    { key: 'eagle', cat: 'Boss', name: '擊敗巨鷹王', hint: '打下 20 隻鳥' },
+    { key: 'dragon', cat: 'Boss', name: '擊敗尼格霍格', hint: '戰區作戰的真・最終 Boss' }
   ];
+  // 其餘彩蛋（奇景、特技、節慶、神秘頻率）登錄在 wonders.js
+  if (FL.wonders) for (const e of FL.wonders.LIST) EGGS.push({ key: e.key, cat: e.cat, name: e.name, hint: e.hint });
+  const CATS = ['陸地', '海上', '山區', '天空', '特技', '節慶', 'Boss'];
+  // 圖鑑里程碑：[發現數, 獎勵點數]
+  const MILES = [[5, 300], [10, 600], [20, 1200], [30, 2500], [40, 4000], [EGGS.length, 10000]];
+  const nFound = () => EGGS.filter(e => D.found[e.key]).length;
   const craftOf = (k) => CRAFT.find(c => c.key === k) || CRAFT[0];
 
   /* ================= 玩家飛行器 ================= */
@@ -173,6 +179,7 @@
   /* ================= 飛行點數 ================= */
   const LAND = { '完美': 40, '良好': 25, '航艦降落良好': 50, '偏重': 10 };
   const SECRET_PTS = { alien: [300, 20], camp: [300, 20], island: [300, 20], rescue: [250, 80], hero: [100, 10] };
+  if (FL.wonders) for (const e of FL.wonders.LIST) SECRET_PTS[e.key] = e.pts;
   function score(w) {
     const S = w.stats, L = [];
     const add = (label, pts) => { pts = Math.round(pts); if (pts > 0) L.push([label, pts]); };
@@ -228,6 +235,8 @@
   function discover(key, w) {
     const first = !D.found[key];
     D.found[key] = (D.found[key] || 0) + 1;
+    const n = nFound(), done = D.miles || (D.miles = []);
+    for (const [m, pts] of MILES) if (n >= m && !done.includes(m)) { done.push(m); D.fp += pts; D.total += pts; if (w && w.msg) w.msg('🏅 圖鑑達成 ' + m + ' 個彩蛋：獎勵 ' + num(pts) + ' 飛行點數！', 'ok', 6); }
     save();
     if (w && w.stats) { const s = w.stats.secrets || (w.stats.secrets = {}); if (!s[key]) s[key] = first ? 'first' : 'again'; }
     notify();
@@ -280,22 +289,47 @@
       h += '<div class="hg-row"><div class="hg-name"><b>' + esc(e.name) + '</b><span class="pips">' + esc(e.needLabel) + '</span></div><small>' + esc(e.desc) + '</small>' +
         (own ? '<span class="hg-using">✓ 已擁有</span>' : !can ? '<button class="hg-buy poor" disabled>先買' + esc(e.needLabel) + '</button>' : buyBtn('data-eq="' + e.key + '"', e.price, '購買')) + '</div>';
     }
-    const nf = EGGS.filter(e => D.found[e.key]).length;
-    h += '</div><h4 class="hg-h">彩蛋圖鑑<small>' + nf + ' / ' + EGGS.length + '</small></h4><div class="hg-eggs">';
-    for (const e of EGGS) {
-      const f = D.found[e.key];
-      h += '<div class="hg-egg' + (f ? ' found' : '') + '"><b>' + (f ? '✓ ' + esc(e.name) : '？？？') + '</b><small>' + (f ? '已發現 ' + f + ' 次' : '提示：' + esc(e.hint)) + '</small></div>';
+    const nf = nFound(), next = MILES.find(m => nf < m[0]);
+    h += '</div><h4 class="hg-h">彩蛋圖鑑<small>' + nf + ' / ' + EGGS.length + (next ? '　再 ' + (next[0] - nf) + ' 個就送 ' + num(next[1]) + ' 點' : '　全部找齊，傳奇飛行員！') + '</small></h4>' +
+      '<div class="hg-prog"><i style="width:' + (nf / EGGS.length * 100).toFixed(1) + '%"></i></div>';
+    if (FL.wonders) {
+      h += '<div class="hg-radio"><b>神秘頻率</b><small>有些彩蛋會告訴你一個英文代號，收到了就輸入到這裡</small>' +
+        '<div class="hg-code"><input id="hg-code" maxlength="14" placeholder="代號" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="神秘頻率代號"><button data-code="1">發送</button></div>' +
+        (radio ? '<p class="' + (radio.ok ? 'ok' : 'no') + '">' + esc(radio.text) + '</p>' : '') + '<div class="hg-modes">' +
+        FL.wonders.known().map(k => '<button data-mode="' + k + '" class="' + (FL.wonders.mode(k) ? 'on' : '') + '">' + esc(FL.wonders.CODES[k][0]) + '<i>' + (FL.wonders.mode(k) ? '開' : '關') + '</i></button>').join('') + '</div></div>';
     }
-    h += '</div><p class="hg-note">總共獲得 ' + num(D.total) + ' 點 · 飛行 ' + num(D.flights) + ' 次</p>';
+    for (const c of CATS) {
+      const L = EGGS.filter(e => e.cat === c); if (!L.length) continue;
+      h += '<details class="hg-cat" data-cat="' + c + '"' + (shut[c] ? '' : ' open') + '><summary>' + c + '<small>' + L.filter(e => D.found[e.key]).length + ' / ' + L.length + '</small></summary><div class="hg-eggs">';
+      for (const e of L) {
+        const f = D.found[e.key];
+        h += '<div class="hg-egg' + (f ? ' found' : '') + '"><b>' + (f ? '✓ ' + esc(e.name) : '？？？') + '</b><small>' + (f ? '已發現 ' + f + ' 次' : '提示：' + esc(e.hint)) + '</small></div>';
+      }
+      h += '</div></details>';
+    }
+    h += '<p class="hg-note">總共獲得 ' + num(D.total) + ' 點 · 飛行 ' + num(D.flights) + ' 次</p>';
     return h;
   }
-  let root = null;
+  let root = null, radio = null;
+  const shut = {};
+  function sendCode() {
+    const el = root.querySelector('#hg-code'), v = el ? el.value : '';
+    if (!v.trim()) return;
+    const r = FL.wonders.enter(v);
+    radio = r ? { ok: 1, text: r.name + (r.on ? '：開啟　' : '：關閉　') + (r.on ? r.text : '') } : { ok: 0, text: '沙沙沙……「' + v.trim().toUpperCase().slice(0, 14) + '」沒有回應' };
+    if (FL.game && FL.game.audio) { try { FL.game.audio.init(); FL.game.audio.play(r ? 'discover' : 'glitch', {}); } catch (e) { /* 忽略 */ } }
+    render();
+  }
   function buildUI(el) {
     root = el;
+    el.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter' && ev.target.id === 'hg-code') sendCode(); });
+    el.addEventListener('toggle', (ev) => { const c = ev.target.dataset && ev.target.dataset.cat; if (c) shut[c] = !ev.target.open; }, true);
     el.addEventListener('click', (ev) => {
       const b = ev.target.closest('button'); if (!b || b.disabled) return;
       const d = b.dataset;
       let ok = false;
+      if (d.code) { sendCode(); return; }
+      if (d.mode) { FL.wonders.setMode(d.mode, !FL.wonders.mode(d.mode)); radio = null; render(); return; }
       if (d.buy) ok = buyCraft(d.buy);
       else if (d.sel) ok = select(d.sel);
       else if (d.up) ok = buyUpgrade(d.up);
@@ -317,6 +351,7 @@
     CRAFT, EQUIP, UPGRADES, EGGS, TEST, isArcade,
     get data() { return D; }, get fp() { return D.fp; }, get selected() { return D.owned.includes(D.sel) ? D.sel : 'F16'; },
     reload() { D = load(); notify(); },
+    grant(n) { D.fp += n; D.total += n; save(); notify(); },
     spawnPlayer, playerType, score, award, discover, buyCraft, buyEquip, buyUpgrade, select,
     buildUI, render, craftLabel, onChange(f) { listeners.push(f); }
   };
