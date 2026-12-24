@@ -30,6 +30,7 @@
       this.noiseTex = G().texture(gl, nt.size, nt.size, nt.data);
       this.depot = new FL.Depot(gl);
       this.meshes = new Map();      // 舊格式網格（相容用）
+      this.woods = FL.Woods ? new FL.Woods(this) : null; this.wdOn = false;
       this.q3 = []; this.glows = []; this.open = false;
       this.shOn = false; this.shM = [Mat4.create(), Mat4.create()]; this.shP = [0, 0, 0, 0];
       this.chunks = new Map();      // key "ci,cj,N" -> chunk GPU data
@@ -70,7 +71,7 @@
       const low = !!this.q.lowShader, sh = !low && !!this.shTex, key = kind + (low ? 'L' : '') + (sh ? 'S' : '');
       if (!this.p[key]) {
         const gl = this.gl, S = FL.shaders, d = !!gl.ext.deriv;
-        this.p[key] = kind === 'terrain' ? G().program(gl, S.TERRAIN_VS, S.terrainFS(d, low, sh), key) : G().program(gl, S.OBJ_VS, S.objFS(d, low, sh, kind === 'glass', kind === 'objc'), key);
+        this.p[key] = kind === 'shdi' ? G().program(gl, S.SHD_VSI, S.SHD_FS, key) : kind === 'obji' ? G().program(gl, S.OBJ_VSI, S.objFS(d, low, sh), key) : kind === 'objil' ? G().program(gl, S.OBJ_VSI, S.objFS(d, true, false), key) : kind === 'terrain' ? G().program(gl, S.TERRAIN_VS, S.terrainFS(d, low, sh), key) : G().program(gl, S.OBJ_VS, S.objFS(d, low, sh, kind === 'glass', kind === 'objc'), key);
       }
       return this.p[key];
     }
@@ -132,6 +133,7 @@
           gl.uniformMatrix4fv(p.u.uModel, false, o.m);
           gl.drawElements(gl.TRIANGLES, o.g.nI, o.g.type, 0);
         }
+        if (this.wdOn && this.woods) { this.woods.shadow(m); gl.useProgram(p.prog); }
       }
       gl.disableVertexAttribArray(p.a.aPos);
       gl.disable(gl.POLYGON_OFFSET_FILL); gl.disable(gl.SCISSOR_TEST);

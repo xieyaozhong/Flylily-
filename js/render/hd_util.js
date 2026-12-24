@@ -42,6 +42,7 @@
     leaf: (r, g, b) => mat(r, g, b, 0.10, TY.LEAF),
     snow: mat(0.93, 0.95, 0.99, 0.30, TY.SNOW),
     brick: (r = 0.52, g = 0.24, b = 0.17) => mat(r, g, b, 0.08, TY.BRICK),
+    pane: (i = 0) => mat(0.13 + (i % 7) * 0.013, 0.17 + (i % 5) * 0.012, 0.22, 0.9, TY.PANE),
     window: (r, g, b, h = 0.5) => mat(r, g, b, 0.16, TY.WINDOW, { p: h }),
     lava: (p = 0.4) => mat(0.10, 0.085, 0.08, 0.12, TY.LAVA, { p })
   };
