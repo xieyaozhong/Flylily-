@@ -140,10 +140,15 @@
         if (d < best) { best = d; warn = m; }
       }
       this.missileWarn = warn;
+      this.missileWarnHot = false; this.missileWarnTtg = 99;
       if (warn) {
         const rel = ac.q.invRotate(Vec3.sub(warn.pos, ac.pos));
         this.missileWarnBrg = Math.atan2(rel.x, -rel.z);
         this.missileWarnDist = best;
+        // 末段（該急轉、投放反制的時機）：估計幾秒後撞擊；雷達飛彈要等它開了主動尋標，干擾絲才騙得到
+        const vc = Vec3.sub(warn.vel, ac.vel).dot(Vec3.sub(ac.pos, warn.pos)) / Math.max(best, 1);
+        const ttg = this.missileWarnTtg = vc > 40 ? best / vc : 99;
+        this.missileWarnHot = ttg < 3.5 || (ttg < 6 && (warn.d.seeker !== 'ARH' || warn.mode === 'active'));
       }
     }
 

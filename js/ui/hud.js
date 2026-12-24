@@ -1273,7 +1273,20 @@
       }
       const bingo = Math.min(700, P.t.fuelMax * 0.2);
       if (P.fuel < bingo && P.alive) list.push([P.fuel <= 0 ? 'FUEL OUT' : 'BINGO FUEL', '#ffd35a', P.fuel < bingo * 0.43]);
-      if (av.missileWarn && P.alive) list.push(['MISSILE ' + (av.missileWarnDist / 1000).toFixed(1) + 'km', '#ff4b3e', true]);
+      if (av.missileWarn && P.alive) {
+        list.push(['MISSILE ' + (av.missileWarnDist / 1000).toFixed(1) + 'km', '#ff4b3e', true]);
+        if (av.missileWarnHot) {
+          // 飛彈快到了：提示該做什麼，畫面邊緣紅光緩緩脈動（越近越快，最快每秒 3 次；關靜音也看得到）
+          list.push([P.flares > 0 || P.chaff > 0 ? '急轉＋熱焰！' : '急轉！', '#ffd35a', false]);
+          const W = this.W, yb = this.dk ? this.vb(W / 2) : this.H, b = Math.min(W, yb) * 0.2, t0 = this.safe.t || 0;
+          const k = 0.5 + 0.5 * Math.sin(this.game.time * (av.missileWarnTtg < 2.5 ? 3 : 2) * 6.2832), a = (0.2 + 0.26 * k).toFixed(3);
+          const band = (x0, y0, x1, y1, rx, ry, rw, rh) => { const gr = g.createLinearGradient(x0, y0, x1, y1); gr.addColorStop(0, 'rgba(255,40,24,' + a + ')'); gr.addColorStop(1, 'rgba(255,40,24,0)'); g.fillStyle = gr; g.fillRect(rx, ry, rw, rh); };
+          g.save(); g.shadowBlur = 0; g.globalAlpha = 1;
+          band(0, 0, b, 0, 0, 0, b, yb); band(W, 0, W - b, 0, W - b, 0, b, yb); band(0, t0, 0, t0 + b * 0.8, 0, 0, W, t0 + b * 0.8);
+          if (!this.pan) band(0, yb, 0, yb - b * 0.8, 0, yb - b * 0.8, W, b * 0.8);
+          g.restore();
+        }
+      }
       if (P.hp < 50 && P.alive) list.push(['DAMAGE ' + Math.round(P.hp) + '%', '#ff8b5e', false]);
       g.shadowBlur = 0; g.textAlign = 'center'; g.textBaseline = 'middle';
       let y = this.pan ? this.ay - this.dk.hudR * 0.52 : this.H * 0.3;

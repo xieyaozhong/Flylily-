@@ -169,7 +169,7 @@
     else if (k === 'KeyK') { if (g.pursuit) { o.on = 1; o.col = AMB; o.sub = 'ON'; } }
     else if (k === 'KeyT') { const T = av.isAG ? av.ag.target : av.radar.target; if (T && T.alive !== false) { o.on = 1; const d = T.pos.dist(P.pos); o.sub = g.hud.metric ? (d / 1000).toFixed(1) + ' km' : (d / 1852).toFixed(1) + ' nm'; } }
     else if (k === 'Tab') { const wn = av.weapon || 'GUN', n = av.count(wn); o.sub = g.hud.wname(wn, true) + (FL.isBeam(wn) ? ' ' : ' ×') + n; o.sc = n === 0 || n === '0' ? RED : GRN; }
-    else if (k === 'KeyC') { const n = P.flares || 0; o.sub = 'FLR ' + n; if (n <= 0) { o.sc = RED; o.dim = true; } else if (n <= 8) o.sc = AMB; if (av.missileWarn && P.alive) { o.on = bl ? 1 : 0.15; o.col = RED; o.hot = true; } }
+    else if (k === 'KeyC') { const n = P.flares || 0, ch = P.chaff || 0; o.sub = 'F' + n + ' C' + ch; if (n <= 0 && ch <= 0) { o.sc = RED; o.dim = true; } else if (n <= 0) o.sc = RED; else if (n <= 8) o.sc = AMB; if (av.missileWarn && P.alive) { o.on = bl ? 1 : 0.15; o.col = RED; o.hot = true; o.alarm = av.missileWarnHot ? 2 : 1; } }
     else if (k === 'KeyN') { const U = w.supply, can = !!(U && U.canCall); o.dim = !can; if (can && (U.needs(P) || w.tutorialSupply)) { o.on = 0.55 + 0.45 * Math.sin(g.time * 4); o.hot = true; o.sub = 'READY'; } else if (U && U.drops && U.drops.length) { o.on = 1; o.dim = false; o.sub = '空投中'; } else if (U && U.cooldown > 0) o.sub = Math.ceil(U.cooldown) + ' s'; }
     else if (k === 'KeyJ') { const can = P.alive && !P.onGround; o.col = BLU; if (g.autoland) { o.on = 1; o.col = AMB; o.t = '解除降落'; o.sub = 'ACTIVE'; } else { const want = can && (w.tutorialLand || P.ctl.gear || (w.supply && w.supply.needs(P))); o.dim = !can; if (want) { o.on = 0.55 + 0.45 * Math.sin(g.time * 4 + 1); o.hot = true; o.sub = 'READY'; } } }
     return o;
@@ -205,7 +205,11 @@
   function cap(c, k, vw, vh, nt) {
     if (k === 'Space') { fire(c, vw, vh, nt); return; }
     const o = state(k), K = KEYS[k], two = vh >= 30, big = vh > 56, cx = vw / 2;
-    if (o.on > 0.02) { // 整顆鍵帽透出燈色
+    if (o.alarm) { // 飛彈來襲：整顆鍵帽閃紅（末段更亮、更快），一眼就知道該按哪裡
+      const p = o.alarm > 1 ? 0.5 + 0.5 * Math.sin(G.time * 18.85) : o.on > 0.5 ? 1 : 0;
+      c.globalAlpha = ka * (o.alarm > 1 ? 0.42 + 0.4 * p : 0.2 + 0.3 * p); c.fillStyle = '#ff2a18'; rrect(c, 2.5, 2.5, vw - 5, vh - 5, 5); c.fill();
+      c.globalAlpha = ka * (0.35 + 0.65 * p); c.strokeStyle = '#ffd0c8'; c.lineWidth = 1.6; rrect(c, 3.3, 3.3, vw - 6.6, vh - 6.6, 4.4); c.stroke();
+    } else if (o.on > 0.02) { // 整顆鍵帽透出燈色
       c.globalAlpha = ka * ((0.13 + 0.12 * o.on) * Math.min(1, o.on + 0.3)); c.fillStyle = o.col; rrect(c, 2.5, 2.5, vw - 5, vh - 5, 5); c.fill();
     }
     // 燈條
@@ -216,7 +220,7 @@
     c.globalAlpha = ka * (o.dim ? 0.36 : 1); c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '700 ' + fs.toFixed(1) + 'px ' + FONT;
     c.fillStyle = 'rgba(0,0,0,0.8)'; c.fillText(o.t, cx, y0 + 1); if (nt > 0.5 && !o.dim) { c.shadowColor = '#9dffb8'; c.shadowBlur = 5; }
     c.fillStyle = pr ? '#fff3b8' : o.on > 0.6 && o.hot ? '#ffffff' : nt > 0.5 ? '#d5ffdd' : WHT; c.fillText(o.t, cx, y0); c.shadowBlur = 0;
-    if (two) { const s = String(o.sub), f2 = Math.min(big ? 10.5 : 8.6, (vw - 6) / (s.length * 0.62)); c.font = '700 ' + f2.toFixed(1) + 'px ' + (/[^\x00-\xff×]/.test(s) ? FONT : MONO); c.fillStyle = o.sc || (o.on > 0.3 ? o.col : '#93a79a'); c.globalAlpha = ka * (o.dim ? 0.45 : o.sc || o.on > 0.3 ? 1 : 0.85); c.fillText(s, cx, big ? y0 + fs * 0.5 + 11 : vh * 0.815); }
+    if (two) { const s = String(o.sub), f2 = Math.min(big ? 10.5 : 8.6, (vw - 6) / (s.length * 0.62)); c.font = '700 ' + f2.toFixed(1) + 'px ' + (/[^\x00-\xff×]/.test(s) ? FONT : MONO); c.fillStyle = o.alarm ? '#ffe9e4' : o.sc || (o.on > 0.3 ? o.col : '#93a79a'); c.globalAlpha = ka * (o.dim && !o.alarm ? 0.45 : o.alarm || o.sc || o.on > 0.3 ? 1 : 0.85); c.fillText(s, cx, big ? y0 + fs * 0.5 + 11 : vh * 0.815); }
     c.globalAlpha = ka; void K;
   }
   function fire(c, vw, vh, nt) {
