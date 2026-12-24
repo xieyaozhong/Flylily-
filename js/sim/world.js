@@ -378,8 +378,9 @@
       this.fx.explosion(victim.pos, victim.vel.clone().scale(0.5), 1.0);
       this.sound('boom', { pos: victim.pos.clone(), size: 1.2 });
       if (killer === this.player) {
-        this.stats.kills++;
-        this.msg('SPLASH！擊落 ' + victim.callsign + '（' + weapon + '）', 'ok', 4);
+        // 巡弋飛彈、自殺無人機數量多又好打：另外計數，不算進「擊落敵機」
+        if (victim.isKamikaze) this.stats.minor = (this.stats.minor || 0) + 1; else this.stats.kills++;
+        this.msg((victim.isKamikaze ? '攔截 ' : 'SPLASH！擊落 ') + victim.callsign + '（' + weapon + '）', 'ok', 4);
         this.sound('splash');
       }
       if (victim === this.player) this.msg('你被 ' + (killer ? killer.callsign : '') + ' 擊落', 'alert', 6);
@@ -541,6 +542,7 @@
         if (!dead) {
           for (const a of this.aircraft) {
             if (a === b.owner || a.crashed) continue;
+            if (b.aaa && a.aaaProof) continue;      // 艦砲 / 防空砲攔不到的貼海小目標（多數巡弋飛彈、自殺無人機）：看得到曳光彈，但主要得靠玩家
             const dx = a.pos.x - b.pos.x, dy = a.pos.y - b.pos.y, dz = a.pos.z - b.pos.z, hr = a.hitR || 50;
             if (dx * dx + dy * dy + dz * dz > hr * hr) continue;
             const hit = a.segHit ? a.segHit(b.prev, b.pos) : FL.weapons.segSphere(b.prev, b.pos, a.pos, a.t.radius * 0.6);

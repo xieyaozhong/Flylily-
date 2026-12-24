@@ -6,7 +6,7 @@
  */
 (function (FL) {
   // 需要在背景執行緒載入的檔案（建模程式都不依賴 DOM）
-  const MODEL_FILES = ['js/core/math.js', 'js/core/noise.js', 'js/world/terrain.js', 'js/render/forge.js', 'js/render/hd_util.js', 'js/render/hd_air.js', 'js/render/hd_air2.js', 'js/render/hd_heavy.js', 'js/render/hd_ground.js', 'js/render/hd_sea.js', 'js/render/hd_base.js', 'js/render/hd_folk.js', 'js/render/hd_cockpit.js', 'js/render/hd_deck.js', 'js/render/hd_wood.js', 'js/render/hd_craft.js', 'js/render/hd_beast.js', 'js/render/hd_dragon.js', 'js/render/hd_sites.js', 'js/render/hd_eggs.js', 'js/render/hd_eggs2.js', 'js/render/hd_eggs3.js'];
+  const MODEL_FILES = ['js/core/math.js', 'js/core/noise.js', 'js/world/terrain.js', 'js/render/forge.js', 'js/render/hd_util.js', 'js/render/hd_air.js', 'js/render/hd_air2.js', 'js/render/hd_heavy.js', 'js/render/hd_ground.js', 'js/render/hd_sea.js', 'js/render/hd_base.js', 'js/render/hd_folk.js', 'js/render/hd_cockpit.js', 'js/render/hd_deck.js', 'js/render/hd_wood.js', 'js/render/hd_craft.js', 'js/render/hd_beast.js', 'js/render/hd_dragon.js', 'js/render/hd_sites.js', 'js/render/hd_eggs.js', 'js/render/hd_eggs2.js', 'js/render/hd_eggs3.js', 'js/render/hd_side.js'];
 
   class Depot {
     constructor(gl) {

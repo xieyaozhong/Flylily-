@@ -291,6 +291,8 @@
       ['剩餘燃油', Math.round(w.player.fuel * 2.20462).toLocaleString() + ' lb']
     ];
     if (S.groundKills) rows.splice(3, 0, ['摧毀地面 / 海上目標', String(S.groundKills)]);
+    if (S.minor) rows.push(['攔截巡弋飛彈 / 無人機', String(S.minor)]);
+    if (S.sideTried) rows.push(['支線任務 完成 / 出現', (S.sideWon || 0) + ' / ' + S.sideTried]);
     if (S.dodged) rows.push(['閃過敵方飛彈', S.dodged + ' 枚']);
     if (S.landing) rows.push(['落地', S.landing.fpm + ' fpm（' + S.landing.grade + '）']);
     if (S.santa) rows.push(['彩蛋', '擊落聖誕老人 ✓']);
@@ -636,13 +638,15 @@
     FL.scenery.draw(R);
     FL.secrets.draw(R, w && !w.isDemo ? w : null, w ? w.time : game.time);
     FL.wonders.draw(R, w && !w.isDemo ? w : null, w ? w.time : game.time);
+    if (w && FL.sidequests) FL.sidequests.draw(R, w, w.time);
     if (w) {
       const P = w.player;
       for (const a of w.aircraft) {
         if (a.crashed) continue;
         if (a === P && o.hideSelf && !o.selfClip) continue;
         if (a === P) R.clip = o.selfClip || 0;
-        const tint = a.alive ? (a.hp < 40 ? [0.7, 0.68, 0.66] : [1, 1, 1]) : [0.3, 0.28, 0.27];
+        let tint = a.alive ? (a.hp < 40 ? [0.7, 0.68, 0.66] : [1, 1, 1]) : [0.3, 0.28, 0.27];
+        if (a.livery) tint = [tint[0] * a.livery[0], tint[1] * a.livery[1], tint[2] * a.livery[2]];     // 特殊塗裝（敵方王牌）
         if (a.draw) { a.draw(R, a.alive ? [1, 1, 1] : [0.45, 0.42, 0.4]); continue; }
         const rs = FL.rigs.state(a, dt), k = sizeOf(a, P); rs.fin = a === P && FL.wonders.mode('gold');
         FL.rigs.draw(R, a.t.mesh, a.q, a.pos, (a.t.meshScale || 1) * k, a.isSanta && a.alive ? [1, 1, 1] : tint, rs);

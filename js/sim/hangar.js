@@ -186,6 +186,7 @@
     const gk = S.groundKills || 0, air = Math.max(0, S.kills - gk);
     add('擊落敵機 ×' + air, air * 25);
     add('摧毀地面 / 海上目標 ×' + gk, gk * 15);
+    if (S.minor) add('攔截巡弋飛彈 / 無人機 ×' + S.minor, S.minor * 6);
     if (S.bosses) add('擊倒 Boss ×' + S.bosses, S.bosses * 250);
     if (S.eagle) add('巨鷹王', 250 * S.eagle);
     if (S.dragon) add('尼格霍格', 500 * S.dragon);
@@ -194,6 +195,7 @@
     if (w.birds && w.birds.kills) add('打下鳥 ×' + w.birds.kills, Math.min(w.birds.kills, 30));
     add('飛行 ' + Math.floor(S.flight / 60) + ' 分 ' + Math.floor(S.flight % 60) + ' 秒', Math.min(90, Math.floor(S.flight / 20)));
     if (S.landing) add('落地（' + S.landing.grade + '）', LAND[S.landing.grade] || 0);
+    if (S.sideWon) add('完成支線任務 ×' + S.sideWon, S.sideWon * 40);
     if (S.dodged) add('閃過敵方飛彈 ×' + S.dodged, Math.min(S.dodged, 12) * 5);
     if (S.missiles >= 4 && S.missileHits / S.missiles >= 0.6) add('飛彈命中率 ' + Math.round(S.missileHits / S.missiles * 100) + '%', 30);
     const M = w.missionObj, def = w.missionDef;
