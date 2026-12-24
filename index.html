@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=B612:wght@400;700&family=Barlow+Condensed:wght@500;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=20261224b">
+<link rel="stylesheet" href="css/style.css?v=20261224c">
 </head>
 <body>
 <div id="safe-probe" aria-hidden="true"></div>
@@ -115,7 +115,7 @@
           <tr><th>視角 / 追蹤目標 / 放大</th><td><kbd>V</kbd> · <kbd>L</kbd> · <kbd>Z</kbd>，滑鼠拖曳環視、雙擊回正</td></tr>
           <tr><th>暫停 / 說明 / 靜音 / HUD</th><td><kbd>P</kbd>/<kbd>Esc</kbd> · <kbd>H</kbd> · <kbd>M</kbd> · <kbd>U</kbd></td></tr>
           <tr><th>遊戲手把</th><td>左搖桿 飛行 · 右搖桿 舵/油門 · RT 開火 · LT 反制 · A 鎖定 · B 武器 · X 起落架 · Y 視角</td></tr>
-          <tr><th>觸控</th><td>左半邊拖曳 = 駕駛桿（往下拉 = 拉桿）· 右側直條 = 油門 · 右上空白處拖曳 = 環視 · 設定可改為傾斜手機操控</td></tr>
+          <tr><th>觸控</th><td>座艙視角：所有按鍵、搖桿、油門都在<b>儀表板</b>上，直接點 · 左下搖桿座按住拖曳 = 駕駛桿（往下拉 = 拉桿）· 右側滑桿 = 油門 · 在窗外風景上拖曳 = 環視 · 設定可改為傾斜手機操控</td></tr>
         </table>
         <p class="note">駕駛桿是「G 指令」：放開時飛機維持 1 G，拉滿桿時飛控會在 9 G 或 25° 攻角處限制。高攻角非常耗能——像真的 F-16 一樣管理你的速度。</p>
       </div>
@@ -170,105 +170,108 @@
 <div id="rotate" class="screen">
   <div class="panel narrow center">
     <div class="phone-icon"><i></i></div>
-    <h2>請把手機轉成橫向</h2>
-    <p class="dim">橫向畫面比較大，左手搖桿、右手油門也更好操作。遊戲已暫停。</p>
-    <button data-act="portrait">直向也要玩</button>
+    <h2>直向、橫向都能玩</h2>
+    <p class="dim">橫向視野比較寬，直向有專用的儀表板。想換方向就轉動手機，遊戲已先暫停。</p>
+    <button class="primary" data-act="portrait">就用直向玩</button>
   </div>
 </div>
 
 <!-- 第一次觸控說明 -->
 <div id="touchhelp" class="screen">
-  <div class="th-zone th-stick"><b>駕駛桿</b>左半邊任何地方按住拖曳<br>往下拉 ＝ 拉桿（機頭上仰）</div>
-  <div class="th-zone th-look"><b>環視</b>在這一帶拖曳轉頭<br>放開自動回正</div>
-  <div class="th-zone th-thr"><b>油門 →</b>上下滑動<br>黃線以上 ＝ 後燃器</div>
-  <div class="th-zone th-btn"><b>按鈕 ↓</b>開火、熱焰、鎖定、武器<br>追擊・瞄準鏡</div>
+  <div class="th-zone th-stick"><b>駕駛桿</b>按住拖曳<br>往下 ＝ 機頭上仰</div>
+  <div class="th-zone th-look"><b>環視</b>在窗外拖曳轉頭，放開自動回正</div>
+  <div class="th-zone th-thr"><b>油門 →</b>最右邊滑桿<br>黃線以上 ＝ 後燃器</div>
+  <div class="th-zone th-btn"><b>儀表板按鍵</b>直接點；亮燈 ＝ 啟用中</div>
   <button class="primary th-ok" data-act="closetouchhelp">知道了，開始飛</button>
 </div>
 
 <!-- 觸控操作 -->
 <div id="scope-hit" hidden title="點擊鎖定 / 切換目標"></div>
 <div id="touch">
-  <button id="t-supply" data-key="KeyN" type="button">▼ 呼叫補給</button>
-  <button id="t-land" data-key="KeyJ" type="button">🛬 自動降落</button>
+  <div id="t-deck"></div>
+  <button id="t-supply" class="tk" data-key="KeyN" type="button">呼叫補給</button>
+  <button id="t-land" class="tk" data-key="KeyJ" type="button">自動降落</button>
   <div id="t-stick"><div class="knob"></div></div>
   <div id="t-thr"><div class="detent"></div><div class="fill"></div><span>油門</span><b id="t-thr-val"></b></div>
   <div class="t-btns">
-    <button data-key="KeyV">視角</button>
-    <button data-key="KeyG">起落架</button>
-    <button data-key="KeyB">減速板</button>
-    <button data-key="Tab">武器</button>
-    <button data-key="KeyC" data-hold="cm">熱焰</button>
-    <button data-key="KeyT">鎖定</button>
-    <button data-key="KeyL">看目標</button>
-    <button data-key="KeyZ">放大</button>
-    <button data-key="KeyK" class="tog">追擊</button>
-    <button data-key="KeyX" class="tog">瞄準鏡</button>
-    <button data-key="Space" data-hold="fire" class="fire">開火</button>
+    <button class="tk" data-key="KeyV">視角</button>
+    <button class="tk" data-key="KeyG">起落架</button>
+    <button class="tk" data-key="KeyB">減速板</button>
+    <button class="tk" data-key="Tab">武器</button>
+    <button class="tk" data-key="KeyC" data-hold="cm">熱焰</button>
+    <button class="tk" data-key="KeyT">鎖定</button>
+    <button class="tk" data-key="KeyL">看目標</button>
+    <button class="tk" data-key="KeyZ">放大</button>
+    <button data-key="KeyK" class="tk tog">追擊</button>
+    <button data-key="KeyX" class="tk tog">瞄準鏡</button>
+    <button data-key="Space" data-hold="fire" class="tk fire">開火</button>
   </div>
   <button id="t-pause" data-key="KeyP" aria-label="暫停">Ⅱ</button>
 </div>
 
-<script src="js/core/math.js?v=20261224b"></script>
-<script src="js/core/noise.js?v=20261224b"></script>
-<script src="js/world/terrain.js?v=20261224b"></script>
-<script src="js/render/gl.js?v=20261224b"></script>
-<script src="js/render/shaders.js?v=20261224b"></script>
-<script src="js/render/material.js?v=20261224b"></script>
-<script src="js/render/forge.js?v=20261224b"></script>
-<script src="js/render/depot.js?v=20261224b"></script>
-<script src="js/render/renderer.js?v=20261224b"></script>
-<script src="js/render/hd_util.js?v=20261224b"></script>
-<script src="js/render/hd_air.js?v=20261224b"></script>
-<script src="js/render/hd_air2.js?v=20261224b"></script>
-<script src="js/render/hd_heavy.js?v=20261224b"></script>
-<script src="js/render/hd_ground.js?v=20261224b"></script>
-<script src="js/render/hd_sea.js?v=20261224b"></script>
-<script src="js/render/hd_folk.js?v=20261224b"></script>
-<script src="js/render/hd_cockpit.js?v=20261224b"></script>
-<script src="js/render/hd_wood.js?v=20261224b"></script>
-<script src="js/render/hd_craft.js?v=20261224b"></script>
-<script src="js/render/hd_beast.js?v=20261224b"></script>
-<script src="js/render/hd_dragon.js?v=20261224b"></script>
-<script src="js/render/hd_sites.js?v=20261224b"></script>
-<script src="js/render/hd_eggs.js?v=20261224b"></script>
-<script src="js/render/hd_eggs2.js?v=20261224b"></script>
-<script src="js/render/hd_base.js?v=20261224b"></script>
-<script src="js/render/rigs.js?v=20261224b"></script>
-<script src="js/render/scenery.js?v=20261224b"></script>
-<script src="js/render/woods.js?v=20261224b"></script>
-<script src="js/render/cockpit.js?v=20261224b"></script>
-<script src="js/render/effects.js?v=20261224b"></script>
-<script src="js/sim/geodata.js?v=20261224b"></script>
-<script src="js/sim/atmosphere.js?v=20261224b"></script>
-<script src="js/sim/aircraft.js?v=20261224b"></script>
-<script src="js/sim/weapons.js?v=20261224b"></script>
-<script src="js/sim/ai.js?v=20261224b"></script>
-<script src="js/sim/avionics.js?v=20261224b"></script>
-<script src="js/sim/world.js?v=20261224b"></script>
-<script src="js/sim/santa.js?v=20261224b"></script>
-<script src="js/sim/eggs.js?v=20261224b"></script>
-<script src="js/sim/types2.js?v=20261224b"></script>
-<script src="js/sim/ground.js?v=20261224b"></script>
-<script src="js/sim/carrier.js?v=20261224b"></script>
-<script src="js/sim/pursuit.js?v=20261224b"></script>
-<script src="js/sim/autoland.js?v=20261224b"></script>
-<script src="js/sim/birds.js?v=20261224b"></script>
-<script src="js/sim/supply.js?v=20261224b"></script>
-<script src="js/sim/secrets.js?v=20261224b"></script>
-<script src="js/sim/wonders.js?v=20261224b"></script>
-<script src="js/sim/jetpack.js?v=20261224b"></script>
-<script src="js/sim/flyers.js?v=20261224b"></script>
-<script src="js/sim/hangar.js?v=20261224b"></script>
-<script src="js/sim/missions.js?v=20261224b"></script>
-<script src="js/sim/missions2.js?v=20261224b"></script>
-<script src="js/sim/bosses.js?v=20261224b"></script>
-<script src="js/sim/eagle.js?v=20261224b"></script>
-<script src="js/sim/dragon.js?v=20261224b"></script>
-<script src="js/sim/campaign.js?v=20261224b"></script>
-<script src="js/sim/tutorial.js?v=20261224b"></script>
-<script src="js/ui/input.js?v=20261224b"></script>
-<script src="js/ui/hud.js?v=20261224b"></script>
-<script src="js/audio/audio.js?v=20261224b"></script>
-<script src="js/main.js?v=20261224b"></script>
+<script src="js/core/math.js?v=20261224c"></script>
+<script src="js/core/noise.js?v=20261224c"></script>
+<script src="js/world/terrain.js?v=20261224c"></script>
+<script src="js/render/gl.js?v=20261224c"></script>
+<script src="js/render/shaders.js?v=20261224c"></script>
+<script src="js/render/material.js?v=20261224c"></script>
+<script src="js/render/forge.js?v=20261224c"></script>
+<script src="js/render/depot.js?v=20261224c"></script>
+<script src="js/render/renderer.js?v=20261224c"></script>
+<script src="js/render/hd_util.js?v=20261224c"></script>
+<script src="js/render/hd_air.js?v=20261224c"></script>
+<script src="js/render/hd_air2.js?v=20261224c"></script>
+<script src="js/render/hd_heavy.js?v=20261224c"></script>
+<script src="js/render/hd_ground.js?v=20261224c"></script>
+<script src="js/render/hd_sea.js?v=20261224c"></script>
+<script src="js/render/hd_folk.js?v=20261224c"></script>
+<script src="js/render/hd_cockpit.js?v=20261224c"></script>
+<script src="js/render/hd_deck.js?v=20261224c"></script>
+<script src="js/render/hd_wood.js?v=20261224c"></script>
+<script src="js/render/hd_craft.js?v=20261224c"></script>
+<script src="js/render/hd_beast.js?v=20261224c"></script>
+<script src="js/render/hd_dragon.js?v=20261224c"></script>
+<script src="js/render/hd_sites.js?v=20261224c"></script>
+<script src="js/render/hd_eggs.js?v=20261224c"></script>
+<script src="js/render/hd_eggs2.js?v=20261224c"></script>
+<script src="js/render/hd_base.js?v=20261224c"></script>
+<script src="js/render/rigs.js?v=20261224c"></script>
+<script src="js/render/scenery.js?v=20261224c"></script>
+<script src="js/render/woods.js?v=20261224c"></script>
+<script src="js/render/cockpit.js?v=20261224c"></script>
+<script src="js/render/effects.js?v=20261224c"></script>
+<script src="js/sim/geodata.js?v=20261224c"></script>
+<script src="js/sim/atmosphere.js?v=20261224c"></script>
+<script src="js/sim/aircraft.js?v=20261224c"></script>
+<script src="js/sim/weapons.js?v=20261224c"></script>
+<script src="js/sim/ai.js?v=20261224c"></script>
+<script src="js/sim/avionics.js?v=20261224c"></script>
+<script src="js/sim/world.js?v=20261224c"></script>
+<script src="js/sim/santa.js?v=20261224c"></script>
+<script src="js/sim/eggs.js?v=20261224c"></script>
+<script src="js/sim/types2.js?v=20261224c"></script>
+<script src="js/sim/ground.js?v=20261224c"></script>
+<script src="js/sim/carrier.js?v=20261224c"></script>
+<script src="js/sim/pursuit.js?v=20261224c"></script>
+<script src="js/sim/autoland.js?v=20261224c"></script>
+<script src="js/sim/birds.js?v=20261224c"></script>
+<script src="js/sim/supply.js?v=20261224c"></script>
+<script src="js/sim/secrets.js?v=20261224c"></script>
+<script src="js/sim/wonders.js?v=20261224c"></script>
+<script src="js/sim/jetpack.js?v=20261224c"></script>
+<script src="js/sim/flyers.js?v=20261224c"></script>
+<script src="js/sim/hangar.js?v=20261224c"></script>
+<script src="js/sim/missions.js?v=20261224c"></script>
+<script src="js/sim/missions2.js?v=20261224c"></script>
+<script src="js/sim/bosses.js?v=20261224c"></script>
+<script src="js/sim/eagle.js?v=20261224c"></script>
+<script src="js/sim/dragon.js?v=20261224c"></script>
+<script src="js/sim/campaign.js?v=20261224c"></script>
+<script src="js/sim/tutorial.js?v=20261224c"></script>
+<script src="js/ui/input.js?v=20261224c"></script>
+<script src="js/ui/hud.js?v=20261224c"></script>
+<script src="js/ui/deck.js?v=20261224c"></script>
+<script src="js/audio/audio.js?v=20261224c"></script>
+<script src="js/main.js?v=20261224c"></script>
 </body>
 </html>

@@ -299,8 +299,9 @@
       if (P.alive && this.t - (this.supplyHintT || -99) > 90) {
         const mslLeft = P.loadout.some(s2 => !s2.fired);
         if (!mslLeft || P.hp < 45) {
-          this.supplyHintT = this.t;
-          w.msg(!mslLeft ? '飛彈已用完：按 N 呼叫空投補給，或降落回基地/航艦整備' : '機體受損嚴重：考慮按 N 呼叫補給，或回基地整備', 'warn', 5);
+          this.supplyHintT = this.t; const call = w.ui && w.ui.touch ? '點「呼叫補給」' : '按 N 呼叫補給';
+          if (P.hp < 45) w.msg('機體受損嚴重：' + call + '，或回基地整備', 'warn', 5);
+          else if (!(w.supply && w.supply.canCall)) w.msg('飛彈已用完：稍後可' + call + '，或降落回基地 / 航艦整備', 'warn', 5);      // 可以呼叫時由 supply.js 提示
         }
       }
       // 艦隊

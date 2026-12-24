@@ -6,7 +6,7 @@
  */
 (function (FL) {
   // 需要在背景執行緒載入的檔案（建模程式都不依賴 DOM）
-  const MODEL_FILES = ['js/core/math.js', 'js/core/noise.js', 'js/world/terrain.js', 'js/render/forge.js', 'js/render/hd_util.js', 'js/render/hd_air.js', 'js/render/hd_air2.js', 'js/render/hd_heavy.js', 'js/render/hd_ground.js', 'js/render/hd_sea.js', 'js/render/hd_base.js', 'js/render/hd_folk.js', 'js/render/hd_cockpit.js', 'js/render/hd_wood.js', 'js/render/hd_craft.js', 'js/render/hd_beast.js', 'js/render/hd_dragon.js', 'js/render/hd_sites.js', 'js/render/hd_eggs.js', 'js/render/hd_eggs2.js'];
+  const MODEL_FILES = ['js/core/math.js', 'js/core/noise.js', 'js/world/terrain.js', 'js/render/forge.js', 'js/render/hd_util.js', 'js/render/hd_air.js', 'js/render/hd_air2.js', 'js/render/hd_heavy.js', 'js/render/hd_ground.js', 'js/render/hd_sea.js', 'js/render/hd_base.js', 'js/render/hd_folk.js', 'js/render/hd_cockpit.js', 'js/render/hd_deck.js', 'js/render/hd_wood.js', 'js/render/hd_craft.js', 'js/render/hd_beast.js', 'js/render/hd_dragon.js', 'js/render/hd_sites.js', 'js/render/hd_eggs.js', 'js/render/hd_eggs2.js'];
 
   class Depot {
     constructor(gl) {
@@ -89,7 +89,7 @@
       while (this.inflight < 2 && this.queue.length) {
         const j = this.next(), id = this.nid++;
         this.pend.set(id, j); this.inflight++;
-        this.worker.postMessage({ id, name: j.rec.name, lod: j.lod, q: this.q });
+        const M = FL.forge.MODELS[j.rec.name]; this.worker.postMessage({ id, name: j.rec.name, lod: j.lod, q: this.q, base: M && M.base, arg: M && M.arg });
       }
     }
     next() { let b = 0; for (let i = 1; i < this.queue.length; i++) if (this.queue[i].rec.wait[this.queue[i].lod] > this.queue[b].rec.wait[this.queue[b].lod]) b = i; return this.queue.splice(b, 1)[0]; }
@@ -107,7 +107,7 @@
     // 每幀：上傳背景完成的模型；沒有背景執行緒時在這裡分批建模
     tick(now, budget = 4) {
       this.now = now;
-      for (let n = 0; this.up.length && n < 3; n++) { const [j, m] = this.up.shift(); this.upload(j.rec, j.lod, m); }
+      for (let n = 0; this.up.length && n < 3; n++) { const [j, m] = this.up.shift(); if (!j.rec.gone) this.upload(j.rec, j.lod, m); }
       if (this.wState !== 'ok' && this.wState !== 'boot' && this.queue.length) {
         const t = performance.now();
         do { const j = this.next(); this.buildNow(j.rec, j.lod); } while (this.queue.length && performance.now() - t < budget);
@@ -119,6 +119,8 @@
         for (const [r, k] of L) { if (this.bytes < this.cap * 0.8) break; this.free(r, k); }
       }
     }
+    // 丟掉不再用的動態模型（版面改變時）
+    drop(name) { const r = this.recs.get(name); if (!r) return; r.gone = true; for (const k of [0, 1, 2]) this.free(r, k); this.recs.delete(name); this.queue = this.queue.filter(j => j.rec !== r); delete FL.forge.MODELS[name]; }
     // 預先建好（選單 / 載入畫面時）
     preload(names, lod, pri = 0.5) { for (const n of names) { const r = this.recs.get(n) || (lod === 2 ? null : this.rec(n)); if (r) { if (!r.lods[lod]) this.request(r, lod, pri); } else if (FL.forge.MODELS[n]) { const q = { name: n, lods: [null, null, null], wait: [0, 0, 0], stale: [0, 0, 0], r: 0, bb: null }; this.recs.set(n, q); this.request(q, 2, pri); } } }
     ready(names, lod) { return names.every(n => { const r = this.recs.get(n); return r && r.lods[lod]; }); }

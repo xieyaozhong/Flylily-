@@ -163,6 +163,14 @@ body.touch #tut { left: calc(max(10px, env(safe-area-inset-left)) + 52px); top: 
 body.touch #tut-title { font-size: 16px; }
 body.touch .tut-btns button { height: 34px; line-height: 34px; }
 
+/* 有儀表板時，教學卡片變成儀表板中央的顯示頁，不擋抬頭顯示器（位置由程式給） */
+body.touch #tut.dash { width: auto; box-sizing: border-box; font-size: 12.5px; line-height: 1.42; padding: 7px 10px 8px; border-radius: 8px; background: rgba(6, 15, 12, 0.95); border-color: rgba(120, 255, 150, 0.42); box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.5), 0 6px 18px rgba(0, 0, 0, 0.45); }
+body.touch #tut.dash #tut-title { font-size: 15px; } body.touch #tut.dash .tut-head { margin-bottom: 2px; }
+body.touch #tut.dash .tut-head { padding-right: 58px; }
+body.touch #tut.dash .tut-btns { margin-top: 5px; } body.touch #tut.dash .tut-btns button { height: 30px; line-height: 30px; font-size: 13px; }
+body.touch #tut.dash #tut-skip { position: absolute; right: 6px; top: 6px; height: 24px; line-height: 24px; padding: 0 9px; font-size: 12px; }
+body.touch #tut.dash #tut-skip::before { content: ""; position: absolute; inset: -8px; }
+
 /* 轉橫向提示 */
 #rotate { align-items: center; justify-content: center; background: rgba(8, 10, 12, 0.88); z-index: 20; }
 .panel.center { text-align: center; }
@@ -176,17 +184,18 @@ body.touch .tut-btns button { height: 34px; line-height: 34px; }
 .th-zone { position: fixed; color: #fff; font-size: 14px; line-height: 1.45; padding: 10px 12px; border-radius: 12px;
   border: 2px dashed rgba(245, 197, 24, 0.85); background: rgba(10, 12, 14, 0.55); }
 .th-zone b { display: block; color: var(--yellow); font-size: 17px; }
-.th-stick { left: 14px; bottom: 14px; width: 42vw; height: 58vh; display: flex; flex-direction: column; justify-content: flex-end; }
-.th-look { left: 34vw; top: 14px; width: 25vw; }
-.th-thr { right: 72px; top: 36vh; text-align: right; max-width: 30vw; }
-.th-btn { right: 72px; top: 14px; max-width: 26vw; text-align: right; }
-.th-ok { position: fixed; left: 50%; bottom: 18px; width: min(280px, 40vw); transform: translateX(-50%); }
+.th-zone { box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; text-align: center; overflow: hidden; font-size: 12.5px; padding: 6px 8px; }
+.th-zone b { font-size: 15px; }
+.th-ok { position: fixed; left: 50%; top: 12%; width: min(280px, 60vw); transform: translateX(-50%); }
 
-/* 觸控 */
+/* 觸控：每個元件的位置與大小由 js/ui/deck.js 依螢幕尺寸算好。
+   座艙視角（body.deck）時元件本身透明，看到的是 3D 儀表板上的實體按鍵；其他視角才顯示成浮動按鈕 */
 #touch { display: none; }
 body.touch.playing #touch { display: block; }
+#t-deck { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; display: none; touch-action: none; }
+body.dash #t-deck { display: block; }
 #t-stick { position: fixed; left: 0; bottom: 0; width: 46vw; height: 72vh; z-index: 5; }
-#t-stick::before { content: "搖桿"; position: absolute; left: max(28px, env(safe-area-inset-left)); bottom: 28px; width: 104px; height: 104px;
+#t-stick::before { content: "搖桿"; position: absolute; left: var(--px, 28px); bottom: var(--pb, 28px); width: var(--pd, 104px); height: var(--pd, 104px); box-sizing: border-box;
   border-radius: 50%; border: 2px dashed rgba(255, 255, 255, 0.28); color: rgba(255, 255, 255, 0.45); font-size: 13px;
   display: grid; place-items: center; pointer-events: none; }
 #t-stick.active::before { display: none; }
@@ -194,56 +203,50 @@ body.touch.playing #touch { display: block; }
   border: 2px solid rgba(255, 255, 255, 0.35); background: rgba(255, 255, 255, 0.06); }
 #t-stick .knob::after { content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border-radius: 50%;
   background: rgba(255, 255, 255, 0.35); transform: translate(var(--kx, 0), var(--ky, 0)); }
-#t-thr { position: fixed; right: max(10px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); width: 54px; height: 46vh;
-  z-index: 6; border-radius: 10px; background: rgba(10, 14, 16, 0.5); border: 1px solid rgba(255, 255, 255, 0.2); overflow: hidden; }
+#t-thr { position: fixed; z-index: 6; box-sizing: border-box; border-radius: 10px; background: rgba(10, 14, 16, 0.5); border: 1px solid rgba(255, 255, 255, 0.2); overflow: hidden; touch-action: none; }
 #t-thr .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 70%; background: rgba(116, 255, 152, 0.35); }
 #t-thr.ab .fill { background: rgba(255, 190, 80, 0.5); }
 #t-thr .detent { position: absolute; left: 0; right: 0; bottom: 80%; height: 2px; background: var(--yellow); z-index: 1; }
 #t-thr span { position: absolute; top: 6px; left: 0; right: 0; text-align: center; font-size: 12px; color: #fff; z-index: 1; }
-.t-btns { position: fixed; right: calc(max(10px, env(safe-area-inset-right)) + 62px); bottom: max(12px, env(safe-area-inset-bottom)); z-index: 6;
-  display: grid; grid-template-columns: repeat(2, 56px); gap: 6px; }
-.t-btns button, #t-pause { all: unset; text-align: center; height: 40px; line-height: 40px; border-radius: 9px; font-size: 13px; font-weight: 700;
+#t-pause { all: unset; text-align: center; height: 40px; line-height: 40px; border-radius: 9px; font-size: 13px; font-weight: 700;
   color: #fff; background: rgba(10, 14, 16, 0.45); border: 1px solid rgba(255, 255, 255, 0.22); }
-.t-btns button.fire { grid-column: span 2; order: 9; height: 52px; line-height: 52px; background: rgba(200, 40, 30, 0.5); font-size: 17px; }
-.t-btns button.down, #t-pause.down { background: rgba(245, 197, 24, 0.6); color: #111; }
-.t-btns button.tog.on { background: rgba(116, 255, 152, 0.32); border-color: var(--green); color: #eafff0; }
-#t-supply { position: fixed; display: none; left: 50%; transform: translateX(-50%); bottom: max(14px, env(safe-area-inset-bottom)); z-index: 6;
-  height: 40px; line-height: 40px; padding: 0 18px; border-radius: 20px; font: 700 15px "PingFang TC", "Noto Sans TC", sans-serif;
-  color: #eafff0; background: rgba(30, 110, 55, 0.78); border: 1px solid rgba(150, 255, 180, 0.75); -webkit-tap-highlight-color: transparent;
-  animation: supplyPulse 1.6s ease-in-out infinite; }
-#t-supply.show { display: block; }
-#t-land { position: fixed; display: none; left: 50%; transform: translateX(-50%); bottom: max(14px, env(safe-area-inset-bottom)); z-index: 6;
-  height: 40px; line-height: 40px; padding: 0 18px; border-radius: 20px; font: 700 15px "PingFang TC", "Noto Sans TC", sans-serif;
-  color: #eaf4ff; background: rgba(30, 70, 120, 0.8); border: 1px solid rgba(150, 200, 255, 0.75); -webkit-tap-highlight-color: transparent; }
-#t-land.show { display: block; }
-#t-land.stack { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 50px); }
+.tk { all: unset; position: fixed; z-index: 6; box-sizing: border-box; display: grid; place-items: center; text-align: center; border-radius: 9px;
+  font: 700 13px/1.15 "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif; color: #fff; background: rgba(10, 14, 16, 0.45); border: 1px solid rgba(255, 255, 255, 0.22);
+  touch-action: none; -webkit-tap-highlight-color: transparent; transition: background-color 0.14s, color 0.14s, border-color 0.14s; }
+.tk::before { content: ""; position: absolute; inset: -3px; }
+.tk.fire { background: rgba(200, 40, 30, 0.5); }
+.tk.down, #t-pause.down { background: rgba(245, 197, 24, 0.6); color: #111; }
+.tk.tog.on { background: rgba(116, 255, 152, 0.32); border-color: var(--green); color: #eafff0; }
+#t-supply, #t-land { display: none; border-radius: 20px; white-space: nowrap; }
+#t-supply { color: #eafff0; background: rgba(30, 110, 55, 0.78); border-color: rgba(150, 255, 180, 0.75); }
+#t-land { color: #eaf4ff; background: rgba(30, 70, 120, 0.8); border-color: rgba(150, 200, 255, 0.75); }
+#t-supply.show, #t-land.show, body.deck #t-supply, body.deck #t-land { display: grid; }
+body:not(.deck) #t-supply { animation: supplyPulse 1.6s ease-in-out infinite; }
 #t-land.on { background: rgba(245, 197, 24, 0.75); color: #111; border-color: #f5c518; }
 #t-land.down { background: rgba(150, 200, 255, 0.85); color: #023; }
 #t-supply.down { background: rgba(120, 230, 150, 0.85); color: #072; }
 @keyframes supplyPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(120, 255, 160, 0.5); } 50% { box-shadow: 0 0 0 8px rgba(120, 255, 160, 0); } }
+/* 按鍵長在儀表板上：元件透明，只留觸控區 */
+body.deck .tk, body.deck #t-thr { background: transparent !important; border-color: transparent !important; color: transparent !important; }
+body.deck #t-thr > * { opacity: 0; }
+body.deck #t-stick::before { display: none; }
+body.deck #t-stick .knob { border-color: rgba(255, 255, 255, 0.20); background: none; }
+body.deck #t-stick .knob::after { background: rgba(255, 255, 255, 0.12); }
 #scope-hit { position: fixed; z-index: 7; cursor: crosshair; touch-action: none; -webkit-tap-highlight-color: transparent; }
 #scope-hit[hidden] { display: none; }
-.t-btns button.hint, #t-thr.hint { animation: hint 1s ease-in-out infinite; border-color: var(--yellow); }
+.tk.hint, #t-thr.hint, body.deck .tk.hint, body.deck #t-thr.hint { animation: hint 1s ease-in-out infinite; border-color: var(--yellow) !important; }
 @keyframes hint { 0%, 100% { box-shadow: 0 0 0 0 rgba(245, 197, 24, 0.9); } 50% { box-shadow: 0 0 0 8px rgba(245, 197, 24, 0); } }
 #t-thr b { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font: 700 12px "B612", monospace; color: #fff; z-index: 1; }
 #t-pause { position: fixed; left: max(10px, env(safe-area-inset-left)); top: max(10px, env(safe-area-inset-top)); width: 44px; z-index: 6; }
 /* 很矮的橫向畫面（例如 iPhone Safari 顯示網址列時，只剩約 270 點高） */
 @media (max-height: 330px) {
-  .t-btns { grid-template-columns: repeat(3, 52px); gap: 5px; bottom: max(8px, env(safe-area-inset-bottom)); }
-  .t-btns button { height: 32px; line-height: 32px; font-size: 12px; border-radius: 8px; }
-  .t-btns button[data-key="KeyZ"] { display: none; }
-  .t-btns button.fire { grid-column: span 2; height: 40px; line-height: 40px; font-size: 16px; }
-  #t-thr { height: 50vh; bottom: max(8px, env(safe-area-inset-bottom)); width: 50px; }
-  #t-thr span { font-size: 11px; top: 3px; }
   #t-pause { height: 36px; line-height: 36px; width: 40px; }
   body.touch #tut { width: min(222px, 26vw); font-size: 12px; line-height: 1.38; padding: 6px 9px; left: calc(max(10px, env(safe-area-inset-left)) + 48px); }
   body.touch #tut-title { font-size: 14px; }
   body.touch .tut-btns { margin-top: 5px; }
   body.touch .tut-btns button { height: 28px; line-height: 28px; font-size: 12px; }
-  #t-stick::before { width: 84px; height: 84px; bottom: 16px; }
-  .th-zone { font-size: 12px; padding: 6px 9px; }
-  .th-zone b { font-size: 14px; }
-  .th-thr { top: 30vh; }
+  .th-zone { font-size: 11px; padding: 5px 7px; }
+  .th-zone b { font-size: 13px; }
 }
 
 /* 機庫 */
@@ -317,7 +320,7 @@ body.night #cloudfx { filter: brightness(0.14); } body.dusk #cloudfx { filter: b
 #toast { position: fixed; left: 50%; bottom: 8vh; transform: translate(-50%, 20px); z-index: 60; padding: 12px 18px; border-radius: 12px; background: rgba(16, 20, 26, 0.94); border: 1px solid var(--yellow); font-weight: 700; opacity: 0; pointer-events: none; transition: opacity 0.25s, transform 0.25s; max-width: 86vw; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 .hg-note { color: var(--dim); font-size: 12px; margin: 12px 0 0; }
-/* 噴射背包：用不到的觸控按鈕 */
+/* 噴射背包、飛龍等：用不到的觸控按鈕（版面由 deck.js 重新補位） */
 body.jetpack #touch [data-key="KeyG"], body.jetpack #touch [data-key="KeyK"] { display: none; }
 /* 結算：飛行點數 */
 .d-fp { margin: 10px 0 4px; padding: 10px 12px; border-radius: 10px; background: rgba(245, 197, 24, 0.1); border: 1px solid rgba(245, 197, 24, 0.35); }
@@ -351,26 +354,10 @@ body.jetpack #touch [data-key="KeyG"], body.jetpack #touch [data-key="KeyK"] { d
   .col-right { padding: 12px 16px 16px; }
   #b-title { font-size: 30px; }
   .specs { margin: 10px 0 12px; padding: 8px 0; }
-  .t-btns button { height: 34px; line-height: 34px; }
-  .t-btns button.fire { height: 44px; line-height: 44px; }
-  .t-btns { gap: 5px; }
-  #t-thr { height: 52vh; }
 }
 /* 直向（使用者選擇直向遊玩時） */
 @media (orientation: portrait) {
-  #t-stick { width: 50vw; height: 48vh; }
-  #t-thr { height: 34vh; }
   body.touch #tut { width: calc(100vw - 76px); }
-  .th-stick { height: 40vh; }
-  /* 補給／自動降落：移到右下按鈕格上方並靠右對齊，不要置中壓住開火／追擊按鈕。
-     按鈕格高 282px（5 列 40px + 開火 52px + 間距），故底部偏移 290px 留 8px 間隔。 */
-  #t-supply, #t-land {
-    left: auto; transform: none;
-    right: calc(max(10px, env(safe-area-inset-right)) + 62px);
-    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 290px);
-    max-width: calc(100vw - 84px); white-space: nowrap;
-  }
-  #t-land.stack { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 340px); }
   /* iPhone 提示縮小，不要把選單內容推太下面 */
   .ios-tip { margin: -6px 0 12px; padding: 8px 10px; font-size: 13px; line-height: 1.45; }
   .ios-tip b { display: inline; margin-right: 6px; }
@@ -388,5 +375,5 @@ body.jetpack #touch [data-key="KeyG"], body.jetpack #touch [data-key="KeyK"] { d
 }
 @media (prefers-reduced-motion: reduce) {
   .load-bar i { transition: none; }
-  .phone-icon, .t-btns button.hint, #t-thr.hint { animation: none; }
+  .phone-icon, .tk.hint, #t-thr.hint, #t-supply { animation: none !important; }
 }

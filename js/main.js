@@ -82,6 +82,7 @@
   function init() {
     game.touchUI = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
     if (game.touchUI) document.body.classList.add('touch');
+    game.allowPortrait = !!store.get('flylily-portrait');
     game.input = new FL.Input();
     game.audio = new FL.Audio();
     game.hud = new FL.HUD($('#hud'));
@@ -185,7 +186,7 @@
       const el = document.documentElement;
       if (!document.fullscreenElement && document.fullscreenEnabled && el.requestFullscreen) {
         el.requestFullscreen({ navigationUI: 'hide' }).then(() => {
-          if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
+          if (!(game.allowPortrait && isPortrait()) && screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});   // 選了直向玩就不鎖橫向
         }).catch(() => {});
       }
     } catch (e) { /* 不支援全螢幕（例如 iPhone Safari） */ }
@@ -458,7 +459,8 @@
       look.yaw = approach(look.yaw, 0, 3, dt);
       look.pitch = approach(look.pitch, 0, 3, dt);
     }
-    const baseFov = (game.touchUI ? 62 : 58) * DEG;
+    const DK = FL.deck.update(game), baseFov = DK ? DK.fovW : (game.touchUI ? 62 : 58) * DEG;
+    cam.shift = DK ? DK.shift : 0;      // 觸控：機頭對準點上移，下半部留給儀表板 / 按鈕
     // 速度感：高速/後燃器時 FOV 微幅放大（上限 +6°，不暈）
     const spdK = P && P.alive ? clamp(((P.data.mach || 0) - 0.75) * 7, 0, 4.5) + (P.eng && P.eng.ab > 0.5 ? 1.5 : 0) : 0;
     cam.fov = approach(cam.fov, game.zoom ? 26 * DEG : baseFov + spdK * DEG, 3.5, dt);
@@ -543,7 +545,7 @@
     void target;
     const gy = FL.terrain.surface(cam.pos.x, cam.pos.z) + 2;
     if (cam.pos.y < gy) cam.pos.y = gy;
-    if (game.camOverride) Object.assign(cam, game.camOverride);   // 除錯 / 截圖用
+    if (game.camOverride) { cam.shift = 0; Object.assign(cam, game.camOverride); }   // 除錯 / 截圖用
   }
 
   function nearestHostile(w) {
@@ -756,7 +758,8 @@
   function scopeRect() {
     const W = window.innerWidth, H = window.innerHeight, sf = game.safe || { t: 0, r: 0, b: 0, l: 0 };
     if (game.touchUI) {
-      const w = Math.round(clamp(W * 0.29, 170, 330)), h = Math.round(w * 0.62);
+      const DK = FL.deck.L; if (DK && DK.port && DK.panel && DK.r.radar) { const q = DK.r.radar, i = 10 * DK.u; return { x: Math.round(q.x + i), y: Math.round(q.y + i), w: Math.round(q.w - 2 * i), h: Math.round(q.h - 2 * i), mini: true }; }
+      const w = Math.round(Math.min(clamp(W * 0.29, 170, 330), DK && DK.panel && !DK.port ? W / 2 - DK.hudR * 0.95 - 34 - sf.l - 62 : 999)), h = Math.round(w * 0.62);
       return { x: Math.round(sf.l + 62), y: Math.round(Math.max(sf.t + 8, game.tutBottom ? game.tutBottom + 8 : 0)), w, h: Math.min(h, Math.round(H * 0.42)) };
     }
     const w = Math.round(clamp(W * 0.27, 220, 430)), h = Math.round(w * 0.62);
@@ -943,6 +946,7 @@
       stepDemo(dt);
     }
     updateCamera(dt);
+    FL.deck.sync(game);
     render();
     // 備用機升空（換了一架玩家飛機）：回座艙視角、結束自動追擊
     if (w && w.player && game.lastPlayer !== w.player) {
@@ -951,17 +955,17 @@
     }
     // 觸控版：瞄準鏡在左上，訊息往下排
     const sv = game.scopeView;
-    game.msgTop = Math.max(game.tutBottom || 0, game.touchUI && sv ? sv.rect.y + sv.rect.h : 0);
+    game.msgTop = Math.max(game.tutBottom || 0, game.touchUI && sv && !sv.rect.mini ? sv.rect.y + sv.rect.h : 0);
     updateScopeHit(sv);
     updateToggleButtons();
     if ((game.state === 'playing' || game.state === 'debrief') && w) {
-      game.hud.draw({ cockpit: FL.cockpit.screens, world: w, renderer: game.renderer, cam: game.cam, view: game.view, time: game.time, hudOn: game.hudOn, lookingAway: game.lookingAway, touchUI: game.touchUI,
+      game.hud.draw({ cockpit: FL.cockpit.screens, world: w, renderer: game.renderer, cam: game.cam, view: game.view, time: game.time, hudOn: game.hudOn, lookingAway: game.lookingAway, touchUI: game.touchUI, deck: FL.deck.L,
         tutPoint: w.tutorial && game.state === 'playing' ? w.tutorial.point : null, msgTop: game.msgTop, safe: game.safe,
         scopeView: game.scopeView, pursuit: game.pursuit, autoland: game.autoland });
       audioFrame(w);
       // 雲中白化
       const cd = FL.weather.inCloud(game.cam.pos, w.time);
-      $('#cloudfx').style.opacity = (cd * 0.85).toFixed(3);
+      const cf = $('#cloudfx'), DK = FL.deck.L; cf.style.opacity = (cd * 0.85).toFixed(3); cf.style.bottom = DK && FL.deck.docked ? Math.round(DK.H - DK.top) + 'px' : '0';   // 雲霧只蓋住窗外
       updateTouchThrottle(w.player);
       updateTutorial(w);
     } else {
@@ -1000,9 +1004,8 @@
     const showL = playing && P.alive && !P.isJetpack && (!!game.autoland || (!P.onGround && (w.tutorialLand || P.ctl.gear || (w.supply && w.supply.needs(P)))));
     if (togBtns.l.classList.contains('show') !== showL) togBtns.l.classList.toggle('show', showL);
     togBtns.l.classList.toggle('on', !!game.autoland);
-    const lt = game.autoland ? '✋ 解除自動降落' : '🛬 自動降落';
+    const lt = game.autoland ? '解除降落' : '自動降落';
     if (togBtns.l.textContent !== lt) togBtns.l.textContent = lt;
-    togBtns.l.classList.toggle('stack', show && showL);
   }
 
   function audioFrame(w) {
@@ -1111,6 +1114,11 @@
       return;
     }
     el.classList.add('show');
+    const DK = FL.deck.L, tr = DK && DK.r.tut, tk = tr ? [tr.x, tr.y, tr.w, tr.h].map(Math.round).join() : '';
+    if (el.dataset.at !== tk) {
+      el.dataset.at = tk; el.classList.toggle('dash', !!tr);
+      Object.assign(el.style, tr ? { left: tr.x + 'px', top: 'auto', bottom: (DK.H - tr.y - tr.h) + 'px', width: tr.w + 'px', minHeight: tr.h + 'px' } : { left: '', top: '', bottom: '', width: '', minHeight: '' });
+    }
     if (game.tutI !== T.i || el.dataset.done !== String(T.done)) {
       game.tutI = T.i;
       el.dataset.done = String(T.done);
@@ -1125,7 +1133,7 @@
     }
     const pg = $('#tut-prog');
     if (pg.textContent !== (T.progress || '')) pg.textContent = T.progress || '';
-    game.tutBottom = el.getBoundingClientRect().bottom;
+    game.tutBottom = tr ? 0 : el.getBoundingClientRect().bottom;
   }
   function setHint(key) {
     $$('#touch .hint').forEach(b => b.classList.remove('hint'));
@@ -1253,7 +1261,7 @@
       else if (act === 'menu') { hideAll(); endMission(); }
       else if (act === 'help') { $('#pause').classList.remove('show'); toggleHelp(true); }
       else if (act === 'closehelp') { toggleHelp(false); if (game.state === 'playing') setPause(false); }
-      else if (act === 'portrait') { game.allowPortrait = true; }
+      else if (act === 'portrait') { game.allowPortrait = true; store.set('flylily-portrait', '1'); }
       else if (act === 'closetouchhelp') { $('#touchhelp').classList.remove('show'); store.set('flylily-touchhelp', '1'); game.paused = false; }
       else if (act === 'calibrate') { game.input.calibrateTilt(); setPause(false); if (game.world) game.world.msg('已校正傾斜中立位置', 'ok', 2); }
       else if (act === 'nextmission') { awardFlight(); const nx = nextMissionOf(game.mission); hideAll(); if (nx) { selectMission(nx); startMission(nx); } }
@@ -1323,10 +1331,14 @@
     };
     stick.addEventListener('touchend', endStick); stick.addEventListener('touchcancel', endStick);
 
+    // 儀表板空白處：吃掉觸控，免得誤觸變成環視
+    $('#t-deck').addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+
     const thr = $('#t-thr');
     const setThr = (t) => {
       const r = thr.getBoundingClientRect();
-      let v = clamp(1 - (t.clientY - r.top) / r.height, 0, 1);
+      const pad = FL.deck.L ? FL.deck.THR_PAD * FL.deck.L.u : 0;      // 上下留邊，和儀表板上握把的行程一致
+      let v = clamp(1 - (t.clientY - r.top - pad) / (r.height - pad * 2), 0, 1);
       if (Math.abs(v - FL.MIL_DETENT) < 0.035) v = FL.MIL_DETENT;
       T.throttle = v; T.active = true;
     };
@@ -1336,13 +1348,13 @@
     $$('#touch button[data-key]').forEach(b => {
       const key = b.dataset.key, hold = b.dataset.hold;
       b.addEventListener('touchstart', e => {
-        I.pressed.add(key); T.active = true; b.classList.add('down');
+        I.pressed.add(key); T.active = true; b.classList.add('down'); FL.deck.press(key, true);
         if (hold) T[hold] = true;
-        if (key === 'Space' || key === 'KeyC') vib(12);
-        game.audio.init();
+        vib(key === 'Space' || key === 'KeyC' ? 12 : 7);
+        game.audio.init(); if (key !== 'Space') game.audio.play('switch', {});
         if (e.cancelable) e.preventDefault();
       }, { passive: false });
-      const up = () => { b.classList.remove('down'); if (hold) T[hold] = false; };
+      const up = () => { b.classList.remove('down'); FL.deck.press(key, false); if (hold) T[hold] = false; };
       b.addEventListener('touchend', up); b.addEventListener('touchcancel', up);
     });
   }
