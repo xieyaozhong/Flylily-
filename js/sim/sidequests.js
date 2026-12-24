@@ -2,7 +2,8 @@
 /*
  * 戰區作戰的「支線任務」：每隔一陣子塔台會呼叫一件突發狀況，做完有分數與獎勵，不做也不會直接輸。
  * 一次只會有一個支線任務；種類隨戰況等級增加，同一種不會連續出現。
- *   護航運輸機、搜救飛行員、攔截巡弋飛彈、無人機蜂群、摧毀雷達站、飛彈快艇突襲、獵殺預警機、敵方王牌、攔截空運
+ *   護航運輸機、搜救飛行員、攔截巡弋飛彈、無人機蜂群、摧毀雷達站、飛彈快艇突襲、獵殺預警機、敵方王牌、攔截空運、
+ *   阻止戰車縱隊、低空偵察、空中加油
  * 每個任務是一個物件：can / start / update（回傳 'win'、'part'、'lose' 或 null）/ status / marks / draw。
  */
 (function (FL) {
@@ -354,13 +355,134 @@
     lose(M) { M.sq.extra = (M.sq.extra || 0) + 2; return '敵方增援抵達：下一波敵機 +2 架'; }
   };
 
-  const ORDER = ['escort', 'rescue', 'cruise', 'swarm', 'radar', 'boats', 'awacs', 'ace', 'airlift'];
+  // 兩點之間全程是車輛開得過去的陸地（不涉水、不爬陡坡）
+  function landPath(a, b) {
+    for (let i = 0; i <= 36; i++) { const k = i / 36, x = a.x + (b.x - a.x) * k, z = a.z + (b.z - a.z) * k; if (FL.terrain.height(x, z) < 1.5 || GR.slope(x, z) > 0.32) return false; }
+    return true;
+  }
+
+  // ---- 阻止戰車縱隊：敵方戰車沿陸路朝基地推進 ----
+  Q.cas = {
+    name: '阻止戰車縱隊', minLv: 2, pts: 350, time: 300,
+    start(M, w, S) {
+      const rnd = GR.seeded(900 + M.sq.n * 31);
+      let a = null, b = null;
+      for (let i = 0; i < 24 && !a; i++) {
+        const bearing = rnd() * 360, p = at(bearing, 6000 + rnd() * 1000), q = at(bearing, 2300);
+        if (FL.terrain.height(p.x, p.z) > 2 && landPath(p, q)) { a = p; b = q; }
+      }
+      if (!a) return false;
+      const n = M.level >= 4 ? 4 : 3, types = [];
+      for (let i = 0; i < n; i++) types.push('TANK');
+      if (w.settings.difficulty !== 'rookie') types.splice(1, 0, 'AAA');      // 縱隊裡夾一輛自走防空砲
+      S.col = GR.convoy(w, types, [a, b], { speed: 13, gap: 42, name: '戰車縱隊', loop: false });
+      S.tanks = S.col.filter(u => u.typeKey === 'TANK'); S.n = S.tanks.length; S.d = dist2(a, BASE);
+      return ['塔台：敵方戰車縱隊逼近基地（方位 ' + brg(w.player.pos, a) + '，' + km(w.player.pos, a) + ' km）',
+        S.n + ' 輛戰車' + (types.length > n ? '＋防空砲' : '') + '：開到基地 2.5 km 前全部摧毀'];
+    },
+    update(M, w, S, dt) {
+      const L = live(S.tanks);
+      if (!L.length) return 'win';
+      S.d = Math.min(...L.map(u => dist2(u.pos, BASE)));
+      if (S.d < 2500 || S.t > this.time) return S.n - L.length >= S.n / 2 ? 'part' : 'lose';
+      return null;
+    },
+    status(M, w, S) { return '剩 ' + mmss(this.time - S.t) + ' · 戰車 ×' + live(S.tanks).length + ' · 離基地 ' + (S.d / 1000).toFixed(1) + ' km'; },
+    marks(M, w, S) { const L = live(S.tanks); return L.length ? [{ pos: L[0].pos, label: '戰車縱隊' }] : []; },
+    win(M) { M.base = Math.min(100, M.base + 5); return '戰車縱隊被擋下來了！基地耐久 +5%'; },
+    part(M) { M.base = Math.max(1, M.base - 4); return '漏掉的戰車砲擊了基地外圍（基地 −4%）'; },
+    lose(M) { M.base = Math.max(1, M.base - 8); return '戰車縱隊開到基地外圍開火（基地 −8%）'; },
+    end(M, w, S) { for (const u of S.col) if (u.alive) { u.maxSpeed = 0; u.leaveT = w.time - 60; M.sq.leaving.push(u); } }
+  };
+
+  // ---- 低空偵察：飛過三個敵方據點上空拍照 ----
+  Q.recon = {
+    name: '低空偵察', minLv: 1, pts: 300, time: 300,
+    start(M, w, S) {
+      const rnd = GR.seeded(1300 + M.sq.n * 13), pts = [];
+      const C = [[9000, -6000], [12500, 2500], [7000, 9000], [-8000, 8500], [13500, -10000], [-10500, -4000], [5000, -12000], [-6000, 12000]];
+      for (let i = 0; i < C.length && pts.length < 3; i++) {
+        const c = C[(M.sq.n * 3 + i) % C.length], q = GR.findSpot(c[0], c[1], 1500, 'land', rnd);
+        if (q.y > 3 && dist2(q, BASE) > 5000 && pts.every(o => dist2(o, q) > 3000)) pts.push(q);
+      }
+      if (pts.length < 3) return false;
+      S.pts = pts.map(p => ({ pos: new Vec3(p.x, p.y + 15, p.z), gy: p.y, done: false })); S.units = [];
+      for (const p of pts) {
+        // 每個據點有兩輛卡車（拍照的對象，也可以順手炸掉）；戰況 3 起多一輛防空砲
+        for (let k = 0; k < 2; k++) { const g = GR.findSpot(p.x + (k ? 40 : -35), p.z + (k ? 25 : -30), 60, 'land', rnd); S.units.push(GR.spawn(w, 'TRUCK', g.x, g.z, rnd() * 6, { callsign: '補給據點' })); }
+        if (M.level >= 3) { const g = GR.findSpot(p.x + 190, p.z - 170, 120, 'land', rnd); S.units.push(GR.spawn(w, 'AAA', g.x, g.z, rnd() * 6, { callsign: 'ZSU-23-4' })); }
+      }
+      return ['塔台：需要三個敵方據點的低空照片' + (M.level >= 3 ? '（有防空砲）' : ''), '從標記上空 450 m 以下飛過：' + mmss(this.time) + ' 內拍完'];
+    },
+    update(M, w, S, dt) {
+      const P = w.player;
+      if (P.alive) for (const q of S.pts) {
+        if (q.done || dist2(P.pos, q.pos) > 700 || P.pos.y - q.gy > 450) continue;
+        q.done = true; w.msg('📷 拍到了（' + S.pts.filter(x => x.done).length + ' / 3）', 'ok', 3); w.sound('click');
+      }
+      const n = S.pts.filter(x => x.done).length;
+      if (n === 3) return 'win';
+      if (S.t > this.time) return n ? 'part' : 'lose';
+      return null;
+    },
+    status(M, w, S) { return '剩 ' + mmss(this.time - S.t) + ' · 已拍 ' + S.pts.filter(x => x.done).length + ' / 3 · 低於 450 m'; },
+    marks(M, w, S) { return S.pts.filter(q => !q.done).map(q => ({ pos: q.pos, label: '偵察點' })); },
+    win(M) { M.waveT += 40; return '照片回傳成功！掌握敵方動向，下一波敵機延後'; },
+    part() { return '只拍到一部分照片'; },
+    lose() { return '沒拍到照片，偵察任務取消'; },
+    end(M, w, S) { for (const u of S.units) if (u.alive) { u.leaveT = w.time - 50; M.sq.leaving.push(u); } }
+  };
+
+  // ---- 空中加油：跟在加油機後面保持位置 ----
+  Q.tanker = {
+    name: '空中加油', minLv: 1, pts: 250, time: 300, need: 8,      // 5 分鐘：最慢的 A-10 從 15 km 外追上去也來得及
+    // 只有戰機能加油（噴射背包、飛龍等特殊飛行單位不出這個任務）
+    can(M, w) { const P = w.player; return !!(P && P.alive && !P.isJetpack && !(P.t && P.t.jetpack)); },
+    start(M, w, S) {
+      // 盤旋航線要避開山區：整圈（含內外 800 m）的地形都比航高低 900 m 以上；找不到就到海灣上空
+      const ringMax = (q, r) => { let m = -1e9; for (const rr of [r - 800, r, r + 800]) for (let i = 0; i < 32; i++) { const a = i / 32 * Math.PI * 2; m = Math.max(m, FL.terrain.height(q.x + Math.sin(a) * rr, q.z + Math.cos(a) * rr)); } return m; };
+      let c = null;
+      for (let i = 0; i < 16 && !c; i++) { const q = at(rand(0, 360), rand(8000, 11000), 2600); if (ringMax(q, 4500) < 1700) c = q; }
+      c = c || new Vec3(-3000, 2600, -19000);
+      S.tk = T3.spawnOrbiter(w, 'C130', c, { side: 'blue', callsign: '加油機 鵜鶘', r: 4500, speed: 125 });
+      S.tk.easter = true; S.tk.invulnerable = true;      // 敵機與防空武器不會瞄準它，流彈也打不壞（不會因為別人的砲火害任務失敗）
+      S.hold = 0; S.d = S.tk.pos.dist(w.player.pos);
+      return ['塔台：加油機在附近盤旋（方位 ' + brg(w.player.pos, S.tk.pos) + '，' + km(w.player.pos, S.tk.pos) + ' km）',
+        '貼到它機尾後方保持 ' + this.need + ' 秒：補滿油料與熱焰彈'];
+    },
+    update(M, w, S, dt) {
+      const P = w.player, k = S.tk;
+      if (!k.alive) return 'lose';
+      if (S.t > this.time && S.hold <= 0) return 'lose';
+      if (!P.alive) { S.hold = 0; S.in = false; return null; }
+      // 受油位置：加油機後方 70 m、下方 12 m
+      const f = k.q.forward(), slot = k.pos.clone().addScaled(f, -70); slot.y -= 12;
+      S.d = P.pos.dist(slot);
+      S.in = S.d < 300 && Vec3.sub(P.vel, k.vel).len() < 75 && Vec3.sub(P.pos, k.pos).dot(f) < 25;
+      if (S.in) {
+        S.hold += dt; P.fuel = Math.min(P.t.fuelMax, P.fuel + P.t.fuelMax * 0.08 * dt);
+        if (!S.said) { S.said = true; w.msg('加油機：「接上了，保持位置。」', 'ok', 4); }
+      } else S.hold = Math.max(0, S.hold - dt * 0.6);
+      return S.hold >= this.need ? 'win' : null;
+    },
+    status(M, w, S) {
+      if (S.in) return '加油中 ' + Math.round(S.hold / this.need * 100) + '%：保持位置';
+      return '剩 ' + mmss(this.time - S.t) + ' · 離受油位置 ' + (S.d > 950 ? (S.d / 1000).toFixed(1) + ' km' : Math.round(S.d) + ' m' + (S.d < 300 ? '：速度跟上' : ''));
+    },
+    marks(M, w, S) { return S.tk.alive ? [{ pos: S.tk.pos, label: '加油機', ok: true }] : []; },
+    win(M, w) { const P = w.player; P.fuel = P.t.fuelMax; if (P.cmMax) { P.flares = P.cmMax; P.chaff = P.cmMax; } return '加油完成：油料、熱焰彈、干擾絲全滿'; },
+    lose(M, w, S) { return S.tk.alive ? '加油機返航了' : '加油機被擊落'; },
+    // 結束後加油機飛離戰區（往南），飛遠了再移除
+    end(M, w, S) { const k = S.tk; if (!k.alive) return; const ai = w.ai.get(k); if (ai && ai.c) { ai.c = at(180, 90000, 3200); ai.r = 3000; } M.sq.away.push({ a: k, t: w.time + 150 }); }
+  };
+
+  const ORDER = ['escort', 'rescue', 'cruise', 'swarm', 'radar', 'boats', 'awacs', 'ace', 'airlift', 'cas', 'recon', 'tanker'];
   for (const k of ORDER) Q[k].key = k;
 
   /* ================= 排程 ================= */
   function init(M, w) {
     const d = w.settings.difficulty;
-    M.sq = { cur: null, next: d === 'rookie' ? 50 : 38, n: 0, aceN: Math.floor(Math.random() * ACES.length), last: null, won: 0, part: 0, lost: 0, extra: 0, leaving: [], wrecks: [], parked: false, log: [] };
+    M.sq = { cur: null, next: d === 'rookie' ? 50 : 38, n: 0, aceN: Math.floor(Math.random() * ACES.length), last: null, won: 0, part: 0, lost: 0, extra: 0, leaving: [], wrecks: [], away: [], parked: false, log: [] };
     w.stats.sideWon = 0; w.stats.sideTried = 0;
   }
   function eligible(M, w) {
@@ -398,6 +520,8 @@
     // 撤離的敵方單位：離開一陣子後消失
     for (let i = sq.leaving.length - 1; i >= 0; i--) { const u = sq.leaving[i]; if (!u.alive || w.time - u.leaveT > 110) { if (u.alive) { u.alive = false; u.gone = true; if (u.radar) u.radar.target = null; } sq.leaving.splice(i, 1); } }
     if (sq.wrecks.length) { sweep(w, sq.wrecks); sq.wrecks = sq.wrecks.filter(c => !c.rm); }
+    // 飛離戰區的友機（加油機）：時間到或飛遠了就移除
+    for (let i = sq.away.length - 1; i >= 0; i--) { const o = sq.away[i]; if (!o.a.alive || w.time > o.t || dist2(o.a.pos, BASE) > 45000) { if (o.a.alive) T3.despawn(w, o.a); sq.away.splice(i, 1); } }
     const S = sq.cur;
     if (S) {
       S.t += dt;
@@ -447,7 +571,7 @@
     }
     w.msg('敵方增援加入這一波：多了 ' + n + ' 架', 'warn', 4);
   };
-  TH.RULES.push(['支線任務', '開場約 40 秒後開始，之後每隔一分多鐘塔台會呼叫一件突發狀況（一次一件）：護航運輸機、搜救落海飛行員；戰況 2 起有巡弋飛彈、無人機蜂群、預警雷達站、飛彈快艇；戰況 3 起有空中預警機、敵方王牌、敵方空運。完成有分數與獎勵（基地耐久、備用機、延後敵機），失敗不會直接輸']);
+  TH.RULES.push(['支線任務', '開場約 40 秒後開始，之後每隔一分多鐘塔台會呼叫一件突發狀況（一次一件）：護航運輸機、搜救落海飛行員、低空偵察、空中加油；戰況 2 起有巡弋飛彈、無人機蜂群、預警雷達站、飛彈快艇、戰車縱隊；戰況 3 起有空中預警機、敵方王牌、敵方空運。完成有分數與獎勵（基地耐久、備用機、延後敵機），失敗不會直接輸']);
 
   FL.sidequests = { Q, ORDER, ACES, init, start, finish, update, info, marks, draw, eligible };
 })(window.FL);
