@@ -197,6 +197,7 @@
   function guide(world) {
     const P = world.player;
     if (!P || !P.alive || P.onGround || P.gearPos < 0.5) return null;
+    if (world.supply && world.supply.toStage) return null;      // 剛起飛、起落架還沒收：不是要進場
     let best = null;
     for (const s of landingSpots(world, true)) {
       const rel = Vec3.sub(P.pos, s.td), along = -rel.dot(s.dir);

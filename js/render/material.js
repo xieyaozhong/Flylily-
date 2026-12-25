@@ -390,7 +390,7 @@ void main() {
   col += spec * sun * 1.15;
   if (rimK > 0.0) col += base * amb * pow(1.0 - nv, 3.0) * rimK;
   if (sheen > 0.0) col += (base * 0.5 + 0.1) * amb * pow(1.0 - nv, 4.0) * sheen;
-  col = tod(col) + env * Fe * (0.25 + 0.75 * gloss) * mix(ao, 1.0, 0.25);                       // 反射的天空已經是當下的天色
+  col = todAt(col, vRel) + env * Fe * (0.25 + 0.75 * gloss) * mix(ao, 1.0, 0.25);               // 反射的天空已經是當下的天色
   col = mix(col + base * emi * 1.3, base * 1.28 + 0.04, smoothstep(0.30, 0.80, emi));          // 自發光：保留色相，不洗成白色
   col = min(col, vec3(0.70)) + 0.32 * (1.0 - exp(-max(col - 0.70, 0.0) / 0.32));                 // 亮部柔和壓縮，白色機體保留明暗層次
 #ifdef GLASS_PASS

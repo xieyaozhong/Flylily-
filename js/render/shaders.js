@@ -16,12 +16,21 @@ uniform float uCamY;
 uniform float uFogFar;
 uniform float uFogDensity;
 uniform vec2 uTod;       // 天色：x 黃昏、y 夜晚（0 = 白天）
+uniform vec4 uLamp;      // 夜間投光燈（大廳停機位）：xyz = 相對鏡頭的位置、w = 強度（0 = 沒開）
 
 // 受光面的天色調整：黃昏染橘紫、夜晚去飽和偏藍變暗；自發光與光點不經過這裡
 vec3 tod(vec3 c) {
   c = mix(c, c * vec3(0.98, 0.70, 0.55) + vec3(0.012, 0.0, 0.028), uTod.x * 0.9);
   float l = dot(c, vec3(0.299, 0.587, 0.114));
   return mix(c, mix(vec3(l), c, 0.45) * vec3(0.205, 0.270, 0.430), uTod.y);
+}
+// 同上，但投光燈照得到的地方保留原色（暖白光），離燈越遠越回到夜色
+vec3 todAt(vec3 c, vec3 rel) {
+  vec3 t = tod(c);
+  if (uLamp.w <= 0.0) return t;
+  vec3 d = (rel - uLamp.xyz) * vec3(1.0, 0.45, 1.0);
+  float k = uLamp.w * (1.0 - smoothstep(0.30, 1.0, length(d) / 62.0));
+  return mix(t, c * vec3(0.93, 0.85, 0.70), k);
 }
 vec3 hazeColor(vec3 rd) {
   float s = max(dot(rd, uSunDir), 0.0);
@@ -323,7 +332,7 @@ void main() {
 #endif
   }
   // 水面倒映的天空已經是當下天色，不再套一次夜色
-  gl_FragColor = vec4(fogOnly(tod(lit) + refl * wk, vRel), 1.0);
+  gl_FragColor = vec4(fogOnly(todAt(lit, vRel) + refl * wk, vRel), 1.0);
 }`;
   }
 

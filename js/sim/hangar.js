@@ -227,6 +227,7 @@
       const extra = 2 * D.up.ammo;
       for (let i = 0; i < extra && ld.length; i++) p.loadout.push({ type: ld[i % ld.length][0], pos: EXT[i], fired: false });
       if (!(M && (M.id === 'pattern' || M.id === 'tutorial'))) mountExtras(p, key);      // 新手教學與起降訓練維持原廠掛載
+      if (onGround) pos = new FL.Vec3(pos.x, FL.terrain.surface(pos.x, pos.z) + p.t.gearH, pos.z);      // 地面出發：每種機型的起落架高度不同
       p.place(pos, hdg, 0, 0, speed, onGround);
       if (!onGround) { p.ctl.throttle = 0.72; p.eng.core = 0.9; }
     }
@@ -302,7 +303,7 @@
     D.found[key] = (D.found[key] || 0) + 1;
     const n = nFound(), done = D.miles || (D.miles = []);
     for (const [m, pts] of MILES) if (n >= m && !done.includes(m)) { done.push(m); D.fp += pts; D.total += pts; if (w && w.msg) w.msg('🏅 圖鑑達成 ' + m + ' 個彩蛋：獎勵 ' + num(pts) + ' 飛行點數！', 'ok', 6); }
-    if (FL.career) { const nw = FL.career.check(); for (const x of nw) if (w && w.msg) w.msg('🏅 獲得勳章「' + x.name + '」：' + x.desc + '　+' + num(x.pts) + ' 點', 'ok', 6); }
+    if (FL.career) { const nw = FL.career.check(); for (const x of nw) if (w && w.msg) w.msg(x.type === 'daily' ? '✔ 每日任務完成：' + x.name + '　+' + num(x.pts) + ' 點' : x.type === 'rank' ? '▲ 晉升「' + x.name + '」　+' + num(x.pts) + ' 點' : '🏅 獲得勳章「' + x.name + '」：' + x.desc + '　+' + num(x.pts) + ' 點', 'ok', 6); }
     save();
     if (w && w.stats) { const s = w.stats.secrets || (w.stats.secrets = {}); if (!s[key]) s[key] = first ? 'first' : 'again'; }
     notify();

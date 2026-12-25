@@ -90,6 +90,8 @@
     loadSettings();
     try {
       game.renderer = new FL.Renderer($('#gl'));
+      // 大廳停機位上方的投光燈：夜晚時那一圈照得到（選單、任務中都一樣）
+      { const L = FL.scenery.LOBBY; game.renderer.lamp = { x: L.x, y: FL.terrain.AIRPORT.elev + 9, z: L.z, k: 0.92 }; }
     } catch (e) {
       console.error(e);
       $('#loading').classList.remove('show');
@@ -109,6 +111,7 @@
     R.depot.startWorker(ver);
     const HERO = ['f16', 'f16_stR', 'f16_stL', 'f16_flR', 'f16_flL', 'f16_ru', 'f16_noz', 'AIM-9X', 'AIM-120C'];
     R.depot.preload(HERO, 1, 900); R.depot.preload(HERO, 0, 800);
+    R.depot.preload(['ap_hangar', 'ap_stand', 'ap_crewA', 'ap_crewB', 'ap_crewC', 'ap_cart', 'ap_ladder', 'ap_cone', 'ap_jeep', 'ap_hangar2', 'ap_light'], 1, 700);      // 大廳停機位周圍的佈景
     if (game.settings.cockpit3d !== false) FL.cockpit.preload(R, FL.hangar.selected);
     game.input.attachLook($('#gl'));
     applySettings();
@@ -116,6 +119,7 @@
     try {
       const q = new URLSearchParams(location.search).get('save') || location.hash.replace('#', '');
       FL.testSave = q && FL.theater && FL.theater.SAVES[q] ? q : null;
+      FL.testAir = new URLSearchParams(location.search).get('air') === '1';      // 測試用：?air=1 戰區作戰直接從空中開始（不用起飛）
     } catch (e) { FL.testSave = null; }
     buildMenu();
     setupEasterEgg();
@@ -126,7 +130,7 @@
     if (IOS_SAFARI) $('#ios-tip').hidden = false;
     document.addEventListener('gesturestart', e => e.preventDefault());
     document.addEventListener('visibilitychange', () => { if (document.hidden && game.state === 'playing' && !game.paused) setPause(true); });
-    // 選單背景：示範飛行
+    // 選單背景：大廳（停機坪上的座機）
     startDemo();
     setLoad(0.3, '正在產生地形…');
     let n = 0;
@@ -153,33 +157,74 @@
     return { sunDir: W.sunDir, cover: W.cover, cloudBase: W.cloudBase, cloudTop: W.cloudTop, wind: W.wind, fogDensity: W.fogDensity || 0.00007, tod: W.tod };
   }
 
-  /* ---------- 示範（選單背景） ---------- */
+  /* ---------- 大廳（選單背景）：你選的飛機停在基地 1 號機庫前的停機位 ---------- */
+  // 機種、塗裝、裝備開關、彈藥量（掛幾枚）有變，展示機就要重擺
+  function lobbySig() { const D = FL.hangar.data; return [FL.hangar.selected, D.paint && D.paint.sel, (D.equip || []).join(), (D.off || []).join(), D.up && D.up.ammo].join('|'); }
   function startDemo() {
     const w = new FL.World({ difficulty: 'ace' });
     w.isDemo = true;
+    // 僚機在基地附近的空中巡邏
     const a = new FL.Aircraft('F16', { side: 'blue', callsign: 'VIPER 2' });
     FL.missionUtil.loadout(a, [['AIM-9X', 'tip'], ['AIM-9X', 'tip'], ['AIM-120C', 'wing'], ['AIM-120C', 'wing']]);
     a.place(new Vec3(-2500, 900, 5000), 20 * DEG, 0, 0, 200);
     w.addAircraft(a, 'ace');
-    const ai = w.ai.get(a);
-    ai.patrolAlt = 900;
-    w.player = a;
-    w.avionics = { radar: { target: null, contacts: [], mode: 'RWS' }, weapon: 'AIM-9X', count: () => 2, seeker: { state: 'off' }, rwr: [], missileWarn: null, update() {} };
-    game.demo = { world: w, ac: a, t: 0, wpI: 0 };
+    w.ai.get(a).patrolAlt = 900;
+    // az：鏡頭方位（0 = 機頭正前方，往右為正）、el：仰角、zoom：遠近倍率、idle：多久沒拖曳
+    game.demo = { world: w, wing: a, ac: null, t: 0, wpI: 0, sig: '', az: -0.95, el: 0.2, zoom: 1, idle: 99, d: 0, nx: 0, ny: 0 };
     game.world = null;
+    parkLobby();
+    // 一開始站在太陽照得到的那一側（看亮面，不是背光的剪影）
+    { const D = game.demo, h = FL.scenery.LOBBY.hdg * DEG, sun = FL.weather.WEATHER.sunDir, side = (az) => (Math.sin(h) * Math.cos(az) + Math.cos(h) * Math.sin(az)) * sun.x + (-Math.cos(h) * Math.cos(az) + Math.sin(h) * Math.sin(az)) * sun.z;
+      if (side(-D.az) > side(D.az)) D.az = -D.az; }
     if (FL.santa.festive()) { const S = FL.santa.spawn(w, a.pos.clone().add(new Vec3(-600, 150, -900))); S.side = 'blue'; }
   }
+  // 把機庫裡選的飛機（含塗裝、掛載）停到大廳停機位
+  function parkLobby() {
+    const D = game.demo, w = D.world, L = FL.scenery.LOBBY;
+    if (D.ac) { const i = w.aircraft.indexOf(D.ac); if (i >= 0) w.aircraft.splice(i, 1); w.ai.delete(D.ac); }
+    D.sig = lobbySig();
+    const p = FL.hangar.spawnPlayer(w, new Vec3(L.x, 0, L.z), L.hdg * DEG, 0, FL.theater.PLAYER_LD, true);
+    p.invulnerable = true;
+    D.ac = p;
+    w.messages.length = 0;
+  }
   function stepDemo(dt) {
-    const D = game.demo, w = D.world, a = D.ac;
+    const D = game.demo, w = D.world, a = D.wing;
+    if (D.sig !== lobbySig()) parkLobby();
     const ai = w.ai.get(a);
-    const wps = [new Vec3(3000, 900, -6000), new Vec3(9000, 1400, -2000), new Vec3(4000, 1000, 9000), new Vec3(-5000, 800, 6000)];
-    if (!ai.wp) { ai.wp = wps[D.wpI % wps.length].clone(); D.wpI++; }
+    const wps = [new Vec3(3000, 900, -6000), new Vec3(-2500, 1000, -5000), new Vec3(-4500, 900, 1000), new Vec3(-1500, 1000, 4200)];
+    if (ai && !ai.wp) { ai.wp = wps[D.wpI % wps.length].clone(); D.wpI++; }
+    if (a.crashed || !a.alive) { a.crashed = false; a.alive = true; a.hp = 100; a.place(new Vec3(-2500, 900, 5000), 20 * DEG, 0, 0, 200); if (ai) ai.wp = null; }
+    // 展示機：熄火、煞車，停著不動
+    const p = D.ac;
+    p.ctl.throttle = 0; p.ctl.brake = true; p.ctl.pitch = 0; p.ctl.roll = 0; p.ctl.yaw = 0; p.trigger = false;
     let acc = Math.min(dt, 0.05);
     while (acc > 0) { w.step(STEP); acc -= STEP; }
     w.fx.update(dt);
     w.messages.length = 0; w.soundQ.length = 0;
     D.t += dt;
   }
+  // 大廳畫面上沒被介面蓋住的那一塊（像素）：飛機要擺在這一塊的正中央
+  //  直向：標題列以下、底部面板以上；橫向：左側欄（或面板）的右邊
+  function lobbyRect() {
+    const now = performance.now(), L = game.lobbyBox;
+    if (L && !L.dirty && now - L.at < 300 && now >= L.at) return L;
+    const W = window.innerWidth, H = window.innerHeight, m = $('#menu');
+    const port = window.matchMedia('(orientation: portrait)').matches, lobby = m.classList.contains('lobby');
+    let x0 = 0, y0 = 0, x1 = W, y1 = H;
+    const box = (sel) => { const e = $(sel), r = e && e.getBoundingClientRect(); return r && r.width > 0 ? r : null; };
+    if (lobby) {
+      if (port) { const t = box('#menu .title'), d = box('#menu .lb-dock'); if (t) y0 = t.bottom; if (d) y1 = d.top; }
+      else { const c = box('#menu .col-left'); if (c) x0 = c.right; }
+    } else {
+      const c = box('#menu .col-right');
+      if (c) { if (port) y1 = c.top; else x0 = c.right; }
+    }
+    if (x1 - x0 < 120) { x0 = 0; x1 = W; }      // 介面把畫面蓋滿了（很窄的視窗）：就擺中間
+    if (y1 - y0 < 90) { y0 = 0; y1 = H; }
+    return (game.lobbyBox = { at: now, dirty: false, x: x0, y: y0, w: x1 - x0, h: y1 - y0, W, H });
+  }
+  function lobbyDirty() { if (game.lobbyBox) game.lobbyBox.dirty = true; }
 
   /* ---------- 任務 ---------- */
   function tryFullscreen() {
@@ -310,7 +355,7 @@
     if (fpBox) {
       if (fp) {
         const esc = (t) => String(t).replace(/[<>&]/g, '');
-        fpBox.innerHTML = '<div class="d-fp-head"><span>飛行點數</span><b>+' + fp.delta.toLocaleString() + '</b><small>累計 ' + fp.fp.toLocaleString() + ' 點 · 到選單「機庫」兌換升級與新機種</small></div>' +
+        fpBox.innerHTML = '<div class="d-fp-head"><span>飛行點數</span><b>+' + fp.delta.toLocaleString() + '</b><small>累計 ' + fp.fp.toLocaleString() + ' 點 · 到大廳的「機庫」兌換升級與新機種</small></div>' +
           '<div class="d-fp-list">' + fp.lines.map(l => '<span>' + esc(l[0]) + ' <b>' + (l[1] < 0 ? '−' + (-l[1]) : '+' + l[1]) + '</b></span>').join('') + '</div>' +
           // 這趟拿到的勳章與晉升
           (fp.news && fp.news.length ? '<div class="d-fp-news">' + fp.news.map(x => '<span>' + (x.type === 'rank' ? '<i>' + esc(x.mark) + '</i> 晉升 <b>' + esc(x.name) + '</b>' : x.type === 'daily' ? '✔ 每日任務 <b>' + esc(x.name) + '</b>' : '🏅 勳章 <b>' + esc(x.name) + '</b><small>' + esc(x.desc) + '</small>') + '<em>+' + x.pts.toLocaleString() + '</em></span>').join('') + '</div>' : '');
@@ -359,11 +404,15 @@
     if (!P.alive) { P.trigger = false; if (game.pursuit) endPursuit(''); game.autoland = null; return; }
     P.ctl.pitch = inp.pitch; P.ctl.roll = inp.roll; P.ctl.yaw = inp.yaw;
     P.ctl.throttle = inp.throttle;
+    // 簡易操控的起飛：滑跑過了抬頭速度還沒拉桿，飛控自己把機頭帶起來
+    if (P.onGround && w.supply && w.supply.autoRotate) P.ctl.pitch = Math.max(P.ctl.pitch, 0.5);
     // 操控方式：簡易（左右 = 轉彎，飛控補升力、放開改平）／標準（放開自動改平）／進階（完全手動）
     const mode = game.settings.ctrl;
     if (!P.onGround && mode !== 'pro') {
       if (P.isJetpack) { if (Math.abs(inp.roll) < 0.06) P.ctl.roll = clamp(-P.data.roll * 1.4, -0.7, 0.7); }
       else if (mode === 'easy') {
+        // 剛起飛：放開搖桿也保持爬升（路徑保持的基準至少 7°），不會貼著跑道飛
+        if (w.supply && w.supply.autoClimb && Math.abs(inp.pitch) < 0.04) { const S0 = FL.assist.state(P); S0.rel = Math.max(S0.rel || 0, 0.4); S0.gRef = Math.max(S0.gRef || 0, FL.supply.CLIMB_PATH); }
         const S = FL.assist.easy(P, inp, dt, { gEffects: game.settings.gEffects });
         // 低速保護：收著油門飛到快失速，自動把油門推上去（油門桿會跟著動）
         const need = S.floor > 1 ? 1 : S.floor ? FL.MIL_DETENT : 0;
@@ -537,17 +586,52 @@
     }
     let target = P.pos;
     if (view === 'menu') {
-      const D = game.demo, a = D.ac;
-      const t = D.t * 0.12;
-      const off = new Vec3(Math.sin(t) * 28, 6 + Math.sin(t * 0.7) * 4, Math.cos(t) * 28);
-      const rel = a.q.rotate(off);
-      game.camRel = game.camRel ? Vec3.lerp(game.camRel, rel, 1 - Math.exp(-2 * dt)) : rel;
-      cam.pos = a.pos.clone().add(game.camRel);
-      cam.q = Quat.lookRotation(Vec3.sub(a.pos.clone().addScaled(a.q.forward(), 8), cam.pos).normalize(), new Vec3(0, 1, 0));
-      // 寬螢幕時把飛機放在選單面板右側的空白處
-      const wide = window.innerWidth > 860;
-      if (wide) cam.q = cam.q.mul(Quat.axisAngle(new Vec3(0, 1, 0), 0.3)).mul(Quat.axisAngle(new Vec3(1, 0, 0), 0.04));
-      cam.fov = 50 * DEG;
+      // 大廳：繞著停機位上的飛機慢慢轉；拖曳可以自己轉、兩指或滾輪拉遠近
+      const D = game.demo, a = D.ac, B = lobbyRect(), L = FL.scenery.LOBBY, UP = new Vec3(0, 1, 0);
+      cam.shift = 0;
+      D.idle += dt;
+      if (D.idle > 3.5 && !REDUCED) D.az += dt * 0.085;
+      // 視角：沒被介面蓋住的那一塊大約佔水平 32°（像長鏡頭拍展示機，邊緣不會被廣角拉長）
+      const fovT = clamp(2 * Math.atan(Math.tan(16 * DEG) * B.H / B.w), 24 * DEG, 50 * DEG);
+      D.fov = D.fov ? approach(D.fov, fovT, 2.5, dt) : fovT;
+      cam.fov = D.fov;
+      const tanV = Math.tan(cam.fov / 2), tanH = tanV * B.W / B.H;
+      const rad = a.t.radius || 6, halfL = a.t.len ? Math.max(a.t.len * 0.56, rad * 0.9) : rad * 1.3, halfW = Math.min(halfL, Math.max((a.t.span || 0) * 0.56, rad * 0.8));
+      const top = Math.max(rad * 0.55, 2.2), low = a.t.gearH || 1.5;
+      const h = L.hdg * DEG, ca = Math.cos(D.az), sa = Math.sin(D.az), ce = Math.cos(D.el), se = Math.sin(D.el);
+      const fx = Math.sin(h), fz = -Math.cos(h), rx = Math.cos(h), rz = Math.sin(h);               // 機頭方向、右翼方向（水平）
+      const dir = new Vec3((fx * ca + rx * sa) * ce, se, (fz * ca + rz * sa) * ce);              // 飛機 → 鏡頭
+      const ground = FL.terrain.surface(a.pos.x, a.pos.z);
+      const tp = new Vec3(a.pos.x, ground + Math.max(a.t.gearH || 1.5, rad * 0.28), a.pos.z);
+      // 把飛機擺到那一塊的正中央：鏡頭改看旁邊一點
+      const nx = (B.x + B.w / 2) / B.W * 2 - 1, ny = 1 - (B.y + B.h / 2) / B.H * 2;
+      const place = (d, ax, ay) => {
+        const pos = tp.clone().addScaled(dir, d);
+        if (pos.x - tp.x > 36) pos.copy(tp).addScaled(dir, d * 36 / (pos.x - tp.x));      // 不要退進機庫裡
+        pos.y = Math.max(pos.y, ground + 2);
+        const q0 = Quat.lookRotation(Vec3.sub(tp, pos).normalize(), UP), dist = pos.dist(tp);
+        const aim = tp.clone().addScaled(q0.right(), -ax * dist * tanH).addScaled(q0.up(), -ay * dist * tanV);
+        return { pos, q: Quat.lookRotation(Vec3.sub(aim, pos).normalize(), UP) };
+      };
+      // 距離：機頭、機尾、兩邊翼尖、垂直尾翼頂、輪子實際投影後都剛好落在那一塊裡（算幾次就收斂）
+      const KEY = [[0, 0, -halfL], [0, 0, halfL], [halfW, 0, halfL * 0.25], [-halfW, 0, halfL * 0.25], [0, top, halfL * 0.7], [0, -low, -halfL * 0.5], [0, -low, halfL * 0.3]];
+      let want = D.fit || 30;
+      for (let it = 0; it < 4; it++) {
+        const C = place(want, nx, ny), R = C.q.right(), U = C.q.up(), F = C.q.forward();
+        let sMax = 0;
+        for (const [lx, ly, lz] of KEY) {
+          const vx = tp.x + rx * lx - fx * lz - C.pos.x, vy = a.pos.y + ly - C.pos.y, vz = tp.z + rz * lx - fz * lz - C.pos.z;
+          const z = Math.max(vx * F.x + vy * F.y + vz * F.z, 0.5);
+          const sx = ((vx * R.x + vy * R.y + vz * R.z) / (z * tanH) - nx) / (B.w / B.W * 0.92), sy = ((vx * U.x + vy * U.y + vz * U.z) / (z * tanV) - ny) / (B.h / B.H * 0.88);
+          sMax = Math.max(sMax, Math.abs(sx), Math.abs(sy));
+        }
+        want = clamp(want * sMax, rad * 1.2 + 3, 140);
+      }
+      D.fit = want;
+      D.d = D.d ? approach(D.d, want * D.zoom, 3, dt) : want * D.zoom;
+      D.nx = approach(D.nx, nx, 4, dt); D.ny = approach(D.ny, ny, 4, dt);
+      const C = place(D.d, D.nx, D.ny);
+      cam.pos = C.pos; cam.q = C.q;
     } else if (view === 'chase' || P.crashed || view === 'target' && !viewTarget(w)) {
       const fwd = P.crashed ? new Vec3(0, 0, -1) : P.q.forward(), up = P.crashed ? new Vec3(0, 1, 0) : P.q.up();
       const d = game.orbitDist * (P.t.chaseK || (P.t.mesh === 'f16' ? 0.75 : 1));
@@ -603,6 +687,7 @@
 
   /* ---------- 渲染 ---------- */
   const AX = { x: new Vec3(1, 0, 0), y: new Vec3(0, 1, 0), z: new Vec3(0, 0, 1) };
+  const REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   function render() {
     const R = game.renderer;
     const w = game.world || (game.demo && game.demo.world);
@@ -732,7 +817,7 @@
       const P = w && !w.isDemo && w.player, sub = P || (w && game.demo && game.demo.ac), rad = sub ? sub.t.radius || 9 : 9;
       const near = o.hideSelf && !o.selfClip || !sub || game.camOverride;
       const f = near ? R.cam.pos.clone().addScaled(R.cam.q.forward(), 32) : sub.pos;
-      R.drawShadows(f, near ? 46 : Math.max(14, Math.min(rad, 60) * 1.6), 300);
+      R.drawShadows(f, near ? 46 : P ? Math.max(14, Math.min(rad, 60) * 1.6) : Math.max(24, rad * 2.4), 300);      // 大廳：旁邊的地勤、拖車也放進近層
     } else R.shOn = false;
     R.wdOn = false;
     R.drawSky();
@@ -1052,7 +1137,7 @@
     const show = playing && !!(w.supply && w.supply.canCall && (w.supply.needs(P) || w.tutorialSupply));
     if (togBtns.s.classList.contains('show') !== show) togBtns.s.classList.toggle('show', show);
     // 自動降落：需要補給、放下起落架、教學降落步驟時出現；進行中可再按解除
-    const showL = playing && P.alive && !P.isJetpack && (!!game.autoland || (!P.onGround && (w.tutorialLand || P.ctl.gear || (w.supply && w.supply.needs(P)))));
+    const showL = playing && P.alive && !P.isJetpack && (!!game.autoland || (!P.onGround && !(w.supply && w.supply.toStage) && (w.tutorialLand || P.ctl.gear || (w.supply && w.supply.needs(P)))));      // 剛起飛還沒收輪時不提示降落
     if (togBtns.l.classList.contains('show') !== showL) togBtns.l.classList.toggle('show', showL);
     togBtns.l.classList.toggle('on', !!game.autoland);
     const lt = game.autoland ? '解除降落' : '自動降落';
@@ -1163,6 +1248,9 @@
     if (!T || game.state !== 'playing') {
       if (el.classList.contains('show')) { el.classList.remove('show'); setHint(null); }
       game.tutBottom = 0;
+      // 戰區開場停在跑道上：油門滑桿閃黃框，推上去就消失
+      const P = w && w.player, want = !!(game.state === 'playing' && !T && w && w.mission && w.mission.hold && P && P.alive && P.onGround && !P.isJetpack && P.ctl.throttle < 0.6);
+      if (want !== !!game.toHint) { game.toHint = want; setHint(want ? 'thr' : null); }
       return;
     }
     el.classList.add('show');
@@ -1209,17 +1297,19 @@
     buildMissionList();
     box.addEventListener('click', e => {
       const b = e.target.closest('.mission'); if (!b) return;
-      selectMission(FL.MISSIONS[+b.dataset.i]);
-      openTab('brief');
+      selectMission(FL.MISSIONS[+b.dataset.i]);      // 大廳裡只是選任務；細節看「簡報」
       game.audio.init();
     });
     box.addEventListener('dblclick', e => { const b = e.target.closest('.mission'); if (b) startMission(FL.MISSIONS[+b.dataset.i]); });
     selectMission(selMission);
-    $$('.tab').forEach(t => t.addEventListener('click', () => {
-      $$('.tab').forEach(x => x.classList.toggle('on', x === t));
-      $$('.tabpane').forEach(p => p.classList.toggle('on', p.id === 'tab-' + t.dataset.tab));
-    }));
+    $$('.tab').forEach(t => t.addEventListener('click', () => openTab(t.dataset.tab)));
     $('#fly').addEventListener('click', () => startMission(selMission));
+    // 大廳：出擊、開面板（簡報 / 機庫 / 設定 / 操控說明）、回大廳
+    $('#lb-fly').addEventListener('click', () => startMission(selMission));
+    $$('.lb-nav [data-open]').forEach(b => b.addEventListener('click', () => { openTab(b.dataset.open); game.audio.init(); }));
+    $('#lb-craft').addEventListener('click', () => { openTab('hangar'); game.audio.init(); });
+    $('#lb-back').addEventListener('click', () => showLobby());
+    setupLobbyDrag();
     // 設定
     // 同一個設定可以同時出現在設定頁與暫停選單，改一邊另一邊跟著變
     const syncSet = () => {
@@ -1267,6 +1357,8 @@
       const chip = $('#fp-chip b'); if (chip) chip.textContent = FL.hangar.fp.toLocaleString();
       const rk = $('#fp-rank'); if (rk && FL.career) { const r = FL.career.rank(); rk.textContent = r.mark + ' ' + r.name; }
       const bc = $('#b-craft'); if (bc) bc.textContent = FL.hangar.craftLabel();
+      const lc = $('#lb-craft-name'); if (lc) lc.textContent = FL.hangar.craftLabel();
+      lobbyDirty();
     };
     FL.hangar.buildUI($('#hangar-ui'));
     FL.hangar.onChange(syncHangar); FL.hangar.onChange(() => { if (game.renderer && game.settings.cockpit3d !== false) FL.cockpit.preload(game.renderer, FL.hangar.selected); });
@@ -1274,9 +1366,45 @@
     $('#fp-chip').addEventListener('click', () => { openTab('hangar'); game.audio.init(); const t = $('#tab-hangar'); if (t && t.scrollIntoView) t.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
     $('#b-craft-link').addEventListener('click', (e) => { e.preventDefault(); openTab('hangar'); });
   }
+  // 開面板（大廳收起來）；機庫分頁在直向只佔下半部，上面看得到飛機跟著換
   function openTab(name) {
     $$('.tab').forEach(x => x.classList.toggle('on', x.dataset.tab === name));
     $$('.tabpane').forEach(p => p.classList.toggle('on', p.id === 'tab-' + name));
+    const m = $('#menu'), was = m.classList.contains('lobby') || m.dataset.tab !== name;
+    m.classList.remove('lobby'); m.dataset.tab = name;
+    if (was) { const c = $('#menu .col-right'); if (c) c.scrollTop = 0; }
+    lobbyDirty();
+  }
+  function showLobby() { const m = $('#menu'); m.classList.add('lobby'); delete m.dataset.tab; lobbyDirty(); }
+  // 大廳的空白處：拖曳轉鏡頭、兩指或滾輪拉遠近
+  function setupLobbyDrag() {
+    const m = $('#menu'), pts = new Map();
+    let pinch = 0;
+    const free = (e) => e.target === m || e.target.classList.contains('menu-grid') || e.target.classList.contains('col-left');
+    m.addEventListener('pointerdown', e => {
+      if (!free(e) || game.state !== 'menu' || !game.demo) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try { m.setPointerCapture(e.pointerId); } catch (err) { /* 忽略 */ }
+      pinch = 0; game.demo.idle = 0; m.classList.add('dragged');
+    });
+    m.addEventListener('pointermove', e => {
+      const p = pts.get(e.pointerId), D = game.demo;
+      if (!p || !D) return;
+      const dx = e.clientX - p.x, dy = e.clientY - p.y;
+      p.x = e.clientX; p.y = e.clientY;
+      D.idle = 0;
+      if (pts.size >= 2) {
+        const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (pinch > 0 && d > 0) D.zoom = clamp(D.zoom * pinch / d, 0.6, 1.7);
+        pinch = d;
+      } else { D.az += dx * 0.0075; D.el = clamp(D.el + dy * 0.005, 0.03, 1.0); }      // 畫面跟著手指走：往左拖，鏡頭繞到右邊
+    });
+    const end = (e) => { pts.delete(e.pointerId); pinch = 0; };
+    m.addEventListener('pointerup', end); m.addEventListener('pointercancel', end);
+    m.addEventListener('wheel', e => { if (!free(e) || !game.demo) return; game.demo.zoom = clamp(game.demo.zoom * (1 + Math.sign(e.deltaY) * 0.08), 0.6, 1.7); game.demo.idle = 0; }, { passive: true });
+    window.addEventListener('resize', lobbyDirty);
+    // Esc：面板 → 回大廳
+    window.addEventListener('keydown', e => { if (e.key === 'Escape' && game.state === 'menu' && !m.classList.contains('lobby') && !$('#help').classList.contains('show')) showLobby(); });
   }
   function selectMission(m) {
     selMission = m;
@@ -1298,6 +1426,7 @@
   function showMenu() {
     hideAll();
     $('#menu').classList.add('show');
+    showLobby();
     game.state = 'menu';
     if (!game.demo) startDemo();
     game.camRel = null;

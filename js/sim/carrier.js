@@ -229,6 +229,7 @@
   function guide(world) {
     const P = world.player;
     if (!P || !P.alive || P.onGround || P.gearPos < 0.5) return null;
+    if (world.supply && world.supply.toStage) return null;      // 剛起飛、起落架還沒收：不是要進場
     let best = null;
     for (const u of world.ground) {
       if (!u.isCarrier || !u.friendly || !u.alive) continue;

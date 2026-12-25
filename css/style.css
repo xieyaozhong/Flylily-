@@ -1,7 +1,7 @@
 /*
  VOICE  機庫裡的任務簡報：冷靜、精確、軍用
  IDEA   F-16「Have Glass」灰色座艙面板 + 彈射握把黃
- PICTURE 即時 3D 場景本身（選單後方飛行中的戰機與海灣）
+ PICTURE 即時 3D 場景本身（大廳：停在基地機庫前的座機，可以拖曳轉著看）
  COLOUR 深灰 #1c2126、面板灰 #2a3037、彈射黃 #f5c518、HUD 綠 #74ff98
  TYPE   Barlow Condensed（標題、數字）、B612（航電字型）、系統中文黑體
 */
@@ -59,15 +59,39 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 .brand::after { content: ""; display: block; width: 3.2em; height: 6px; margin-top: 12px;
   background: repeating-linear-gradient(-45deg, var(--yellow) 0 10px, #111 10px 20px); }
 
-/* 選單 */
-#menu { background: linear-gradient(90deg, rgba(12, 15, 18, 0.92) 0%, rgba(12, 15, 18, 0.72) 48%, rgba(12, 15, 18, 0.25) 100%);
-  overflow-y: auto; padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
-#menu.show { display: block; touch-action: pan-y; }
-.menu-grid { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 520px); gap: clamp(20px, 4vw, 56px); max-width: 1100px; }
-.title { margin: 8px 0 26px; }
+/* 選單 = 大廳＋面板；後面的 3D 場景（停機坪上的座機）不蓋掉，空白處可以拖曳轉鏡頭 */
+#menu { background: none; overflow: hidden; padding: 0; }
+#menu.show { display: block; touch-action: none; cursor: grab; }
+#menu.show:active { cursor: grabbing; }
+.menu-grid { position: absolute; inset: 0; pointer-events: none; }
+.col-left, .col-right { position: absolute; top: 0; bottom: 0; left: 0; pointer-events: auto; cursor: auto; }
+#menu.lobby .col-right, #menu:not(.lobby) .col-left { display: none; }
+/* 大廳（橫向 / 桌機）：左側一欄，上面是標題與軍階，下面是座機、任務、出擊 */
+.col-left { width: max(280px, min(390px, 43vw)); display: flex; flex-direction: column; justify-content: space-between; gap: 14px;
+  overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain;
+  padding: max(22px, env(safe-area-inset-top)) 40px max(20px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+  background: linear-gradient(90deg, rgba(12, 15, 18, 0.92) 0%, rgba(12, 15, 18, 0.80) 58%, rgba(12, 15, 18, 0) 100%); }
+.title { margin: 0; }
 .subtitle { color: var(--dim); margin: 14px 0 0; font-size: 15px; }
-h3.sec { font: 700 15px var(--zh); color: var(--dim); margin: 0 0 10px; }
+h3.sec { font: 700 15px var(--zh); color: var(--dim); margin: 0; }
 .missions { display: grid; gap: 8px; }
+.lb-dock { display: grid; gap: 8px; }
+.lb-craft { all: unset; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 10px;
+  padding: 8px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); }
+.lb-craft:focus-visible, .lb-nav button:focus-visible, .lb-back:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
+.lb-craft small { grid-column: 1 / 3; color: var(--dim); font-size: 12px; line-height: 1.3; }
+.lb-craft b { font: 700 20px/1.2 var(--cond); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-craft span { color: var(--yellow); font-size: 13px; font-weight: 600; white-space: nowrap; }
+#lb-fly { margin-top: 0; }
+.lb-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.lb-nav button { all: unset; cursor: pointer; display: grid; place-items: center; min-height: 40px; border-radius: 9px;
+  background: var(--panel); border: 1px solid var(--line); color: var(--ink); font-weight: 600; font-size: 14px; white-space: nowrap; }
+.lb-nav button:hover, .lb-craft:hover { background: var(--panel2); }
+.lb-tip { margin: 0; color: var(--dim); font-size: 12px; text-align: center; }
+#menu.dragged .lb-tip { visibility: hidden; }
+/* 面板（簡報 / 機庫 / 設定 / 操控說明）：收起大廳那一欄，自己捲動；旁邊仍看得到飛機 */
+.panel-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 8px; margin: 0 -20px 12px; padding: 8px 20px; background: #171b20; border-bottom: 1px solid var(--line); }
+.lb-back { all: unset; cursor: pointer; flex: none; padding: 7px 12px; border-radius: 8px; background: var(--yellow); color: #121212; font-weight: 800; font-size: 15px; white-space: nowrap; }
 .mission { all: unset; cursor: pointer; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 12px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; min-height: 44px; }
 .mission:hover { background: var(--panel2); }
@@ -79,9 +103,11 @@ h3.sec { font: 700 15px var(--zh); color: var(--dim); margin: 0 0 10px; }
 .mission .badge { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--yellow); color: #111;
   font: 700 12px/1.6 var(--zh); vertical-align: 3px; }
 
-.col-right { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 22px 22px; align-self: start; margin-top: 8px; }
-.tabs { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
-.tab { all: unset; cursor: pointer; padding: 8px 14px; border-radius: 8px; color: var(--dim); font-weight: 600; min-height: 28px; }
+.col-right { width: max(340px, min(560px, 56vw)); overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; scroll-padding-top: 62px;      /* 捲到定位時讓開黏在上面的分頁列 */
+  background: #171b20; border-right: 1px solid var(--line);
+  padding: 0 20px max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); padding-top: env(safe-area-inset-top); }
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+.tab { all: unset; cursor: pointer; padding: 7px 11px; border-radius: 8px; color: var(--dim); font-weight: 600; min-height: 26px; white-space: nowrap; }
 .tab.on { background: rgba(255, 255, 255, 0.08); color: var(--ink); }
 .tab:focus-visible { outline: 2px solid var(--yellow); }
 .tabpane { display: none; }
@@ -108,7 +134,7 @@ button { font: inherit; }
 .primary, .panel button { display: block; width: 100%; min-height: 48px; border-radius: 10px; border: 1px solid var(--line);
   background: var(--panel2); color: var(--ink); font: 700 18px var(--zh); cursor: pointer; margin-top: 8px; }
 .primary { background: var(--yellow); color: #121212; border: none; font: 800 26px var(--cond); }
-#fly { position: sticky; bottom: 0; box-shadow: 0 -10px 18px 6px rgba(30, 35, 41, 0.95); }
+#fly { position: sticky; bottom: 0; box-shadow: 0 -10px 18px 6px #171b20; }
 .panel .primary { font: 800 22px var(--cond); }
 .primary:hover { filter: brightness(1.08); }
 button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
@@ -392,45 +418,83 @@ body.jetpack #touch [data-key="KeyG"], body.jetpack #touch [data-key="KeyK"] { d
 .d-fp-list span { font-size: 12px; color: var(--ink); background: rgba(0, 0, 0, 0.28); padding: 2px 8px; border-radius: 999px; }
 .d-fp-list b { color: var(--yellow); font-weight: 700; }
 
-@media (max-width: 980px) {
-  .menu-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
-  #menu { background: rgba(12, 15, 18, 0.78); }
-}
-@media (max-width: 640px) {
-  .menu-grid { grid-template-columns: minmax(0, 1fr); }
-  .col-right { margin-top: 0; }
-}
+/* 矮畫面（手機橫放）：大廳那一欄排緊一點 */
 @media (max-height: 520px) {
-  .brand { font-size: 40px; }
-  .brand::after { height: 4px; margin-top: 8px; }
-  .title { margin: 0 0 10px; }
-  .subtitle { margin-top: 8px; font-size: 13px; }
-  .missions { gap: 6px; }
-  .mission { padding: 6px 12px; }
-  .mission b { font-size: 19px; }
-  .mission small { font-size: 12px; }
-  .mission .n { font-size: 22px; }
-  .col-right { padding: 12px 16px 16px; }
+  .col-left { gap: 8px; padding-top: max(10px, env(safe-area-inset-top)); padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  .brand { font-size: 36px; }
+  .brand::after { height: 4px; margin-top: 6px; }
+  .subtitle { margin-top: 6px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fp-chip { margin-top: 8px; }
+  .title .fp-chip span, .title .fp-chip em { display: none; }      /* 只留軍階與點數 */
+  .title .fp-chip b::after { content: " 點"; font: 600 12px var(--zh); color: var(--dim); }
+  .lb-dock { gap: 6px; }
+  .lb-dock .sec, .lb-tip, .lb-craft small { display: none; }
+  .lb-craft { padding: 6px 10px; }
+  .missions { grid-template-columns: 1fr 1fr; gap: 6px; }
+  .mission { padding: 6px 10px; grid-template-columns: minmax(0, 1fr); }
+  .mission b { font-size: 18px; }
+  .mission small { font-size: 11px; }
+  .mission .n { display: none; }
+  #lb-fly { min-height: 44px; font-size: 24px; }
+  .lb-nav button { min-height: 36px; font-size: 13px; }
   #b-title { font-size: 30px; }
   .specs { margin: 10px 0 12px; padding: 8px 0; }
 }
-/* 直向（使用者選擇直向遊玩時） */
+/* 直向：大廳的標題在上、座機與任務在下，中間整塊留給飛機；面板從底部升起 */
 @media (orientation: portrait) {
   body.touch #tut { width: calc(100vw - 76px); }
-  /* iPhone 提示縮小，不要把選單內容推太下面 */
-  .ios-tip { margin: -6px 0 12px; padding: 8px 10px; font-size: 13px; line-height: 1.45; }
+  .ios-tip { margin: 0 0 12px; padding: 8px 10px; font-size: 13px; line-height: 1.45; }
   .ios-tip b { display: inline; margin-right: 6px; }
+  .col-left { width: auto; right: 0; gap: 0; padding: 0; background: none; overflow: visible; pointer-events: none; touch-action: none; }
+  .col-left > * { pointer-events: auto; }
+  .title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px;
+    padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 26px max(14px, env(safe-area-inset-left));
+    background: linear-gradient(180deg, rgba(12, 15, 18, 0.90) 0%, rgba(12, 15, 18, 0.66) 58%, rgba(12, 15, 18, 0) 100%); }
+  .title .brand { order: 1; flex: none; font-size: 36px; }
+  .title .brand::after { height: 4px; margin-top: 6px; }
+  .title .fp-chip { order: 2; flex: none; margin-top: 0; padding: 5px 11px; gap: 6px; flex-wrap: nowrap; }      /* 點數位數多、擠不下時整顆換到下一行 */
+  .title .fp-chip i { padding-right: 8px; }
+  .title .fp-chip span, .title .fp-chip em { display: none; }      /* 直向只留軍階與點數 */
+  .title .fp-chip b::after { content: " 點"; font: 600 12px var(--zh); color: var(--dim); }
+  .title .subtitle { order: 3; flex: 0 0 100%; margin-top: 0; font-size: 12px; }
+  .title .xmas { order: 4; margin-top: 0; font-size: 12px; }
+  .lb-dock { padding: 30px max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+    background: linear-gradient(0deg, rgba(12, 15, 18, 0.95) 0%, rgba(12, 15, 18, 0.84) 72%, rgba(12, 15, 18, 0) 100%); }
+  .lb-dock .sec { display: none; }
+  .missions { grid-template-columns: 1fr 1fr; }
+  .mission { padding: 8px 10px; grid-template-columns: minmax(0, 1fr); }
+  .mission b { font-size: 19px; }
+  .mission small { font-size: 11.5px; }
+  .mission .n { display: none; }
+  .col-right { top: auto; right: 0; width: auto; height: calc(100% - 58px - env(safe-area-inset-top)); border-right: none; border-top: 1px solid var(--line);
+    border-radius: 16px 16px 0 0; padding: 0 max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  #menu[data-tab="hangar"] .col-right { height: 60%; }
+  .panel-head { margin: 0 -16px 10px; padding: 10px 16px 8px; border-radius: 16px 16px 0 0; }
 }
-/* 直向或矮畫面：起飛按鈕固定在第一屏底部，不必捲動才找得到 */
-@media (orientation: portrait), (max-height: 520px) {
-  #menu { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
-  #fly {
-    position: fixed; z-index: 12; margin: 0; width: auto;
-    left: max(16px, env(safe-area-inset-left));
-    right: max(16px, env(safe-area-inset-right));
-    bottom: max(12px, env(safe-area-inset-bottom));
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  }
+/* 直向的小螢幕：上下兩塊排緊一點，中間才放得下飛機 */
+@media (orientation: portrait) and (max-height: 640px) {
+  .title { padding-bottom: 18px; gap: 4px 8px; }
+  .title .brand { font-size: 30px; }
+  .lb-dock { padding-top: 20px; gap: 6px; }
+  .lb-tip, .lb-craft small { display: none; }
+  .lb-craft { padding: 6px 10px; }
+  .mission { padding: 6px 10px; }
+  .mission b { font-size: 18px; }
+  #lb-fly { min-height: 44px; font-size: 24px; }
+  .lb-nav button { min-height: 38px; }
+}
+/* 更矮（手機橫放、瀏覽器工具列還在）：副標題收起來、標誌再小一點，整欄不用捲 */
+@media (orientation: landscape) and (max-height: 380px) {
+  .brand { font-size: 30px; }
+  .subtitle { display: none; }
+  .fp-chip { margin-top: 6px; }
+}
+/* 很窄的螢幕（或很小的橫向手機）：分頁列縮一點，盡量一行放完 */
+@media (max-width: 380px), (orientation: landscape) and (max-width: 620px) {
+  .panel-head { gap: 6px; }
+  .lb-back { padding: 7px 9px; font-size: 14px; }
+  .tabs { gap: 2px; }
+  .tab { padding: 7px 8px; font-size: 15px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .load-bar i { transition: none; }

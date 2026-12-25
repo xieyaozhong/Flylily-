@@ -16,6 +16,7 @@
   const CONVOY_C = new Vec3(15500, 0, -14500);
   const BAY = new Vec3(-3000, 0, -19000);
   const CVN_POS = new Vec3(-8500, 0, -6500);                 // 友軍航艦停泊點（船艏朝北，從南方進場）
+  const START = new Vec3(0, 0, 1430), HOLD_MAX = 90;         // 開場位置：36 號跑道頭（朝北）；在地面上最多等 90 秒戰況才開始
   const CVR_ROUTE = [new Vec3(-10000, 0, -27500), new Vec3(2000, 0, -28000), new Vec3(2000, 0, -24000), new Vec3(-10000, 0, -23500)];
   const hdgTo = (from, to) => Math.atan2(to.x - from.x, -(to.z - from.z));
   const brg = (from, to) => String(Math.round(((hdgTo(from, to) / DEG) + 360) % 360)).padStart(3, '0');
@@ -81,7 +82,7 @@
 
   const THEATER = {
     id: 'theater', title: '戰區作戰', tag: '全部敵人 · 開放戰區',
-    desc: '所有模式整合在同一個戰區：你從基地南方起飛，可以自由飛行、回基地起降整備、攔截敵機、攻擊地面車隊與艦隊、擋下轟炸機，最後迎戰兩隻 Boss。敵人會依戰況與條件陸續出動（見下方），擊落 / 摧毀敵人得分，分數越高戰況升級越快。保住基地（耐久 100%）並擊倒最終 Boss 熔岩巨人即勝利；被擊落時有兩架備用機。彈藥用完按 N 呼叫空投，或降落回基地整備。',
+    desc: '所有模式整合在同一個戰區：你從基地的 36 號跑道起飛，可以自由飛行、回基地起降整備、攔截敵機、攻擊地面車隊與艦隊、擋下轟炸機，最後迎戰兩隻 Boss。敵人會依戰況與條件陸續出動（見下方），擊落 / 摧毀敵人得分，分數越高戰況升級越快。保住基地（耐久 100%）並擊倒最終 Boss 熔岩巨人即勝利；被擊落時有兩架備用機。彈藥用完按 N 呼叫空投，或降落回基地整備。',
     rules: RULES, levelRule: LEVEL_RULE,
 
     setup(world) {
@@ -97,7 +98,11 @@
       this.raid = []; this.raidT = 0; this.raids = 0;
       this.monster = null; this.ships = []; this.giant = null; this.winT = 0;
       this.cvn = null; this.cvr = null; this.cvrT = 0; this.cvrs = 0;
-      this.spawnPlayer();
+      const save = FL.testSave && SAVES[FL.testSave], ground = !save && !FL.testAir;
+      // 開場停在基地 36 號跑道頭，自己推油門起飛；戰況的時鐘等你離地才開始走
+      //（測試存檔、網址加 ?air=1 的測試用開場直接在空中）
+      this.hold = ground; this.holdT = 0;
+      this.spawnPlayer(ground);
       // 計分：包裝擊落 / 摧毀的處理
       const self = this, ok = world.onKill.bind(world), og = world.onGroundKill.bind(world);
       world.onKill = function (v, k, wpn) { ok(v, k, wpn); if (k && k.isPlayer) self.addScore(v); };
@@ -106,15 +111,24 @@
       this.spawnCVN();
       this.spawnUAV(0);
       this.spawnSite();
-      const save = FL.testSave && SAVES[FL.testSave];
       if (save) { this.save = FL.testSave; save.apply(this, world); return; }
       world.msg('戰區作戰：保衛基地，擊倒所有來犯之敵', 'alert', 6);
-      world.msg('偵察無人機在海灣上空（方位 ' + brg(world.player.pos, new Vec3(-4000, 0, -9000)) + '）；敵方車隊在海灣東岸（方位 ' + brg(world.player.pos, CONVOY_C) + '，' + km(world.player.pos, CONVOY_C) + ' km）', 'info', 9);
-      world.msg('友軍航艦停泊在海灣（方位 ' + brg(world.player.pos, CVN_POS) + '，' + km(world.player.pos, CVN_POS) + ' km）：可降落甲板整備', 'ok', 8);
+      if (!ground) { this.brief(); return; }
+      const P = world.player, ui = world.ui || {};
+      if (P.isJetpack) world.msg('你在基地 36 號跑道頭：' + (ui.touch ? '搖桿往上推' : '按住 ↑') + '就能離地', 'info', 9);
+      else world.msg('你在基地 36 號跑道頭：' + (ui.touch ? '油門滑桿推到頂' : '油門推到底（R / Shift）') + (ui.ctrl === 'easy' ? '就會起飛' : '開始滑跑，速度夠了再輕拉桿離地'), 'info', 12);
     },
 
-    spawnPlayer() {
-      const P = U.spawnPlayer(this.w, new Vec3(0, 3000, 14000), 0, 230, PLAYER_LD);
+    // 離地後才報戰區情資（滑跑時畫面不要塞滿字）
+    brief() {
+      const world = this.w, at = world.player.pos;
+      world.msg('偵察無人機在海灣上空（方位 ' + brg(at, new Vec3(-4000, 0, -9000)) + '）；敵方車隊在海灣東岸（方位 ' + brg(at, CONVOY_C) + '，' + km(at, CONVOY_C) + ' km）', 'info', 9);
+      world.msg('友軍航艦停泊在海灣（方位 ' + brg(at, CVN_POS) + '，' + km(at, CVN_POS) + ' km）：可降落甲板整備', 'ok', 8);
+    },
+
+    // ground：開場停在 36 號跑道頭；備用機（被擊落後）在基地南方 14 km 的空中接手
+    spawnPlayer(ground) {
+      const P = ground ? U.spawnPlayer(this.w, new Vec3(START.x, 0, START.z), 0, 0, PLAYER_LD, true) : U.spawnPlayer(this.w, new Vec3(0, 3000, 14000), 0, 230, PLAYER_LD);
       P.callsign = 'VIPER ' + (3 - this.lives);
       return P;
     },
@@ -263,6 +277,12 @@
       if (FL.eggs) FL.eggs.hook(w, this, dt, 'other');
       if (this.handlePlayer(dt) || w.over) return;
       const P = w.player;
+      // 開場還在跑道上：戰況、敵軍增援、支線的時鐘都先不走（最多等 90 秒）
+      if (this.hold) {
+        this.holdT += dt;
+        if (!P.onGround && (P.data.agl || 0) > 40 || this.holdT > HOLD_MAX) { this.hold = false; this.brief(); }
+        else { this.t -= dt; return; }
+      }
       // 戰況升級
       const nx = LEVELS[this.level + 1];
       if (nx && (this.t >= nx.t * this.pace || this.score >= nx.s) || (this.level === 5 && this.monster && !this.monster.alive)) {
@@ -385,6 +405,7 @@
         if (this.lives > 0) {
           this.lives--;
           this.deadT = 0;
+          this.hold = false;
           this.spawnPlayer();
           w.msg('備用機升空（剩餘 ' + this.lives + ' 架）', 'ok', 4);
         } else if (!w.over) {
@@ -413,5 +434,5 @@
   // 選單只保留：新手教學（tutorial.js 會插到最前面）+ 戰區作戰
   FL.MISSIONS.length = 0;
   FL.MISSIONS.push(THEATER);
-  FL.theater = { THEATER, RULES, LEVELS, SCORE, SAVES };
+  FL.theater = { THEATER, RULES, LEVELS, SCORE, SAVES, START, PLAYER_LD };
 })(window.FL);

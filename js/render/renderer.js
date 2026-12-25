@@ -235,6 +235,10 @@
       gl.uniform3f(p.u.uSunDir, W.sunDir.x, W.sunDir.y, W.sunDir.z);
       gl.uniform1f(p.u.uCamY, this.cam.pos.y);
       if (p.u.uTod) { const T = W.tod || [0, 0]; gl.uniform2f(p.u.uTod, T[0], T[1]); }
+      if (p.u.uLamp) {      // 夜間投光燈：只有天黑才亮
+        const Lp = this.lamp, n = Lp ? (W.tod || [0, 0])[1] * Lp.k : 0, c = this.cam.pos;
+        if (n > 0.01) gl.uniform4f(p.u.uLamp, Lp.x - c.x, Lp.y - c.y, Lp.z - c.z, n); else gl.uniform4f(p.u.uLamp, 0, 0, 0, 0);
+      }
       gl.uniform1f(p.u.uFogFar, this.fogFar || this.q.viewR);
       gl.uniform1f(p.u.uFogDensity, (W.fogDensity || 0.00007) * (this.fogMul || 1));
       if (p.u.uViewProj) gl.uniformMatrix4fv(p.u.uViewProj, false, this.viewProj);
