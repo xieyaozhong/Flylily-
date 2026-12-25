@@ -59,7 +59,7 @@
     { key: 'SLEIGH_P', name: '聖誕老人雪橇', price: 3000, tag: '魔法飛行', st: [3, 4, 3, 3], evadeBonus: 0.15, arcade: true,
       desc: '換你當聖誕老人！四隻麋鹿在空中踏步拉著雪橇灑金粉：雪球機槍、會追蹤的禮物炸彈（炸出彩色紙花），熱焰彈變成禮物誘餌。' },
     { key: 'WYVERN', name: '飛龍', price: 5000, tag: '傳說生物', st: [4, 4, 3, 4], evadeBonus: 0.1, arcade: true,
-      desc: '騎上綠色飛龍：近距離的火焰吐息（按住噴火）、會追蹤的火球；鱗片很硬（傷害 -30%）。' },
+      desc: '騎上綠色飛龍：近距離的火焰吐息（按住噴火）、會追蹤的火球；鱗片很硬（傷害 -30%）。追來的飛彈靠近時牠會自己轉頭噴火燒掉（正後方是死角）。' },
     { key: 'SAUCER', name: '外星飛碟', price: 8000, tag: '外星科技', st: [5, 5, 3, 4], evadeBonus: 0.25, arcade: true,
       desc: '從秘密基地「借」來的飛碟：懸停自如，全速可達時速 1,500 公里；內建外星雷射，能量回充很快。' }
   ];
@@ -257,6 +257,7 @@
     if (S.landing) add('落地（' + S.landing.grade + '）', LAND[S.landing.grade] || 0);
     if (S.sideWon) add('完成支線任務 ×' + S.sideWon, S.sideWon * 40);
     if (S.dodged) add('閃過敵方飛彈 ×' + S.dodged, Math.min(S.dodged, 12) * 5);
+    if (S.baitKills) add('借刀殺人 ×' + S.baitKills, S.baitKills * 20);
     if (S.missiles >= 4 && S.missileHits / S.missiles >= 0.6) add('飛彈命中率 ' + Math.round(S.missileHits / S.missiles * 100) + '%', 30);
     const M = w.missionObj, def = w.missionDef;
     if (w.over && w.over.result === 'win') w.fpWin = true;
@@ -269,7 +270,8 @@
     if (sec.isleVisit) add('登陸孤島', 30);
     if (sec.snack) add('烤棉花糖', 20);
     if (sec.tent) add('吹倒帳篷', 5);
-    let total = L.reduce((s, x) => s + x[1], 0);
+    if (S.ffKills) L.push(['誤擊友軍 ×' + S.ffKills, -40 * S.ffKills]);
+    let total = Math.max(0, L.reduce((s, x) => s + x[1], 0));
     const diff = w.settings && w.settings.difficulty, mul = diff === 'ace' ? 1.3 : diff === 'rookie' ? 0.8 : 1;
     if (mul !== 1 && total > 0) { const extra = Math.round(total * (mul - 1)); L.push([(mul > 1 ? '王牌難度 ×1.3' : '新手難度 ×0.8'), extra]); total += extra; }
     const fb = D.up.fpbonus;

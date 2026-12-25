@@ -106,6 +106,7 @@
       this.owner = owner;
       this.target = target || null;
       this.origTarget = this.target;
+      this.firstTarget = this.target;      // 發射時瞄的是誰（之後被誘餌騙走、被別架飛機吸走都不會變）
       this.pos = owner.toWorld(station);
       this.vel = owner.vel.clone();
       if (this.d.seeker === 'ARH') this.vel.addScaled(owner.q.up(), -4);
@@ -158,6 +159,7 @@
         } else if (d.seeker === 'IR') {
           if (this.canSee(tgt, d.range * 1.25)) { this.mode = 'track'; this.known = { pos: tgt.pos.clone(), vel: tgt.vel.clone() }; }
           else { this.mode = 'lost'; this.target = null; }
+          if (this.target === tgt && world && world.seekerCapture) world.seekerCapture(this, dt);
         } else {
           const R = tgt.pos.dist(this.pos);
           if (this.mode === 'datalink') {
@@ -172,6 +174,7 @@
           if (this.mode === 'active') {
             if (this.canSee(tgt, d.active * 1.3)) this.known = { pos: tgt.pos.clone(), vel: tgt.vel.clone() };
             else if (R < 2000) { this.mode = 'lost'; this.target = null; }
+            if (this.target === tgt && world && world.seekerCapture) world.seekerCapture(this, dt);
           }
           void R;
         }
@@ -187,7 +190,12 @@
         if ((tgt.isFlare || tgt.isChaff) && o && o.alive && this.canSee(o, rng) && Math.random() < (ez ? ez.reacq : 0.45)) {
           this.target = o; this.mode = d.seeker === 'IR' ? 'track' : 'active';
           if (ez && world.onReacquire) world.onReacquire(this);
-        } else { this.target = null; this.mode = 'lost'; }
+        } else {
+          // 尋標器不認敵我：誘餌燒完、或原本的目標已經被打掉，視野裡的另一架飛機（不管哪一邊）都可能被咬上
+          const s = world && world.findStray ? world.findStray(this, tgt, o) : null;
+          if (s) { this.target = s; this.origTarget = s; this.mode = d.seeker === 'IR' ? 'track' : 'active'; this.known = { pos: s.pos.clone(), vel: s.vel.clone() }; }
+          else { this.target = null; this.mode = 'lost'; }
+        }
       }
       if (this.known && this.mode !== 'lost') { tp = this.known.pos.clone(); tv = this.known.vel.clone(); }
 
@@ -267,7 +275,12 @@
           return;
         }
       }
-      // ---- 無導引武器：直接撞上車輛、船艦或敵機就引爆 ----
+      // ---- 近炸引信不認敵我：飛行路徑擦過任何一架飛機都會引爆 ----
+      if (!d.dumb && !d.ag && this.t > 1.0 && !this.beaten && !this.dud && world && world.fuzeOther) {
+        const h = world.fuzeOther(this, prev, dt);
+        if (h) { this.pos.copy(h); this.detonate(world, this.target && this.target.pos ? this.target.pos.dist(h) : Infinity); return; }
+      }
+      // ---- 無導引武器：直接撞上車輛、船艦或飛機就引爆 ----
       if (d.dumb && this.t > 0.2 && world && world.dumbHit) {
         const h = world.dumbHit(this, prev);
         if (h) { this.pos.copy(h); this.detonate(world, 0); return; }

@@ -25,6 +25,9 @@
     return p.dist(a.clone().addScaled(ab, t));
   };
 
+  const NECK_ARC = 75 * DEG;                                      // 脖子轉得到的範圍：機頭前方這個角度內
+  const PD = { see: 1400, burn: 420, cool: 2.2, coolRage: 1.4 };   // 轉頭燒飛彈：發現距離、火焰燒得到的距離、燒完一枚的喘息時間
+
   class Dragon extends FL.types2.Scripted {
     constructor(opts) {
       super('NIDHOGG', Object.assign({ side: 'red', callsign: '尼格霍格' }, opts || {}));
@@ -62,8 +65,11 @@
       if (this.look) {
         const want = Vec3.sub(this.look, j).normalize();
         const cosA = want.dot(q.forward());
-        aim = cosA > Math.cos(75 * DEG) ? want : Vec3.lerp(base, want, 0.5).normalize();
+        aim = cosA > Math.cos(NECK_ARC) ? want : Vec3.lerp(base, want, 0.5).normalize();
       }
+      // 頭不是瞬間甩過去的：平滑轉向（轉頭燒飛彈時甩得比較快）
+      if (dt > 0 && this.aimS) aim = Vec3.lerp(this.aimS, aim, 1 - Math.exp(-(this.lookFast ? 12 : 7) * dt)).normalize();
+      this.aimS = aim.clone();
       this.neckJ = [j.clone()]; this.neckD = [];
       for (let i = 0; i < N.n; i++) {
         const f = (i + 1) / N.n;
@@ -151,7 +157,7 @@
       for (let i = 0; i < this.neckD.length; i++) R.drawObject('dg_n' + i, Quat.lookRotation(this.neckD[i], up), this.neckJ[i], 1, tint);
       R.drawObject('dg_head', this.headQ, this.headPos, 1, tint);
       const hinge = this.headPos.clone().add(this.headQ.rotate(new Vec3(0, -2.4, -3)));
-      R.drawObject('dg_jaw', this.headQ.mul(Quat.axisAngle(AX, -P.jaw)), hinge, 1, tint);
+      R.drawObject('dg_jaw', this.headQ.mul(Quat.axisAngle(AX, -Math.max(P.jaw, 0.6 * (P.jawPD || 0)))), hinge, 1, tint);      // jawPD：轉頭燒飛彈時張嘴
       for (let i = 0; i < this.tailD.length; i++) R.drawObject('dg_t' + i, Quat.lookRotation(this.tailD[i], up), this.tailJ[i], 1, tint);
       for (const w of this.wing) {
         R.drawObject(w.sx > 0 ? 'dg_armR' : 'dg_armL', w.qa, w.sh, 1, tint);
@@ -168,7 +174,8 @@
       const c = 0.25 + this.chest * 0.75, pulse = 0.85 + 0.15 * Math.sin(this.t2 * 9);
       parts.push({ p: this.at(0, -9, -15), size: (10 + 22 * this.chest) * pulse, col: [0.75, 0.3, 1, 0.35 * c], add: true });
       if (this.chest > 0.3) parts.push({ p: this.at(0, -10, -14), size: 9 * pulse, col: [1, 0.85, 0.5, 0.6 * this.chest], add: true });
-      if (this.pose.jaw > 0.2) parts.push({ p: this.mouth, size: 6 + 10 * this.pose.jaw, col: [0.85, 0.5, 1, 0.5], add: true });
+      const jw = Math.max(this.pose.jaw, 0.6 * (this.pose.jawPD || 0));
+      if (jw > 0.2) parts.push({ p: this.mouth, size: 6 + 10 * jw, col: [0.85, 0.5, 1, 0.5], add: true });
     }
   }
 
@@ -368,6 +375,7 @@
           break;
         }
       }
+      this.defend(dt, w, rage);
       this.fly(vDes, dt, turn, acc);
       const beat = this.animate(dt, mode);
       ac.buildPose(dt);
@@ -381,6 +389,67 @@
           w.shake = Math.max(w.shake || 0, 1.2); w.sound('hitme');
           w.msg('被尼格霍格的' + (ac.capAt(P.pos).c.name || '身體') + '掃中！', 'alert', 2.5);
         }
+      }
+    }
+
+    /*
+     * 轉頭燒飛彈：導引飛彈飛進 1.4 km、而且在脖子轉得到的範圍（機頭前方 75° 內），牠會把頭甩過去，
+     * 等飛彈進到 420 m 就噴一口冥火把它燒掉。破解方法：
+     *   - 從側後方 / 背後射（脖子轉不過去）
+     *   - 趁牠深吸氣、吐息、吐火球的時候射（嘴巴正忙——這也是胸口弱點露出來的時候）
+     *   - 連射兩枚（燒完一枚要喘 2.2 秒、狂暴後 1.4 秒）
+     * 機砲、火箭、炸彈不受影響。
+     */
+    defend(dt, w, rage) {
+      const ac = this.ac;
+      this.pdCool = Math.max(0, (this.pdCool || 0) - dt);
+      ac.lookFast = false;
+      // 剛噴出去的那口火：持續噴 0.45 秒，頭維持對著飛彈被燒掉的方向
+      if (this.puff && this.puff.t > 0) {
+        const pf = this.puff; pf.t -= dt;
+        const mouth = ac.mouth, n = Math.max(1, Math.round(6 * dt * 60));
+        const core = rage ? [1, 0.45, 0.35, 0.3] : [1, 0.7, 0.4, 0.28], outer = rage ? [0.7, 0.05, 0.15, 0] : [0.45, 0.1, 0.8, 0];
+        for (let i = 0; i < n; i++) {
+          const v = pf.dir.clone().add(new Vec3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).scale(rand(0, 0.1))).normalize().scale(rand(600, 820)).add(ac.vel);
+          w.fx.spawn({ p: mouth.clone().addScaled(pf.dir, rand(0, 8)), v, life: rand(0.5, 0.8), s0: rand(4, 7), s1: rand(26, 44), c0: core, c1: outer, add: true, drag: 0.5, flicker: true });
+        }
+        ac.look = mouth.clone().addScaled(pf.dir, 400); ac.lookFast = true; ac.pose.jawPD = 1;
+        return;
+      }
+      const st = this.st, busy = st === 'inhale' || st === 'breath' || st === 'volley' || st === 'emerge' || (st === 'raid' && this.burnT > 0);
+      let pd = this.pd;
+      if (pd && (!pd.m.alive || busy || pd.m.target !== ac)) pd = this.pd = null;
+      const head = ac.neckJ && ac.neckJ[0] ? ac.neckJ[0] : ac.pos, fwd = ac.q.forward();
+      const inArc = (m) => { const r = Vec3.sub(m.pos, head), R = r.len(); return R < PD.see && r.dot(fwd) / Math.max(R, 1) > Math.cos(NECK_ARC) ? R : 0; };
+      if (!pd && !busy && this.pdCool <= 0) {
+        let best = null, bd = Infinity;
+        for (const m of w.missiles) {
+          if (!m.alive || m.d.dumb || m.target !== ac || m.owner === ac) continue;
+          const R = inArc(m);
+          if (R && R < bd) { bd = R; best = m; }
+        }
+        if (best) pd = this.pd = { m: best, t: 0, react: rage ? 0.22 : 0.4 };
+      }
+      if (!pd) { ac.pose.jawPD = Math.max(0, (ac.pose.jawPD || 0) - dt * 3); return; }
+      pd.t += dt;
+      const m = pd.m;
+      if (!inArc(m)) { this.pd = null; return; }      // 飛彈繞到脖子轉不到的地方了
+      ac.look = m.pos.clone(); ac.lookFast = true;
+      ac.pose.jawPD = Math.min(1, pd.t / Math.max(pd.react, 0.05));
+      if (pd.t < pd.react) return;
+      const mouth = ac.mouth, r = Vec3.sub(m.pos, mouth), R = r.len(), dir = ac.headQ.forward();
+      if (R > PD.burn || r.dot(dir) / Math.max(R, 1) < Math.cos(16 * DEG)) return;     // 還沒進火焰範圍、或頭還沒對準
+      // 一口冥火（火焰在接下來的 0.45 秒持續噴出，見上面）
+      this.puff = { t: 0.45, dir: r.clone().scale(1 / Math.max(R, 1)) };
+      w.fx.explosion(m.pos, m.vel.clone().scale(0.1), 0.6);
+      w.sound('firebreath', { pos: mouth.clone() }); w.sound('boom', { pos: m.pos.clone(), size: 0.6 });
+      m.alive = false; m.result = 'burned'; m.burned = true;
+      this.pd = null; this.pdCool = rage ? PD.coolRage : PD.cool;
+      this.burned = (this.burned || 0) + 1;
+      w.stats.dragonBurns = (w.stats.dragonBurns || 0) + 1;
+      if (m.owner === w.player) {
+        if (this.burned === 1 || this.burned % 4 === 0) w.msg('尼格霍格轉頭一口冥火，把 ' + m.type + ' 燒掉了！從牠側後方、或趁牠吐息時再射', 'warn', 5);
+        else w.msg(m.type + ' 被冥火燒掉了', 'warn', 2.5);
       }
     }
 
