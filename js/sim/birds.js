@@ -69,6 +69,7 @@
       if (!P || w.tutorial || this.count >= this.max) return;
       const agl = P.data.agl;
       if (agl > 3000) return;
+      if (P.onGround || (w.mission && w.mission.hold)) return;      // 還在地面上（開場等起飛、滑跑中）：不在正前方的離場航道上放新的鳥群
       const fw = P.vel.lenSq() > 4 ? Math.atan2(P.vel.x, -P.vel.z) : P.data.hdg;
       for (let tries = 0; tries < 4; tries++) {
         const a = fw + rand(-1.3, 1.3), d = rand(1500, 5500);

@@ -338,14 +338,40 @@
       progress(w) { return w.supply.groundT > 0 ? '整備中 ' + Math.round(w.supply.groundT / 5 * 100) + '%' : (w.player.ctl.throttle > 0.6 ? '把油門收到一半以下' : ''); }
     },
     {
+      title: '起飛', point: 'status', key: 'thr',
+      enter(w) {
+        // 地勤把飛機拖到 36 號跑道頭：之後每次出擊都從這裡開始
+        const P = w.player, A = FL.terrain.AIRPORT;
+        w.tutorialSupply = true;
+        FL.supply.rearm(P, 'ground'); this.fullFuel = true;      // 加滿再出發：滑跑時地勤才不會又跳出來說要整備
+        P.place(new Vec3(0, A.elev + P.t.gearH, 1430), 0, 0, 0, 0, true);
+        P.ctl.speedbrake = false;
+        if (w.ui && w.ui.syncThrottle) w.ui.syncThrottle(0);
+        w.msg('地勤把你拖到 36 號跑道頭', 'info', 4);
+      },
+      text: {
+        k: '最後學<b>起飛</b>——以後每次出擊都從跑道頭開始。按住 <kbd>R</kbd>（或 <kbd>Shift</kbd>）把<b>油門推到底</b>，煞車會自動放開開始滑跑；畫面提示「速度夠了」時輕輕拉桿 <kbd>S</kbd>/<kbd>↓</kbd>，機頭抬起來就離地，<b>起落架會自動收起</b>。',
+        ke: '最後學<b>起飛</b>——以後每次出擊都從跑道頭開始。按住 <kbd>R</kbd>（或 <kbd>Shift</kbd>）把<b>油門推到底</b>，煞車會自動放開開始滑跑；畫面提示「速度夠了」時輕輕拉桿 <kbd>S</kbd>/<kbd>↓</kbd> 就離地。<br>簡易操控：忘了拉也沒關係，飛機會<b>自己抬頭起飛</b>、自動收起落架。',
+        t: '最後學<b>起飛</b>——以後每次出擊都從跑道頭開始。把右邊的<b>油門滑桿推到頂</b>，煞車會自動放開開始滑跑；畫面提示「速度夠了」時把搖桿輕輕<b>往下拉</b>，機頭抬起來就離地，<b>起落架會自動收起</b>。',
+        te: '最後學<b>起飛</b>——以後每次出擊都從跑道頭開始。把右邊的<b>油門滑桿推到頂</b>，煞車會自動放開開始滑跑；畫面提示「速度夠了」時把搖桿輕輕<b>往下拉</b>就離地。<br>簡易操控：忘了拉也沒關係，飛機會<b>自己抬頭起飛</b>、自動收起落架。',
+        g: '最後學<b>起飛</b>——以後每次出擊都從跑道頭開始。把<b>油門推到底</b>，煞車會自動放開開始滑跑；畫面提示「速度夠了」時輕輕拉桿，機頭抬起來就離地，<b>起落架會自動收起</b>。'
+      },
+      check(w) { const P = w.player; return !P.onGround && (P.data.agl || 0) > 60; },
+      progress(w) {
+        const P = w.player;
+        if (!P.onGround) return '離地了！繼續爬升… 高度 ' + Math.round(P.data.agl || 0) + ' m';
+        return P.ctl.throttle < 0.6 ? '把油門推到底' : (P.data.gs || 0) < 3 ? '引擎加速中…' : '滑跑加速中…';
+      }
+    },
+    {
       title: '教學完成', manual: true, last: true,
-      text: '恭喜！你學會了飛行、鎖定、飛彈、機砲、反制，還有<b>空投補給</b>與<b>降落整備</b>。<br>戰鬥中彈藥不夠就呼叫補給；受傷或想全部補滿就用「自動降落」回基地或友軍航艦。<br>接下來進入<b>戰區作戰</b>：所有敵人都在同一個戰區，會依戰況陸續出動。'
+      text: '恭喜！你學會了飛行、鎖定、飛彈、機砲、反制，還有<b>空投補給</b>、<b>降落整備</b>與<b>起飛</b>。<br>戰鬥中彈藥不夠就呼叫補給；受傷或想全部補滿就用「自動降落」回基地或友軍航艦。<br>接下來進入<b>戰區作戰</b>：你會從基地跑道出發，所有敵人都在同一個戰區，依戰況陸續出動。'
     }
   ];
 
   const TUTORIAL = {
     id: 'tutorial', title: '新手教學', tag: '一步步學會飛行與空戰',
-    desc: '跟著提示操作：認識 HUD、滾轉、爬升、轉彎、後燃器，再用雷達鎖定靶機、發射飛彈、用機砲射擊、用熱焰彈甩開飛彈，最後學會呼叫空投補給、自動降落與地勤整備。教學中不會被擊落，墜機也會自動重來。',
+    desc: '跟著提示操作：認識 HUD、滾轉、爬升、轉彎、後燃器，再用雷達鎖定靶機、發射飛彈、用機砲射擊、用熱焰彈甩開飛彈，最後學會呼叫空投補給、自動降落、地勤整備，再從跑道起飛。教學中不會被擊落，墜機也會自動重來。',
     tutorial: true,
     setup(world) {
       const P = new FL.Aircraft('F16', { side: 'blue', callsign: 'VIPER 1', player: true });
@@ -358,7 +384,7 @@
       world.settings.maws = true;
       world.tutorialSupply = false; world.tutorialLand = false;
       this.steps = STEPS.filter(s => !s.touchOnly || (world.ui && world.ui.touch));
-      this.i = -1;
+      this.i = -1; this.fullFuel = false;
       this.next(world);
     },
     next(world) {
@@ -394,7 +420,7 @@
       const P = world.player;
       if (world.over) return;
       if (P.crashed || !P.alive) { this.respawn(world); return; }
-      P.fuel = P.t.fuelMax * 0.8;
+      P.fuel = P.t.fuelMax * (this.fullFuel ? 1 : 0.8);
       for (const a of world.aircraft) if (a.drone) droneFly(a, a.drone.hdg, a.drone.alt, a.drone.speed);
       const s = this.steps[this.i];
       const T = world.tutorial;

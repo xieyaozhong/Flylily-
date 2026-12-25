@@ -171,7 +171,7 @@
     else if (k === 'Tab') { const wn = av.weapon || 'GUN', n = av.count(wn); o.sub = g.hud.wname(wn, true) + (FL.isBeam(wn) ? ' ' : ' ×') + n; o.sc = n === 0 || n === '0' ? RED : GRN; }
     else if (k === 'KeyC') { const n = P.flares || 0, ch = P.chaff || 0; o.sub = 'F' + n + ' C' + ch; if (n <= 0 && ch <= 0) { o.sc = RED; o.dim = true; } else if (n <= 0) o.sc = RED; else if (n <= 8) o.sc = AMB; if (av.missileWarn && P.alive) { o.on = bl ? 1 : 0.15; o.col = RED; o.hot = true; o.alarm = av.missileWarnHot ? 2 : 1; } }
     else if (k === 'KeyN') { const U = w.supply, can = !!(U && U.canCall); o.dim = !can; if (can && (U.needs(P) || w.tutorialSupply)) { o.on = 0.55 + 0.45 * Math.sin(g.time * 4); o.hot = true; o.sub = 'READY'; } else if (U && U.drops && U.drops.length) { o.on = 1; o.dim = false; o.sub = '空投中'; } else if (U && U.cooldown > 0) o.sub = Math.ceil(U.cooldown) + ' s'; }
-    else if (k === 'KeyJ') { const can = P.alive && !P.onGround; o.col = BLU; if (g.autoland) { o.on = 1; o.col = AMB; o.t = '解除降落'; o.sub = 'ACTIVE'; } else { const want = can && (w.tutorialLand || P.ctl.gear || (w.supply && w.supply.needs(P))); o.dim = !can; if (want) { o.on = 0.55 + 0.45 * Math.sin(g.time * 4 + 1); o.hot = true; o.sub = 'READY'; } } }
+    else if (k === 'KeyJ') { const can = P.alive && !P.onGround; o.col = BLU; if (g.autoland) { o.on = 1; o.col = AMB; o.t = '解除降落'; o.sub = 'ACTIVE'; } else { const want = can && !(w.supply && w.supply.toStage) && (w.tutorialLand || P.ctl.gear || (w.supply && w.supply.needs(P))); o.dim = !can; if (want) { o.on = 0.55 + 0.45 * Math.sin(g.time * 4 + 1); o.hot = true; o.sub = 'READY'; } } }
     return o;
   }
 

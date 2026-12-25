@@ -557,7 +557,7 @@
   /* ---------- 掛進戰區作戰 ---------- */
   const T = TH.THEATER, setup0 = T.setup, update0 = T.update, wave0 = T.spawnWave;
   T.setup = function (world) { setup0.call(this, world); init(this, world); };
-  T.update = function (world, dt) { update0.call(this, world, dt); if (!world.over && this.sq) update(this, world, dt); };
+  T.update = function (world, dt) { update0.call(this, world, dt); if (!world.over && this.sq && !this.hold) update(this, world, dt); };      // 還在跑道上等起飛時，支線的時鐘也不走
   // 放走敵方空運：下一波多幾架
   T.spawnWave = function () {
     wave0.call(this);
@@ -571,7 +571,7 @@
     }
     w.msg('敵方增援加入這一波：多了 ' + n + ' 架', 'warn', 4);
   };
-  TH.RULES.push(['支線任務', '開場約 40 秒後開始，之後每隔一分多鐘塔台會呼叫一件突發狀況（一次一件）：護航運輸機、搜救落海飛行員、低空偵察、空中加油；戰況 2 起有巡弋飛彈、無人機蜂群、預警雷達站、飛彈快艇、戰車縱隊；戰況 3 起有空中預警機、敵方王牌、敵方空運。完成有分數與獎勵（基地耐久、備用機、延後敵機），失敗不會直接輸']);
+  TH.RULES.push(['支線任務', '起飛約 40 秒後開始，之後每隔一分多鐘塔台會呼叫一件突發狀況（一次一件）：護航運輸機、搜救落海飛行員、低空偵察、空中加油；戰況 2 起有巡弋飛彈、無人機蜂群、預警雷達站、飛彈快艇、戰車縱隊；戰況 3 起有空中預警機、敵方王牌、敵方空運。完成有分數與獎勵（基地耐久、備用機、延後敵機），失敗不會直接輸']);
 
   FL.sidequests = { Q, ORDER, ACES, init, start, finish, update, info, marks, draw, eligible };
 })(window.FL);

@@ -132,7 +132,7 @@
     const n0 = (w.crNews || []).length; tally(w);
     const nw = (w.crNews || []).slice(n0);
     if (!nw.length) return;
-    for (const x of nw) if (w.msg) w.msg(x.type === 'daily' ? '✔ 每日任務完成：' + x.name + '　+' + num(x.pts) + ' 點' : '🏅 獲得勳章「' + x.name + '」：' + x.desc + '　+' + num(x.pts) + ' 點', 'ok', 7);
+    for (const x of nw) if (w.msg) w.msg(x.type === 'daily' ? '✔ 每日任務完成：' + x.name + '　+' + num(x.pts) + ' 點' : x.type === 'rank' ? '▲ 晉升「' + x.name + '」　+' + num(x.pts) + ' 點' : '🏅 獲得勳章「' + x.name + '」：' + x.desc + '　+' + num(x.pts) + ' 點', 'ok', 7);
     if (w.sound) w.sound('discover');
     H.commit();
   }

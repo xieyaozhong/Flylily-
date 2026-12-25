@@ -9,6 +9,13 @@
 (function (FL) {
   const { Vec3, clamp, rand } = FL;
   const GROUND_T = 5, COOLDOWN = 40, PICK_R = 120;
+  const CLIMB_AGL = 90, CLIMB_PATH = 7 * FL.DEG;            // 簡易操控的起飛：離地後至少保持 7° 爬升，到離地 90 m 為止
+
+  // 抬頭速度：機翼在離地姿態（攻角約 10°）撐得起全機重量的速度，再留一點餘裕
+  function rotateSpeed(ac) {
+    const t = ac.t, cl = t.clA * 10 + (t.clFlap || 0);
+    return Math.sqrt(2 * ac.mass * 9.81 / (1.19 * t.S * Math.max(cl, 0.3))) * 0.9;
+  }
 
   function rearm(ac, kind) {
     for (const s of ac.loadout) s.fired = false;
@@ -55,9 +62,49 @@
       w.sound('lock');
     }
 
+    // 起飛輔助：滑跑到抬頭速度時提醒拉桿；離地爬升後自動收起落架（進階操控只提醒，不代勞）
+    //  簡易操控再多兩件事，由呼叫端（main.js 的輸入處理）照旗標去做：
+    //   autoRotate：過了抬頭速度還沒拉桿，幫忙把機頭帶起來
+    //   autoClimb ：離地後放開搖桿也保持爬升，不會貼著跑道飛
+    takeoff(dt) {
+      const w = this.world, P = w.player, d = P.data, ui = w.ui || {};
+      this.autoRotate = false; this.autoClimb = false;
+      if (!P.alive || P.isJetpack) { this.toStage = 0; return; }
+      if (P.onGround) {
+        const gs = d.gs !== undefined ? d.gs : d.V;
+        if (!(P.ctl.throttle > 0.6 && gs > 12)) { if (gs < 5) this.toStage = 0; return; }
+        this.toAir = 0; this.toGear = false;
+        if (FL.terrain.deckAt && FL.terrain.deckAt(P.pos.x, P.pos.z)) { this.toStage = 4; return; }      // 航艦彈射：不用抬頭提示，離艦後一樣自動收起落架
+        if (!this.toStage || this.toStage === 4) this.toStage = 1;
+        const vr = rotateSpeed(P), cas = d.cas || 0;
+        if (this.toStage === 1 && cas >= vr) {
+          this.toStage = 2;
+          w.msg('速度夠了：輕輕' + (ui.touch ? '把搖桿往下拉' : '拉桿') + '，機頭抬起來就會離地', 'info', 5);
+          w.sound('click');
+        }
+        if (this.toStage === 2 && cas >= vr * 1.12) {
+          this.toStage = 3;
+          if (ui.ctrl === 'easy') w.msg('簡易操控：幫你抬頭起飛', 'dim', 3);
+          else { w.msg('拉桿！再不離地就要衝出跑道了', 'alert', 4); w.sound('rwrNew'); }
+        }
+        this.autoRotate = this.toStage === 3 && ui.ctrl === 'easy';
+      } else if (this.toStage) {
+        const agl = d.agl || 0, deck = this.toStage === 4;
+        this.toAir = (this.toAir || 0) + dt;
+        this.autoClimb = ui.ctrl === 'easy' && agl < CLIMB_AGL;
+        if (!this.toGear && P.ctl.gear && agl > 20 && P.vel.y > 1.5 && this.toAir > 1.5) {
+          this.toGear = true;
+          if (ui.ctrl === 'pro') { if (!deck) w.msg('正爬升：收起落架（' + (ui.touch ? '儀表板的「起落架」' : 'G') + '）', 'info', 5); }
+          else { P.ctl.gear = false; w.sound('gear'); w.msg(deck ? '起落架自動收起' : '離地了！起落架自動收起', 'ok', 3); }
+        }
+        if (this.toAir > 45 || agl >= CLIMB_AGL && (this.toGear || !P.ctl.gear)) { this.toStage = 0; this.autoClimb = false; }
+      }
+    }
+
     update(dt) {
       const w = this.world, P = w.player;
       this.cooldown = Math.max(0, this.cooldown - dt);
+      if (P) this.takeoff(dt);
       if (!P || (w.tutorial && !w.tutorialSupply)) return;
       // ---- 地勤整備 ----
       const onPave = P.alive && P.onGround && FL.terrain.onPavement(P.pos.x, P.pos.z);
@@ -146,5 +193,5 @@
   }
 
   FL.Supply = Supply;
-  FL.supply = { rearm, GROUND_T, COOLDOWN, PICK_R };
+  FL.supply = { rearm, rotateSpeed, GROUND_T, COOLDOWN, PICK_R, CLIMB_PATH };
 })(window.FL);

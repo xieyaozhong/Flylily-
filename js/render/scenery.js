@@ -12,7 +12,7 @@
   put('ap_tower', 300, 230); put('ap_terminal', 380, 236);
   for (let i = 0; i < 3; i++) put('ap_tank', 600 + i * 28, 120);
   for (let i = 0; i < 3; i++) put('ap_shelter', 330, 700 + i * 110, 270);
-  for (const z of [-340, -190, -40, 110]) put('ap_light', 455, z, 270); for (const z of [-260, -20, 200]) put('ap_light', 214, z, 90);
+  for (const z of [-338, -190, -40, 110]) put('ap_light', z < -300 ? 474 : 455, z, 270); for (const z of [-260, -20, 200]) put('ap_light', 214, z, 90);      // 最北那支靠機庫一點，讓出大廳停機位的鏡頭
   put('ap_sock', 62, 1230); put('ap_sock', 62, -1230); put('ap_sock', -58, 0);
   // 停機坪上的戰機（起落架放下）＋地勤作業
   for (let i = 0; i < 3; i++) {
@@ -21,6 +21,12 @@
   }
   put('ap_fuel', 414, -98, 200); put('ap_fire', 322, 196, 0); put('ap_fire', 330, 196, 0); put('ap_jeep', 352, 200, 80); put('ap_jeep', 436, -196, 300); put('ap_cart', 470, -205, 40); put('ap_cart', 474, -201, 90);
   put('ap_crewA', 384, -150, 90); put('ap_crewA', 384, -80, 90); put('ap_crewB', 397, -113, 310); put('ap_crewC', 409, -106, 230); put('ap_crewB', 404.5, -141, 120); put('ap_crewC', 368, 200, 20);
+  // 大廳停機位：1 號機庫（大門開著）正前方。選單畫面把你選的飛機停在這裡展示（main.js）
+  const LOBBY = { x: 436, z: -300, hdg: 270 };
+  put('ap_stand', LOBBY.x, LOBBY.z, LOBBY.hdg);
+  put('ap_crewA', 414.5, -297.5, 96); put('ap_cart', 441, -281, 255); put('ap_crewB', 443.5, -283.5, 200); put('ap_crewC', 438.2, -282.6, 130); put('ap_ladder', 447, -279.5, 30);
+  put('ap_jeep', 466, -322, 240);
+  for (const [dx, dz] of [[-14.6, -9], [-14.6, 9], [14.6, -9], [14.6, 9]]) put('ap_cone', LOBBY.x + dx, LOBBY.z + dz, 0);
   // 樹木：基地外圍的樹林與行道樹（固定亂數，每次都一樣）
   { let s = 7; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; }, T = ['tree_a', 'tree_b', 'tree_c', 'tree_a'];
     for (let i = 0; i < 26; i++) put(T[Math.floor(rnd() * 4)], 575 + rnd() * 150, -420 + i * 21 + rnd() * 12, rnd() * 360, 0, 0.75 + rnd() * 0.5, { far: 2600 });
@@ -36,5 +42,5 @@
       if (o.rig) FL.rigs.draw(R, o.n, o.q, o.p, o.s, WH, o.rig); else R.drawObject(o.n, o.q, o.p, o.s);
     }
   }
-  FL.scenery = { list: L, draw, put };
+  FL.scenery = { list: L, draw, put, LOBBY };
 })(window.FL);
