@@ -35,6 +35,14 @@
       this.weather = FL.weather.WEATHER;
       this.gEffects = this.settings.gEffects;
       this.turb = new Vec3();
+      this.fire = FL.fire ? new FL.fire.Field(this) : null;                       // 森林大火（fire.js）
+      this.props = FL.wreck && FL.scenery ? new FL.wreck.Props(this) : null;      // 打得壞的基地設施（wreck.js）
+    }
+
+    // 爆炸波及場景：基地設施受損、森林起火（hot = 火球之類本來就帶火的）
+    onBlast(pos, R, dmg, owner, wname, ground, hot) {
+      if (this.props) this.props.blast(pos, R, dmg, owner, wname);
+      if (this.fire) { if (hot) this.fire.ignite(pos.x, pos.z, owner, true); else this.fire.blast(pos, R, dmg, owner, ground); }
     }
 
     msg(text, kind = 'info', dur = 3.5) {
@@ -342,7 +350,7 @@
         // 追你的飛彈被別人吸走：算一次閃避
         if (!m.tallied) this.tallyDodge(m);
         m.evadeSaid = true;
-        this.msg('追你的飛彈被 ' + to.callsign + ' 吸走了！', 'ok', 3);
+        if (this.time - (this.strayMsgT || -9) > 2.5) { this.strayMsgT = this.time; this.msg('追你的飛彈被 ' + to.callsign + ' 吸走了！', 'ok', 3); }      // 同時好幾枚只說一次
       } else if (to === P) {
         this.msg((m.owner && m.owner.side === P.side ? '友軍' : '敵方') + '流彈轉向你！' + m.type, 'alert', 4);
         this.sound('launchWarn');
@@ -417,7 +425,7 @@
       if (m.beaten) return;   // 被急轉甩開後的自毀：不造成傷害
       const pl = this.player, hp0 = pl ? pl.hp : 0;
       if (this.birds) this.birds.blast(m.pos, m.d.lethal * 1.5, m.owner === this.player);
-      if (this.onBlast) this.onBlast(m.pos, m.d.lethal, m.d.dmg, m.owner, m.d.rocket || m.d.dumb ? m.d.name : m.type, ground);
+      this.onBlast(m.pos, m.d.lethal, m.d.dmg, m.owner, m.d.rocket || m.d.dumb ? m.d.name : m.type, ground, !!m.d.fireball && (ground || m.pos.y - FL.terrain.surface(m.pos.x, m.pos.z) < 30));
       // 這枚飛彈原本是射向玩家的：之後不管炸到誰，都算玩家「借刀殺人」
       this._bait = !!(pl && m.firstTarget === pl && m.owner !== pl);
       try { this.blastDamage(m, dist, pl, hp0); } finally { this._bait = false; }
@@ -502,7 +510,7 @@
     ffKill(victim, killer, weapon) {
       const P = this.player;
       if (!P || !killer || killer === victim || victim.isKamikaze) return null;
-      const S = this.stats, vn = victim.callsign || victim.t.name, kn = killer.callsign || (killer.t && killer.t.tag) || '';
+      const S = this.stats, vn = victim.callsign || victim.t.name, kn = (killer.isGround && !killer.isBoss && killer.t && killer.t.name) || killer.callsign || (killer.t && killer.t.tag) || '';      // 地面單位用全名（「SA-8 黃蜂防空飛彈車 的 SA-8」）
       if (killer.isBoss || killer.isMonster || victim.isBoss) {
         // Boss 六親不認：牠打下別的飛機（不管哪一邊）也報一聲
         if (!(killer.isBoss || killer.isMonster) || victim === P || victim.isBoss || victim.isGround) return null;
@@ -702,6 +710,8 @@
         const h = u.segHit(from.clone().addScaled(dir, Math.max(0, tc - R)), from.clone().addScaled(dir, Math.min(len, tc + R)));
         if (h) { const d = h.dist(from); if (d <= len) { len = d; hitU = u; hitA = null; hitP = h; } }
       }
+      let hitProp = null;
+      if (this.props) { const pr = this.props.segHit(from, end()); if (pr) { const d = pr.hitAt.dist(from); if (d <= len) { len = d; hitProp = pr; hitA = hitU = null; hitP = pr.hitAt; } } }
       if (!hitP && this.birds && this.birds.flocks.length) {
         const bd = this.birds.hitTest(from, end());
         if (bd) this.birds.kill(bd, ac === this.player, 'gun');
@@ -727,9 +737,13 @@
         this.noteFF(ac, hitU, cfg.name);
         if (hitU.damage(dmg, cfg.name, false, hitP)) this.onGroundKill(hitU, ac, cfg.name);
         if (spark) { if (cfg.kind === 'breath') this.fx.burning(hitP, new Vec3(), false); else this.fx.hitSparks(hitP, new Vec3()); }
-      } else if (spark && len < cfg.range - 5) {
+      } else if (hitProp) {
+        this.props.hurt(hitProp, dmg * (cfg.kind === 'breath' ? 1.6 : 1), ac, cfg.name);
+        if (spark) { if (cfg.kind === 'breath') this.fx.burning(hitP, new Vec3(), false); else this.fx.hitSparks(hitP, new Vec3()); }
+      } else if (len < cfg.range - 5) {
         const p = end();
-        if (FL.terrain.height(p.x, p.z) < 0) this.fx.waterSplash(p); else this.fx.dust(p);
+        if (spark) { if (FL.terrain.height(p.x, p.z) < 0) this.fx.waterSplash(p); else this.fx.dust(p); }
+        if (this.fire) this.fire.heat(p, dt * (cfg.kind === 'breath' ? 2.5 : 0.9), ac);      // 龍焰 / 雷射照在樹林上：燒起來
       }
       // 火焰吐息：往前噴的火焰粒子
       if (cfg.kind === 'breath') {
@@ -795,6 +809,10 @@
         if (!dead && this.birds && this.birds.flocks.length && !b.aaa) {
           const bd = this.birds.hitTest(b.prev, b.pos);
           if (bd) { this.birds.kill(bd, b.owner === this.player, 'gun'); dead = true; }
+        }
+        if (!dead && this.props) {
+          const pr = this.props.segHit(b.prev, b.pos);
+          if (pr) { this.fx.hitSparks(pr.hitAt, new Vec3()); if (b.owner === this.player) this.sound('hit'); this.props.hurt(pr, b.aaa ? b.dmg * 0.2 : b.dmg, b.owner, b.owner.t.gun.name); dead = true; }
         }
         if (!dead) {
           const s = FL.terrain.surface(b.pos.x, b.pos.z);
@@ -872,6 +890,7 @@
           case 'liftoff': if (isP) this.msg('離地', 'dim', 2); break;
           case 'evaded': if (isP) { this.msg('閃避成功！' + (ev.cause || '飛彈') + ' 在身後爆炸', 'ok', 3); this.sound('whoosh'); } break;
           case 'crash':
+            if (!ac.isSanta && !ac.isEagle) this.onBlast(ac.pos, ac.isDragon ? 90 : 32, ac.isDragon ? 260 : 150, ac.killer || null, '墜機', true, ac.isDragon);
             if (ac.isUFO) { this.fx.alienBlast(ac.pos, null); this.msg('UFO 殘骸墜地……現場已被不明人士封鎖', 'dim', 5); break; }
             if (ac.isDragon) {
               this.fx.groundImpact(ac.pos, 3); this.fx.explosion(ac.pos, null, 2);
@@ -984,6 +1003,8 @@
       if (this.bossShots.length) FL.bosses.updateShots(this, dt);
       if (this.birds && this.player) this.birds.update(dt);
       if (this.supply) this.supply.update(dt);
+      if (this.props) this.props.update(dt);
+      if (this.fire) this.fire.update(dt);
       if (FL.secrets && !this.isDemo && !this.tutorial && this.player) { FL.secrets.update(this, dt); if (FL.wonders) FL.wonders.update(this, dt); }
       this.updateBullets(dt);
       this.updateCM(dt);

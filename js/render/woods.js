@@ -76,7 +76,7 @@
       const at = (dx, dz) => { const u = clamp(dx / st, 0, n - 1e-4), v = clamp(dz / st, 0, n - 1e-4), i = Math.floor(u), j = Math.floor(v), fx = u - i, fz = v - j, k = j * (n + 1) + i, a = H[k], b = H[k + 1], c = H[k + n + 1], d = H[k + n + 2]; let gx, gz, h; if ((gi + i + gj + j) & 1) { if (fx + fz < 1) { gx = b - a; gz = c - a; h = a + gx * fx + gz * fz; } else { gx = d - c; gz = d - b; h = d - gx * (1 - fx) - gz * (1 - fz); } } else if (fz > fx) { gz = c - a; gx = d - c; h = a + gz * fz + gx * fx; } else { gx = b - a; gz = d - b; h = a + gx * fx + gz * fz; } sl = 1 - 1 / Math.sqrt(1 + (gx * gx + gz * gz) / (st * st)); return h; };
       const ex = noGo().filter(e => Math.abs(e[0] - x0 - CELL / 2) < e[2] + CELL / 2 && Math.abs(e[1] - z0 - CELL / 2) < e[2] + CELL / 2), out = [], VL = [];
       for (let a = Math.floor(x0 / 380); a <= Math.floor((x0 + CELL) / 380); a++) for (let b = Math.floor(z0 / 260); b <= Math.floor((z0 + CELL) / 260); b++) { const v = village(a, b); if (v) { VL.push([(a + 0.5) * 380, (b + 0.5) * 260]); for (const [sp, x, z, yaw, s] of v) if (x >= x0 && x < x0 + CELL && z >= z0 && z < z0 + CELL) out.push([sp, x - x0, at(x - x0, z - z0), z - z0, s, Math.cos(yaw), Math.sin(yaw), 0.90 + 0.2 * h2(Math.round(x), Math.round(z), 1), 0]); } }
-      const g = CELL / GN, base = Math.abs(x0) < 1100 && Math.abs(z0) < 2200, K = this.conf.k;
+      const g = CELL / GN, base = Math.abs(x0) < 1100 && Math.abs(z0) < 2200, K = this.conf.k, FR = FL.fire && FL.fire.active && FL.fire.active.nBurnt ? FL.fire.active : null;
       for (const id of PERM) {
         const ix = id % GN, iz = (id / GN) | 0, A = ci * GN + ix, B = cj * GN + iz, dx = (ix + 0.08 + 0.84 * h2(A, B, 1)) * g, dz = (iz + 0.08 + 0.84 * h2(A, B, 2)) * g, x = x0 + dx, z = z0 + dz, h = at(dx, dz);
         if (h < 5 || h > 2050 || (base && Math.abs(x) < 780 && Math.abs(z) < 1900) || (Math.abs(x) < 170 && Math.abs(z) < 5600)) continue;
@@ -85,7 +85,9 @@
         if (r < f * 0.95 * K) s = 1.00 + 0.80 * h2(A, B, 4); else if (f < 0.3) { const fa = farmAt(x, z, h); if (fa > 0.5) { const u = ((x / 380) % 1 + 1) % 1 * 380, v = ((z / 260) % 1 + 1) % 1 * 260, e = Math.min(u, 380 - u, v, 260 - v); if (e < 6.5 && r < 0.62 * K) s = 0.44 + 0.46 * h2(A, B, 4); else if (r > 0.9985) s = 0.9 + 0.5 * h2(A, B, 4); } else if (r > 0.9925 && sl < 0.25 && h < 1500) s = 0.7 + 0.7 * h2(A, B, 4); }
         if (!s) continue;
         const pine = smoothstep(420, 1050, h + (n2 - 0.5) * 900) > h2(A, B, 5), sp = pine ? (h > 1500 + 260 * h2(A, B, 6) ? 3 : 2) : h2(A, B, 6) < 0.6 ? 0 : 1, yaw = h2(A, B, 7) * 6.2832;
-        out.push([sp, dx, h - 0.25 - sl * 2.2, dz, s, Math.cos(yaw), Math.sin(yaw), 0.80 + 0.42 * h2(A, B, 8), (h2(A, B, 9) - 0.5) * 2]);
+        let tint = 0.80 + 0.42 * h2(A, B, 8);
+        if (FR && sp < 4 && FR.state(x, z) === 2) { if (h2(A, B, 12) < 0.45) continue; tint = 0.10 + 0.06 * h2(A, B, 13); s *= 0.78; }      // 燒過的森林：剩下一半焦黑的枯樹
+        out.push([sp, dx, h - 0.25 - sl * 2.2, dz, s, Math.cos(yaw), Math.sin(yaw), tint, (h2(A, B, 9) - 0.5) * 2]);
       }
       if (!out.length) return empty;
       // 依種類分組；遠景用的緩衝含遠景倍率
@@ -102,6 +104,10 @@
     prepare() {
       const R = this.R, q = R.qName; this.lists.length = 0; this.farL.length = 0; this.near = 0; this.ok = false; if (!this.on || this.off) return;
       if (this.q !== q) { this.reset(); this.q = q; this.conf = CONF[q] || CONF.med; }
+      // 森林大火：換了世界（有燒過的）整個重來；有格子剛燒完就重做那一塊
+      const FR = FL.fire ? FL.fire.active : null;
+      if (FR !== this.fireF) { if ((this.fireF && this.fireF.nBurnt) || (FR && FR.nBurnt)) this.reset(); this.fireF = FR; }
+      if (FR && FR.dirtyChunks.length) { for (const k of FR.dirtyChunks) { const c = this.map.get(k); if (c !== undefined) { if (c.buf) this.gl.deleteBuffer(c.buf); this.map.delete(k); } } FR.dirtyChunks.length = 0; }
       const C = this.conf, cp = R.cam.pos, RR = C.R, t0 = performance.now(); this.frame++;
       if (cp.y > 2300 + RR) return;
       const ci = Math.floor(cp.x / CELL), cj = Math.floor(cp.z / CELL), m = Math.ceil(RR / CELL), L = this._L || (this._L = []), miss = this._M || (this._M = []); L.length = 0; miss.length = 0;

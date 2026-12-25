@@ -271,6 +271,7 @@
     if (sec.snack) add('烤棉花糖', 20);
     if (sec.tent) add('吹倒帳篷', 5);
     if (S.ffKills) L.push(['誤擊友軍 ×' + S.ffKills, -40 * S.ffKills]);
+    if (S.wrecked) L.push(['炸毀自家基地設施 ×' + S.wrecked, -Math.min(150, 10 * S.wrecked)]);
     let total = Math.max(0, L.reduce((s, x) => s + x[1], 0));
     const diff = w.settings && w.settings.difficulty, mul = diff === 'ace' ? 1.3 : diff === 'rookie' ? 0.8 : 1;
     if (mul !== 1 && total > 0) { const extra = Math.round(total * (mul - 1)); L.push([(mul > 1 ? '王牌難度 ×1.3' : '新手難度 ×0.8'), extra]); total += extra; }

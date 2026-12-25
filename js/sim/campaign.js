@@ -43,7 +43,10 @@
     ['巨怪觸手', '巨怪出現後，每 9–14 秒從海中竄出觸手：在低空（900 m 以下）飛越海面的飛機前方，或船艦旁邊；可以打斷（巨怪 −40）'],
     ['熔岩巨人', '戰況 6，或擊敗深海巨怪後；從東南山區走向基地，走到就基地全毀'],
     ['巨龍「尼格霍格」（真・最終 Boss）', '擊倒熔岩巨人約 6 秒後，從牠倒下的地方破土而出。擊敗牠才算戰區勝利；你離牠超過 8 km 時（或每 4 次攻擊一次）會飛去焚燒基地，每秒基地耐久 −3%'],
-    ['巨鷹王（隱藏 Boss）', '任何時候累計擊落 20 隻鳥（機砲、飛彈爆炸、鳥擊都算）就會現身；擊敗後再擊落 30 隻鳥會再出現']
+    ['巨鷹王（隱藏 Boss）', '任何時候累計擊落 20 隻鳥（機砲、飛彈爆炸、鳥擊都算）就會現身；擊敗後再擊落 30 隻鳥會再出現'],
+    ['流彈不分敵我', '飛彈會被擋在中間的飛機吸走，敵機可能打下自己人（借刀殺人：半價計分）；你也打得到友軍（−100 分）。尼格霍格會轉頭燒掉正面射來的飛彈——從側後方、或趁牠吐息時射'],
+    ['打得壞的基地', '機庫、塔台、油槽、停著的戰機、車輛都打得壞，油槽和彈藥車會殉爆；設施被毀扣基地耐久（自己炸的還扣分）。基地耐久下降時，基地裡真的會有東西被炸掉'],
+    ['森林大火', '爆炸、墜機、火球、龍焰落在樹林裡會起火，順風蔓延、燒成焦土；火場裡的車輛會被燒壞，低空穿越會被烤傷']
   ];
   const LEVEL_RULE = '戰況等級依時間或分數升級（先到者）：2 級 2.5 分鐘 / 300 分、3 級 6 分鐘 / 900 分、4 級 10 分鐘 / 1,800 分、5 級 14 分鐘 / 2,800 分、6 級 20 分鐘 / 4,200 分（新手難度時間 ×1.35、王牌 ×0.75）。';
 
@@ -337,7 +340,7 @@
       }
       if (this.cvn && !this.cvn.alive && !this.cvnLost) {
         this.cvnLost = true; this.base = Math.max(0, this.base - 20);
-        w.msg('友軍航艦被擊沉了！基地耐久 ' + this.base + '%', 'alert', 6);
+        w.msg('友軍航艦被擊沉了！基地耐久 ' + Math.round(this.base) + '%', 'alert', 6);
       }
       // 轟炸機
       if (this.level >= 4) {
@@ -352,7 +355,7 @@
             this.base = Math.max(0, this.base - 30);
             for (let i = 0; i < 6; i++) w.fx.groundImpact(new Vec3(rand(-500, 700), FL.terrain.surface(0, 0), rand(-1400, 1400)), 1.3);
             w.sound('boom', { pos: new Vec3(0, 30, 0), size: 2 });
-            w.msg(b.callsign + ' 對基地投彈！基地耐久 ' + this.base + '%', 'alert', 5);
+            w.msg(b.callsign + ' 對基地投彈！基地耐久 ' + Math.round(this.base) + '%', 'alert', 5);
             const ai = w.ai.get(b); if (ai) { ai.route = [new Vec3(b.pos.x, 0, -120000)]; ai.i = 0; }
           }
           const ahead = this.bomberWarn || {};
@@ -371,7 +374,7 @@
       // 深海巨怪
       if (this.level >= 5 && !this.monster) this.spawnMonster();
       for (const s of this.ships) {
-        if (!s.alive && !s.counted) { s.counted = true; this.base = Math.max(0, this.base - 15); w.msg(s.callsign + ' 被拖入海底！基地耐久 ' + this.base + '%', 'alert', 5); }
+        if (!s.alive && !s.counted) { s.counted = true; this.base = Math.max(0, this.base - 15); w.msg(s.callsign + ' 被拖入海底！基地耐久 ' + Math.round(this.base) + '%', 'alert', 5); }
       }
       // 熔岩巨人（最終 Boss）
       if (!this.giant && (this.level >= 6 || (this.monster && !this.monster.alive))) this.spawnGiant();

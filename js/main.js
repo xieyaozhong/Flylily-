@@ -327,7 +327,7 @@
     const mm = Math.floor(S.flight / 60), ss = Math.floor(S.flight % 60);
     const rows = [
       ['任務', game.mission.title],
-      ...(w.theater ? [['分數', w.theater.score.toLocaleString()], ['戰況等級', w.theater.level + ' / 6'], ['基地耐久', w.theater.base + '%'], ['剩餘備用機', String(w.theater.lives)], ...(w.theater.save ? [['開局', FL.theater.SAVES[w.theater.save].title]] : [])] : []),
+      ...(w.theater ? [['分數', w.theater.score.toLocaleString()], ['戰況等級', w.theater.level + ' / 6'], ['基地耐久', Math.round(w.theater.base) + '%'], ['剩餘備用機', String(w.theater.lives)], ...(w.theater.save ? [['開局', FL.theater.SAVES[w.theater.save].title]] : [])] : []),
       ['飛行時間', mm + ':' + String(ss).padStart(2, '0')],
       ['擊落', String(S.kills - (S.groundKills || 0))],
       ['飛彈 發射 / 命中', S.missiles + ' / ' + S.missileHits],
@@ -728,6 +728,9 @@
   function drawScene(w, o) {
     const R = game.renderer, dt = game.lastDt || 0.016;
     R.beginObjects();
+    // 這個世界的損壞狀態與火場（大廳的示範世界永遠完好）
+    FL.scenery.state = w && !w.isDemo && w.props ? w.props : null;
+    if (FL.fire) FL.fire.active = w && !w.isDemo && w.fire && w.fire.st ? w.fire : null;
     FL.scenery.draw(R);
     FL.secrets.draw(R, w && !w.isDemo ? w : null, w ? w.time : game.time);
     FL.wonders.draw(R, w && !w.isDemo ? w : null, w ? w.time : game.time);
@@ -878,6 +881,7 @@
       for (const sh of w.bossShots) if (sh.kind === 'water') { parts.push({ p: sh.pos, size: 9, col: [0.45, 0.85, 1, 0.7], add: true }); parts.push({ p: sh.pos, size: 4, col: [0.95, 1, 1, 0.95], add: true }); }
       if (w.supply) for (const d of w.supply.drops) if (Math.floor(game.time * 2.5) % 2) parts.push({ p: d.pos.clone().add(new Vec3(0, 1.4, 0)), size: 2.6, col: [0.6, 1, 0.65, 1], add: true });
     }
+    if (w && !w.isDemo && w.fire) w.fire.glow(parts, game.renderer.cam.pos);
     FL.secrets.glow(parts, w && !w.isDemo ? w : null, w ? w.time : game.time, game.renderer.cam.pos);
     FL.wonders.glow(parts, w && !w.isDemo ? w : null, w ? w.time : game.time, game.renderer.cam.pos);
     runwayLights(parts);

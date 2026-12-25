@@ -149,6 +149,8 @@ void main() {
   function terrainFS(deriv, low, shadow) {
     return (deriv ? '#extension GL_OES_standard_derivatives : enable\n' : '#define fwidth(x) (vec2(0.05))\n') + (low ? '#define LOWQ 1\n' : '') + PREC + COMMON + (shadow ? FL.shaders.SHADOW : FL.shaders.NOSHADOW) + `
 uniform sampler2D uNoise;
+uniform sampler2D uBurn;     // 森林大火的燒痕圖：r = 焦黑程度、a = 正在燒的火光（fire.js）
+uniform vec4 uBurnMap;       // xy = 圖的原點（世界座標）、z = 1 / 邊長、w = 有沒有這張圖
 uniform float uTime;
 uniform float uCloudCover;
 uniform float uCloudMid;
@@ -247,6 +249,9 @@ void main() {
   // 森林樹冠斑駁：遠處用 16m 格狀明暗表現樹冠顆粒感
   float canopy = mix(texture2D(uNoise, w / 73.0).g, thash(floor(w / 16.0)), smoothstep(1300.0, 2600.0, dist)) * 0.6 + n3 * 0.4; // 近處有立體樹，不需要方格
   col = mix(col, mix(vec3(0.09, 0.16, 0.08), vec3(0.24, 0.34, 0.16), canopy), forest * (0.55 + 0.45 * micro));
+  vec2 burn = vec2(0.0);
+  if (uBurnMap.w > 0.5) { vec4 bt = texture2D(uBurn, (w - uBurnMap.xy) * uBurnMap.z); burn = vec2(bt.r, bt.a); }
+  col = mix(col, vec3(0.055, 0.048, 0.042) * (0.65 + 0.7 * n3), burn.x * 0.93);      // 焦土
   vec3 rock = mix(vec3(0.40, 0.37, 0.33), vec3(0.56, 0.53, 0.49), n2);
   rock *= 1.0 + (0.12 * sin(vH * 0.045 + n2 * 5.0 + n1 * 16.0) - 0.07) * (1.0 - smoothstep(2500.0, 11000.0, dist)); // 岩層條紋（遠處淡出，避免整齊橫紋）
   rock = mix(rock, vec3(0.60, 0.57, 0.50), smoothstep(0.18, 0.30, slope) * (1.0 - smoothstep(0.38, 0.52, slope)) * 0.35); // 碎石坡
@@ -332,7 +337,7 @@ void main() {
 #endif
   }
   // 水面倒映的天空已經是當下天色，不再套一次夜色
-  gl_FragColor = vec4(fogOnly(todAt(lit, vRel) + refl * wk, vRel), 1.0);
+  gl_FragColor = vec4(fogOnly(todAt(lit, vRel) + refl * wk + vec3(1.0, 0.36, 0.07) * burn.y * (0.30 + 0.45 * n3) * (1.0 - wk), vRel), 1.0);      // 火場的地面火光（夜裡也看得到）
 }`;
   }
 
