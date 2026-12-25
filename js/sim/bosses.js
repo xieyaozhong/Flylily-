@@ -116,16 +116,26 @@
       if (P) s.closest = Math.min(s.closest || 1e9, s.pos.dist(P.pos));
       let dead = s.t > s.life;
       if (dead && world.shotLog) world.shotLog.push(s.closest);
-      // 打其他單位（巨怪對船艦 / 其他飛機開火）
-      const T = s.target;
-      if (!dead && T && T !== P && T.alive) {
-        const hitT = T.isGround ? T.distTo(s.pos) < s.r + 6 : !!FL.weapons.segSphere(s.prev, s.pos, T.pos, s.r + 9);
-        if (hitT) {
+      // 打其他單位（巨怪對船艦開火）
+      const T = s.target, wn = s.kind === 'rock' ? '巨石' : s.kind === 'fire' ? '冥火球' : '水彈', cause = s.kind === 'water' ? '巨怪水彈' : wn;
+      if (!dead && T && T !== P && T.alive && T.isGround) {
+        if (T.distTo(s.pos) < s.r + 6) {
           dead = true;
           world.fx.waterSplash(s.pos); world.fx.explosion(s.pos, null, 0.4);
-          if (T.isGround) { if (T.damage(s.dmg * 1.5, '巨怪水彈') && world.onGroundKill) world.onGroundKill(T, s.owner, '水彈'); }
-          else { const was = T.alive; T.damage(s.dmg, '巨怪水彈'); if (was && !T.alive) world.onKill(T, s.owner || { t: { gun: { name: '水彈' } } }, '巨怪水彈'); }
+          if (T.damage(s.dmg * 1.5, cause) && world.onGroundKill) world.onGroundKill(T, s.owner, wn);
         }
+      }
+      // 投射物不認人：指定的目標以外，剛好擋在路上的飛機（不分敵我）一樣會被砸中
+      if (!dead) for (const a of world.aircraft) {
+        if (a === P || a === s.owner || !a.alive || a.crashed || a.hidden || (a !== T && (a.easter || a.invulnerable))) continue;
+        if (Math.abs(a.pos.x - s.pos.x) > 500 || Math.abs(a.pos.y - s.pos.y) > 500 || Math.abs(a.pos.z - s.pos.z) > 500) continue;
+        if (!(a.segHit ? a.segHit(s.prev, s.pos) : FL.weapons.segSphere(s.prev, s.pos, a.pos, s.r + 9))) continue;
+        dead = true;
+        if (s.kind === 'water') world.fx.waterSplash(s.pos);
+        world.fx.explosion(s.pos, null, s.kind === 'water' ? 0.4 : 0.7);
+        const was = a.alive; a.damage(s.dmg, cause);
+        if (was && !a.alive) world.onKill(a, s.owner || { t: { gun: { name: wn } } }, wn);
+        break;
       }
       if (!dead && P && P.alive && FL.weapons.segSphere(s.prev, s.pos, P.pos, s.r + (s.kind === 'rock' ? 8 : 7))) {
         dead = true;

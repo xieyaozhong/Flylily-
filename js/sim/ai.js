@@ -12,13 +12,13 @@
   const SKILLS = {
     rookie: { stick: 0.58, react: 1.15, aim: 0.030, cm: 0.7, cmGap: [0.65, 1.05], maws: 2500, fire: 0.45, gun: 600, notch: false, label: '新手',
       shotDelay: [1.6, 2.8], irFrac: 0.65, rdFrac: 0.62, irCd: 11, rdCd: 20, salvoCap: 1, salvoGap: 4.5,
-      crank: 0, energyFloor: 148, egressHp: 42, burst: [0.35, 1.6], think: 0.34 },
+      crank: 0, energyFloor: 148, egressHp: 42, burst: [0.35, 1.6], think: 0.34, disc: 0.35 },
     veteran: { stick: 0.82, react: 0.55, aim: 0.013, cm: 0.9, cmGap: [0.45, 0.75], maws: 5000, fire: 0.7, gun: 830, notch: true, label: '老手',
       shotDelay: [0.7, 1.3], irFrac: 0.75, rdFrac: 0.70, irCd: 8, rdCd: 15, salvoCap: 2, salvoGap: 2.6,
-      crank: 0.65, energyFloor: 168, egressHp: 28, burst: [0.7, 0.9], think: 0.27 },
+      crank: 0.65, energyFloor: 168, egressHp: 28, burst: [0.7, 0.9], think: 0.27, disc: 0.8 },
     ace: { stick: 0.97, react: 0.3, aim: 0.006, cm: 0.97, cmGap: [0.35, 0.6], maws: 8000, fire: 0.9, gun: 980, notch: true, label: '王牌',
       shotDelay: [0.3, 0.7], irFrac: 0.85, rdFrac: 0.78, irCd: 6, rdCd: 12, salvoCap: 2, salvoGap: 1.9,
-      crank: 1, energyFloor: 186, egressHp: 16, burst: [1.1, 0.55], think: 0.22 }
+      crank: 1, energyFloor: 186, egressHp: 16, burst: [1.1, 0.55], think: 0.22, disc: 0.97 }
   };
 
   // 機砲前置點（考慮彈道下墜與相對速度）
@@ -274,6 +274,20 @@
       world.aiSalvoT[this.ac.side] = world.time;
     }
 
+    // 射擊紀律：射界裡（瞄準線 cone 弧度內、range 公尺內）有沒有自己人。
+    // 子彈和飛彈都不認敵我——王牌看到自己人擋在前面會忍住不開火，新手常常照打不誤（sk.disc = 忍住的機率）
+    friendInFire(world, dir, range, cone) {
+      const ac = this.ac, tg = this.target;
+      for (const a of world.aircraft) {
+        if (a === ac || a === tg || !a.alive || a.crashed || a.side !== ac.side) continue;
+        const dx = a.pos.x - ac.pos.x, dy = a.pos.y - ac.pos.y, dz = a.pos.z - ac.pos.z, R = Math.hypot(dx, dy, dz);
+        if (R > range || R < 5) continue;
+        const ang = Math.acos(clamp((dx * dir.x + dy * dir.y + dz * dir.z) / R, -1, 1));
+        if (ang < Math.max(cone, Math.atan2(a.t.radius * 1.5, R))) return a;
+      }
+      return null;
+    }
+
     tryWeapons(dt, world, R, off) {
       const ac = this.ac, tg = this.target, sk = this.sk, t = this.time;
       const irType = ac.loadout.find(s => !s.fired && FL.MISSILES[s.type].seeker === 'IR');
@@ -298,6 +312,8 @@
       }
       if (t < this.shotAt) return;
       if (!this.salvoOK(world, tg)) { this.shotAt = t + 0.4; return; }
+      // 自己人擋在飛彈和目標之間：有紀律的飛行員會等（飛彈的尋標器可能改咬擋在中間的那一架）
+      if (R > 1 && this.friendInFire(world, Vec3.sub(tg.pos, ac.pos).scale(1 / R), R, 5 * DEG) && Math.random() < sk.disc) { this.shotAt = t + rand(0.8, 1.6); this.held = (this.held || 0) + 1; return; }
       world.launchMissile(ac, want.st, tg);
       this.noteLaunch(world);
       this.shotAt = null;
@@ -344,11 +360,16 @@
           this.burstOn = !this.burstOn;
           this.burstT = this.burstOn ? sk.burst[0] * rand(0.7, 1.3) : sk.burst[1] * rand(0.7, 1.4);
           this.aimErr = new Vec3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).scale(sk.aim);
+          this.discRoll = Math.random();
         }
         aimDir = lead.dir.clone().add(this.aimErr).normalize();
         if (closure > 120) { vT = Math.max(tg.data.V, 170); ac.ctl.speedbrake = true; }
         const err = FL.angleBetween(aimDir, fwd);
-        if (this.burstOn && R < sk.gun && err < 1.5 * DEG && ac.gunRounds > 0) ac.trigger = true;
+        if (this.burstOn && R < sk.gun && err < 1.5 * DEG && ac.gunRounds > 0) {
+          // 自己人在射界裡（目標前後都算——子彈會飛過頭）：這次點放擲到「守紀律」就不扣扳機
+          if (!((this.discRoll || 0) < sk.disc && this.friendInFire(world, fwd, R + 600, 2.5 * DEG))) ac.trigger = true;
+          else this.held = (this.held || 0) + 1;
+        }
       } else if (this.maneuver === 'break') {
         // 被咬尾：持續急轉＋垂直分量（方向固定一段時間，不亂抖）
         const side = new Vec3(-losN.z, 0, losN.x).scale(this.maneuverSide || 1);

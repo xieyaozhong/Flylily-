@@ -256,9 +256,10 @@
     findSeekerTarget(m) {
       const fwd = m.vel.clone().normalize();
       let best = null, bd = Infinity;
+      // 尋標器不認敵我：沒鎖定就射出去的飛彈，會咬上視野裡最近的目標——不管是哪一邊的
       if (m.d.seeker === 'EO') {
         for (const u of this.ground) {
-          if (!u.alive || u.side === m.owner.side) continue;
+          if (!u.alive || u === m.owner || u.hidden) continue;
           const los = Vec3.sub(u.pos, m.pos), R = los.len();
           if (R > m.d.range || FL.angleBetween(los, fwd) > 8 * DEG) continue;
           if (R < bd) { bd = R; best = u; }
@@ -266,7 +267,7 @@
         return best;
       }
       for (const a of this.aircraft) {
-        if (!a.alive || a.side === m.owner.side) continue;
+        if (!a.alive || a === m.owner || a.crashed || a.hidden || this.neutral(a, m.owner)) continue;
         const los = Vec3.sub(a.pos, m.pos);
         const R = los.len();
         const ang = FL.angleBetween(los, fwd);
@@ -278,11 +279,108 @@
       return best;
     }
 
-    // 無導引武器的碰撞：這一步的飛行路徑有沒有穿過敵方車輛、船艦或飛機
+    // 不會被流彈咬上的中立單位（彩蛋、打不壞的加油機…）：對方陣營本來就能鎖定的不算
+    neutral(a, by) { return !!(a.invulnerable || a.isHero || (a.easter && !(by && by.side !== a.side && (a.isUFO || a.isSanta)))); }
+
+    // Boss 不會被自己那一邊的飛彈炸傷（擋得住，但打不痛）——免得最終 Boss 被敵軍的流彈收掉、功勞不算你的
+    bossKin(a, by) { return !!(a.isBoss && by && by !== this.player && by.side === a.side); }
+
+    // 追蹤途中被「吸走」：另一架飛機剛好擋在飛彈和目標之間（視線幾乎重疊、而且比較近），
+    // 尋標器分不出敵我，有機會改咬它。抗干擾能力好的新型飛彈比較不會認錯。
+    seekerCapture(m, dt) {
+      const T = m.target;
+      if (!T || T.isGround || T.isFlare || T.isChaff || m.dud || m.t < 0.8) return;
+      m.capT = (m.capT || 0) - dt;
+      if (m.capT > 0) return;
+      m.capT = 0.1;
+      const ir = m.d.seeker === 'IR', cone = (ir ? 4 : 3) * DEG;
+      const lx = T.pos.x - m.pos.x, ly = T.pos.y - m.pos.y, lz = T.pos.z - m.pos.z, RT = Math.hypot(lx, ly, lz);
+      if (RT < 200) return;                                   // 末段已經咬死，不會再換目標
+      let best = null, ba = cone;
+      for (const a of this.aircraft) {
+        if (a === T || a === m.owner || !a.alive || a.crashed || a.hidden || this.neutral(a)) continue;
+        const dx = a.pos.x - m.pos.x, dy = a.pos.y - m.pos.y, dz = a.pos.z - m.pos.z, R = Math.hypot(dx, dy, dz);
+        if (R > RT - 60 || R < 80) continue;
+        const ang = Math.acos(clamp((dx * lx + dy * ly + dz * lz) / (R * RT), -1, 1));
+        if (ang >= ba) continue;
+        if (ir && R > this.irAcqRange(m, a, m.d.range)) continue;
+        ba = ang; best = a;
+      }
+      if (!best) return;
+      const rate = (ir ? 1.5 : 0.9) * (1 - 0.6 * (m.d.ccm || 0)) * (1 - ba / cone);
+      if (Math.random() > rate * 0.1) return;
+      this.onStray(m, T, best, 'capture');
+      m.target = best; m.origTarget = best;
+      m.known = { pos: best.pos.clone(), vel: best.vel.clone() };
+    }
+
+    // 誘餌燒完、或目標已經被打掉：尋標視野裡最近的另一架飛機（不管哪一邊）可能被它咬上。
+    // orig 是原本的目標——它已經照難度擲過「重新捕獲」的骰子，這裡不會再給第二次機會。
+    findStray(m, old, orig) {
+      if (m.d.seeker === 'EO' || m.dud || (m.strays || 0) >= 2 || !(old && (old.isFlare || old.isChaff || old.t))) return null;
+      if (old.isGround || Math.random() > 0.5) return null;
+      const fwd = m.vel.clone().normalize(), ir = m.d.seeker === 'IR';
+      let best = null, bd = Infinity;
+      for (const a of this.aircraft) {
+        if (a === old || a === orig || a === m.owner || !a.alive || a.crashed || a.hidden || this.neutral(a)) continue;
+        const los = Vec3.sub(a.pos, m.pos), R = los.len(), ang = FL.angleBetween(los, fwd);
+        if (ir) { if (ang > 20 * DEG || R > this.irAcqRange(m, a, m.d.range)) continue; }
+        else if (ang > 22 * DEG || R > m.d.active) continue;
+        if (R < bd) { bd = R; best = a; }
+      }
+      if (best) { m.strays = (m.strays || 0) + 1; this.onStray(m, old, best, 'stray'); }
+      return best;
+    }
+
+    // 飛彈換了目標：和玩家有關的才說
+    onStray(m, from, to, how) {
+      const P = this.player;
+      this.stats.strays = (this.stats.strays || 0) + 1;
+      if (!P) return;
+      const friend = (a) => a && a.side === P.side && a !== P;
+      if (from === P) {
+        // 追你的飛彈被別人吸走：算一次閃避
+        if (!m.tallied) this.tallyDodge(m);
+        m.evadeSaid = true;
+        this.msg('追你的飛彈被 ' + to.callsign + ' 吸走了！', 'ok', 3);
+      } else if (to === P) {
+        this.msg((m.owner && m.owner.side === P.side ? '友軍' : '敵方') + '流彈轉向你！' + m.type, 'alert', 4);
+        this.sound('launchWarn');
+      } else if (m.owner === P) {
+        if (friend(to)) { this.msg('⚠ 你的 ' + m.type + ' 咬上了友軍 ' + to.callsign + '！', 'alert', 5); this.sound('launchWarn'); }
+        else this.msg(m.type + ' 改追 ' + to.callsign, 'dim', 2.5);
+      }
+      void how;
+    }
+
+    // 近炸引信不認敵我：這一步的飛行路徑有沒有擦過「目標以外」的飛機。回傳引爆位置
+    fuzeOther(m, prev, dt) {
+      const T = m.target, p = m.pos, pl = this.player, R0 = m.d.fuse * 0.7;
+      for (const a of this.aircraft) {
+        if (a === T || !a.alive || a.crashed || a.hidden || (a === m.owner && m.t < 2.5)) continue;
+        if (a === pl && m.firstTarget === pl) continue;       // 你已經騙走 / 甩開的飛彈，不會因為從旁邊擦過又炸到你（閃避難度不變）
+        const dx = a.pos.x - p.x, dy = a.pos.y - p.y, dz = a.pos.z - p.z, far = (a.hitR || 60) + 400;
+        if (Math.abs(dx) > far || Math.abs(dy) > far || Math.abs(dz) > far) continue;
+        if (a.distTo) {
+          TMPV.copy(prev).add(p).scale(0.5);
+          if (Math.min(a.distTo(prev), a.distTo(TMPV), a.distTo(p)) < m.d.fuse * 0.5) return p.clone();
+          continue;
+        }
+        // 相對運動的最接近點（這一步之內）
+        const rx = a.pos.x - prev.x, ry = a.pos.y - prev.y, rz = a.pos.z - prev.z;
+        const vx = a.vel.x - m.vel.x, vy = a.vel.y - m.vel.y, vz = a.vel.z - m.vel.z;
+        const tt = clamp(-(rx * vx + ry * vy + rz * vz) / Math.max(vx * vx + vy * vy + vz * vz, 1e-6), 0, dt);
+        const cx = rx + vx * tt, cy = ry + vy * tt, cz = rz + vz * tt;
+        if (Math.hypot(cx, cy, cz) - a.t.radius * 0.25 < R0) return new Vec3(a.pos.x - cx, a.pos.y - cy, a.pos.z - cz);
+      }
+      return null;
+    }
+
+    // 無導引武器的碰撞：這一步的飛行路徑有沒有穿過車輛、船艦或飛機（不分敵我；只有發射的人自己不算）
     dumbHit(m, prev) {
-      const side = m.owner ? m.owner.side : null, p = m.pos;
+      const p = m.pos;
       for (const u of this.ground) {
-        if (!u.alive || u.side === side) continue;
+        if (!u.alive || u === m.owner || (m.owner && m.t < 1.2 && u.side === m.owner.side && m.owner.onGround)) continue;
         const R = (u.t.len || 20) * 0.5 + 60;
         if (Math.abs(u.pos.x - p.x) > R || Math.abs(u.pos.z - p.z) > R || Math.abs(u.pos.y - p.y) > R + 40) continue;
         // 近炸：從目標上方擦過 2.5 公尺內就引爆（淺角度俯衝時，瞄得稍微遠一點也炸得到）
@@ -290,7 +388,7 @@
         for (let i = 0; i <= n; i++) { TMPV.copy(prev).addScaled(TMPD.copy(p).sub(prev), i / n); if (u.distTo(TMPV) <= 2.5) return TMPV.clone(); }
       }
       for (const a of this.aircraft) {
-        if (!a.alive || a === m.owner || a.side === side) continue;
+        if (!a.alive || a === m.owner) continue;
         if (Math.abs(a.pos.x - p.x) > 400 || Math.abs(a.pos.z - p.z) > 400 || Math.abs(a.pos.y - p.y) > 400) continue;
         const h = a.segHit ? a.segHit(prev, p) : FL.weapons.segSphere(prev, p, a.pos, a.t.radius * 0.6);
         if (h) return h;
@@ -319,29 +417,36 @@
       if (m.beaten) return;   // 被急轉甩開後的自毀：不造成傷害
       const pl = this.player, hp0 = pl ? pl.hp : 0;
       if (this.birds) this.birds.blast(m.pos, m.d.lethal * 1.5, m.owner === this.player);
+      if (this.onBlast) this.onBlast(m.pos, m.d.lethal, m.d.dmg, m.owner, m.d.rocket || m.d.dumb ? m.d.name : m.type, ground);
+      // 這枚飛彈原本是射向玩家的：之後不管炸到誰，都算玩家「借刀殺人」
+      this._bait = !!(pl && m.firstTarget === pl && m.owner !== pl);
+      try { this.blastDamage(m, dist, pl, hp0); } finally { this._bait = false; }
+    }
+    blastDamage(m, dist, pl, hp0) {
       let hitAny = false;
       const dumb = m.d.dumb, wname = m.d.rocket || dumb ? m.d.name : m.type;
       for (const u of this.ground) {
         if (!u.alive || (u === m.owner && m.t < 3)) continue;
-        if (dumb && m.owner && u.side === m.owner.side) continue;      // 火箭 / 炸彈不會炸傷友軍
         const d = u.distTo(m.pos);
         if (d > m.d.lethal) continue;
         let dmg = d < 2 ? m.d.dmg : m.d.dmg * (1 - (d - 2) / (m.d.lethal - 2)) * 0.85 + 10;
         // 小彈頭（火箭）：打卡車、防空砲、小艇很有效，打大船的厚鋼板效果差（介於飛彈和機砲之間）
         if (m.d.light && u.t.armor > 0 && u.t.gunArmor > 0) dmg *= Math.sqrt(u.t.armor / u.t.gunArmor);
         hitAny = true;
+        this.noteFF(m.owner, u, wname);
         if (u.damage(dmg, m.type, false, m.pos)) this.onGroundKill(u, m.owner, wname);
-        else if (m.owner === this.player && !u.isBoss && (!m.d.ripple || this.time - (this.rktMsgT || -9) > 1.2)) { this.rktMsgT = this.time; this.msg(wname + ' 命中 ' + u.t.tag + '（受損 ' + Math.round((1 - u.hp / u.t.hp) * 100) + '%）', 'ok', 3); }
+        else if (m.owner === this.player && u.side !== this.player.side && !u.isBoss && (!m.d.ripple || this.time - (this.rktMsgT || -9) > 1.2)) { this.rktMsgT = this.time; this.msg(wname + ' 命中 ' + u.t.tag + '（受損 ' + Math.round((1 - u.hp / u.t.hp) * 100) + '%）', 'ok', 3); }
       }
       if (dumb) {
-        // 無導引武器也炸得到敵機（低飛的直升機、停在地面的飛機…）；不會傷到自己和友機
+        // 無導引武器也炸得到飛機（低飛的直升機、停在地面的飛機…）——不分敵我，只有投彈的人自己不算
         for (const a of this.aircraft) {
-          if (!a.alive || a === m.owner || (m.owner && a.side === m.owner.side) || (a.isUFO && a.shield > 0)) continue;
+          if (!a.alive || a === m.owner || (a.isUFO && a.shield > 0) || this.bossKin(a, m.owner)) continue;
           const d = a.distTo ? a.distTo(m.pos) : Math.max(0, a.pos.dist(m.pos) - a.t.radius * 0.6);
           if (d > m.d.lethal) continue;
           const wasAlive = a.alive;
           a.damage(d < 3 ? m.d.dmg : m.d.dmg * (1 - (d - 3) / Math.max(m.d.lethal - 3, 1)) * 0.85 + 8, m.type, m.pos);
           hitAny = true;
+          this.noteFF(m.owner, a, wname);
           if (wasAlive && !a.alive) this.onKill(a, m.owner, wname);
         }
         if (m.owner === this.player && hitAny) this.stats.dumbHits = (this.stats.dumbHits || 0) + 1;
@@ -359,6 +464,7 @@
         const d = a === m.target ? dist : a.distTo ? a.distTo(m.pos) : a.pos.dist(m.pos);
         if (d > m.d.lethal) continue;
         if (a === m.owner && m.t < 2) continue;
+        if (this.bossKin(a, m.owner)) continue;
         if (a.isUFO && a.shield > 0) {
           a.shield = 0;
           this.fx.shieldHit(m.pos, a.vel);
@@ -369,6 +475,7 @@
         const wasAlive = a.alive;
         a.damage(dmg, m.type, m.pos);
         hitAny = true;
+        this.noteFF(m.owner, a, m.type);
         if (wasAlive && !a.alive) this.onKill(a, m.owner, m.d.rocket ? m.d.name : m.type);
         else if (a === this.player) this.msg('機體受損！', 'alert');
       }
@@ -379,6 +486,47 @@
         else if (m.target && m.target.isGift) this.msg(m.type + ' 被禮物騙走了！聖誕老人的魔法……試試機砲', 'warn', 4);
         else if (m.target) this.msg(m.type + ' 被誘餌欺騙', 'dim', 2);
       }
+    }
+
+    // 自己人打到自己人（不是擊毀）：和玩家有關的才提醒，而且不洗版
+    noteFF(by, v, weapon) {
+      const P = this.player;
+      if (!P || !by || by === v || by.side !== v.side || by.isBoss || by.isMonster || this.neutral(v) || v.isKamikaze) return;
+      if (by !== P && v !== P) return;
+      if (this.time - (this.ffMsgT || -9) < 3) return;
+      this.ffMsgT = this.time;
+      if (by === P) { this.stats.ffHits = (this.stats.ffHits || 0) + 1; this.msg('⚠ 你打到友軍 ' + (v.callsign || v.t.tag) + ' 了！停火！', 'alert', 3.5); }
+      else this.msg('⚠ 被友軍 ' + (by.callsign || by.t.tag) + ' 的 ' + weapon + ' 誤擊！', 'alert', 3.5);
+    }
+    // 擊毀的是不是自己人？回傳 'mine'（玩家打掉友軍）、'red'（敵人打掉敵人）、'blue'（友軍打掉友軍）或 null
+    ffKill(victim, killer, weapon) {
+      const P = this.player;
+      if (!P || !killer || killer === victim || victim.isKamikaze) return null;
+      const S = this.stats, vn = victim.callsign || victim.t.name, kn = killer.callsign || (killer.t && killer.t.tag) || '';
+      if (killer.isBoss || killer.isMonster || victim.isBoss) {
+        // Boss 六親不認：牠打下別的飛機（不管哪一邊）也報一聲
+        if (!(killer.isBoss || killer.isMonster) || victim === P || victim.isBoss || victim.isGround) return null;
+        this.msg(kn + ' 的 ' + weapon + ' 打下了 ' + vn + '！', victim.side === P.side ? 'warn' : 'ok', 5);
+        return 'boss';
+      }
+      if (!killer.side || killer.side !== victim.side) return null;
+      if (killer === P) {
+        S.ffKills = (S.ffKills || 0) + 1;
+        this.msg('誤擊！你' + (victim.isGround ? (victim.t.domain === 'sea' ? '擊沉' : '摧毀') : '擊落') + '了友軍 ' + vn + '（' + weapon + '）', 'alert', 7);
+        this.sound('launchWarn');
+        return 'mine';
+      }
+      if (victim === P) { this.msg('你被友軍 ' + kn + ' 的 ' + weapon + ' 誤擊擊落', 'alert', 7); return 'blue'; }
+      if (victim.side !== P.side) {
+        S.redFF = (S.redFF || 0) + 1;
+        if (this._bait) { S.baitKills = (S.baitKills || 0) + 1; victim.baited = true; }
+        this.msg('敵軍誤擊！' + kn + ' 的 ' + weapon + ' 打' + (victim.isGround ? '壞' : '下') + '了自己人 ' + vn + (this._bait ? '——借刀殺人！' : ''), 'ok', 6);
+        if (this._bait) this.sound('splash');
+        return 'red';
+      }
+      S.blueFF = (S.blueFF || 0) + 1;
+      this.msg('友軍誤擊：' + kn + ' 的 ' + weapon + ' 打' + (victim.isGround ? '壞' : '下') + '了自己人 ' + vn, 'warn', 6);
+      return 'blue';
     }
 
     onKill(victim, killer, weapon) {
@@ -429,6 +577,7 @@
       }
       this.fx.explosion(victim.pos, victim.vel.clone().scale(0.5), 1.0);
       this.sound('boom', { pos: victim.pos.clone(), size: 1.2 });
+      if (this.ffKill(victim, killer, weapon)) return;
       if (killer === this.player) {
         // 巡弋飛彈、自殺無人機數量多又好打：另外計數，不算進「擊落敵機」
         if (victim.isKamikaze) this.stats.minor = (this.stats.minor || 0) + 1; else this.stats.kills++;
@@ -452,6 +601,7 @@
       if (sea) { this.fx.explosion(u.pos, null, u.t.len > 60 ? 1.6 : 1.1); this.fx.waterSplash(u.pos); }
       else this.fx.groundImpact(u.pos, u.t.mesh === 'g_truck' ? 0.8 : 1.0);
       this.sound('boom', { pos: u.pos.clone(), size: sea ? 1.6 : 1.1 });
+      if (this.ffKill(u, killer, weapon)) return;
       if (killer === this.player) {
         const S = this.stats, M = FL.MISSILES;
         S.kills++; S.groundKills++;
@@ -535,7 +685,7 @@
       let hitA = null, hitU = null, hitP = null;
       const wide = cfg.kind === 'breath' ? cfg.width : cfg.width + 1;
       for (const a of this.aircraft) {
-        if (a === ac || a.crashed || !a.alive || a.side === ac.side) continue;
+        if (a === ac || a.crashed || !a.alive || a.hidden) continue;      // 光束 / 火焰不認敵我：擋在路上的都會被掃到
         const rel = Vec3.sub(a.pos, from), tc = rel.dot(dir);
         if (tc < 0 || tc > len + 60) continue;
         const r = (a.t.radius || 6) * 0.7 + wide * (cfg.kind === 'breath' ? tc / cfg.range : 1);
@@ -545,7 +695,7 @@
         if (h) { const d = h.dist(from); if (d <= len) { len = d; hitA = a; hitU = null; hitP = h; } }
       }
       for (const u of this.ground) {
-        if (!u.alive || u.hidden || u.side === ac.side) continue;
+        if (!u.alive || u.hidden || (u.side === ac.side && (ac.onGround || (u.t.len || 0) > 100 && u.distTo(from) < 30))) continue;      // 停在自家甲板上不會燒到腳下的船
         const rel = Vec3.sub(u.pos, from), tc = rel.dot(dir), R = (u.t.len || 20) / 2 + 40;
         if (tc < -R || tc > len + R) continue;
         if (rel.clone().addScaled(dir, -tc).len() > R + (cfg.kind === 'breath' ? wide : 0)) continue;
@@ -568,11 +718,13 @@
         } else {
           const was = hitA.alive;
           hitA.damage(dmg, cfg.name, hitP, false);
+          this.noteFF(ac, hitA, cfg.name);
           if (spark) { if (cfg.kind === 'breath') this.fx.burning(hitP, hitA.vel, false); else this.fx.hitSparks(hitP, hitA.vel); }
           if (was && !hitA.alive) this.onKill(hitA, ac, cfg.name);
         }
         if (ac === this.player && spark) { this.stats.beamHits = (this.stats.beamHits || 0) + 1; }
       } else if (hitU) {
+        this.noteFF(ac, hitU, cfg.name);
         if (hitU.damage(dmg, cfg.name, false, hitP)) this.onGroundKill(hitU, ac, cfg.name);
         if (spark) { if (cfg.kind === 'breath') this.fx.burning(hitP, new Vec3(), false); else this.fx.hitSparks(hitP, new Vec3()); }
       } else if (spark && len < cfg.range - 5) {
@@ -616,6 +768,7 @@
               if (b.snow) this.fx.snowPuff(hit, a.vel); else if (a.isHero) this.fx.shieldHit(hit, a.vel); else if (a.isEagle) this.fx.featherPuff(hit, a.vel); else this.fx.hitSparks(hit, a.vel);
               const wasAlive = a.alive;
               if (a.alive) a.damage(b.dmg, b.owner.t.gun.name, hit, true);
+              this.noteFF(b.owner, a, b.owner.t.gun.name);
               if (b.owner === this.player) { this.stats.gunHits++; this.sound('hit'); }
               if (a === this.player) this.sound(b.snow ? 'cm' : 'hitme');
               if (wasAlive && !a.alive) this.onKill(a, b.owner, b.owner.t.gun.name);
@@ -633,6 +786,7 @@
             if (!hit) continue;
             this.fx.hitSparks(hit, new Vec3());
             if (b.owner === this.player) { this.stats.gunHits++; this.sound('hit'); }
+            this.noteFF(b.owner, u, b.owner.t.gun.name);
             if (u.damage(b.aaa ? b.dmg * 0.12 : b.dmg, b.owner.t.gun.name, true, hit)) this.onGroundKill(u, b.owner, b.owner.t.gun.name);
             dead = true;
             break;
@@ -776,6 +930,10 @@
             const cz = (o) => (o.isEagle ? '撞上巨鷹王' : o.isDragon ? '撞上尼格霍格' : '空中相撞');
             a.damage(dmgTo(a, b), cz(b)); b.damage(dmgTo(b, a), cz(a));
             if (a === this.player || b === this.player) this.msg('空中相撞！', 'alert', 5);
+            else if (!boss && this.player && a.pos.dist(this.player.pos) < 9000 && !a.isKamikaze && !b.isKamikaze) {
+              if (a.side === b.side) { a.killer = a.killer || b; b.killer = b.killer || a; this.stats[a.side === this.player.side ? 'blueFF' : 'redFF'] = (this.stats[a.side === this.player.side ? 'blueFF' : 'redFF'] || 0) + 1; }
+              this.msg(a.callsign + ' 和 ' + b.callsign + ' 空中相撞！', a.side === this.player.side || b.side === this.player.side ? 'warn' : 'ok', 5);
+            }
           }
         }
       }

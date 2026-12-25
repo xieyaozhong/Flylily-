@@ -152,17 +152,87 @@
     drawFlames() { }
   }
 
+  /*
+   * 飛龍的護身火：追來的導引飛彈飛進 650 m，飛龍會自己轉頭、等它進到 380 m 就噴一口火把它燒掉。
+   *  - 要有 28% 以上的火焰能量（和火焰吐息共用），燒完一枚喘 1.8 秒
+   *  - 頭最多往後轉 140°：正後方 ±40° 是死角——飛彈咬在正六點鐘時轉個彎，牠就看得到了
+   *  - 火箭、機砲、Boss 的投射物燒不掉
+   */
+  const WPD = { see: 650, burn: 380, cost: 28, cool: 1.8, arc: 140 * DEG };
+
   class Wyvern extends Flyer {
-    constructor(opts) { super('WYVERN', opts); }
+    constructor(opts) { super('WYVERN', opts); this.snapYaw = 0; this.snapPitch = 0; this.pdCool = 0; this.pdJaw = 0; }
+    step(dt, w) {
+      super.step(dt, w);
+      this.guard(dt, w);
+    }
+    guard(dt, w) {
+      this.pdCool = Math.max(0, this.pdCool - dt);
+      // 剛噴出去的那口火：持續噴 0.35 秒，頭維持對著那個方向
+      if (this.puff && this.puff.t > 0 && w && this.alive) {
+        const pf = this.puff; pf.t -= dt;
+        const H = this.headXform(), mouth = H.headPos.clone().add(H.headQ.rotate(new Vec3(0, -0.28, -3.1))), n = Math.max(1, Math.round(5 * dt * 60));
+        for (let i = 0; i < n; i++) {
+          const v = pf.dir.clone().add(new Vec3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).scale(rand(0, 0.09))).normalize().scale(rand(300, 420)).add(this.vel);
+          w.fx.spawn({ p: mouth.clone().addScaled(pf.dir, rand(0.5, 3)), v, life: rand(0.6, 1.0), s0: 0.9, s1: rand(5, 9), c0: [1, 0.55, 0.15, 0.5], c1: [0.6, 0.12, 0.03, 0], add: true, drag: 0.9 });
+        }
+        this.pdJaw = 0.55;
+        return;
+      }
+      let best = null, bd = WPD.see, blind = null, wy = 0, wp = 0;
+      const ready = this.alive && !this.crashed && this.pdCool <= 0 && !this.beamLock && (this.energy || 0) >= WPD.cost;
+      if (this.alive && !this.crashed && w && w.missiles && w.missiles.length) {
+        const fwd = this.q.forward();
+        for (const m of w.missiles) {
+          if (!m.alive || m.d.dumb || m.target !== this || m.owner === this || m.dud) continue;
+          const dx = m.pos.x - this.pos.x, dy = m.pos.y - this.pos.y, dz = m.pos.z - this.pos.z, R = Math.hypot(dx, dy, dz);
+          if (R > 900) continue;
+          if ((dx * fwd.x + dy * fwd.y + dz * fwd.z) / Math.max(R, 1) < Math.cos(WPD.arc)) { blind = m; continue; }
+          if (R < bd) { bd = R; best = m; }
+        }
+      }
+      if (best && ready) {
+        // 飛彈在龍身座標裡的方向 → 頭要轉的偏航 / 俯仰角
+        const H = this.headXform(), l = this.q.conj().rotate(Vec3.sub(best.pos, H.neckPos));
+        wy = Math.atan2(-l.x, -l.z); wp = Math.atan2(l.y, Math.hypot(l.x, l.z));
+      }
+      const k = Math.min(1, dt * 14);
+      this.snapYaw += (wy - this.snapYaw) * k; this.snapPitch += (wp - this.snapPitch) * k;
+      this.pdJaw = approach(this.pdJaw, best && ready ? 0.5 : 0, 6, dt);
+      if (!w) return;
+      const P = this === w.player;
+      if (best && ready && bd < WPD.burn && Math.abs(wy - this.snapYaw) < 0.3 && Math.abs(wp - this.snapPitch) < 0.3) {
+        const H = this.headXform(), mouth = H.headPos.clone().add(H.headQ.rotate(new Vec3(0, -0.28, -3.1)));
+        const to = Vec3.sub(best.pos, mouth), R = Math.max(to.len(), 1); to.scale(1 / R);
+        this.puff = { t: 0.35, dir: to };      // 火焰在接下來的 0.35 秒持續噴出（見上面）
+        w.fx.explosion(best.pos, best.vel.clone().scale(0.1), 0.5);
+        w.sound('firebreath', { pos: mouth.clone() }); w.sound('boom', { pos: best.pos.clone(), size: 0.5 });
+        best.evadeSaid = true;
+        if (!best.tallied && w.tallyDodge) w.tallyDodge(best);
+        best.alive = false; best.result = 'burned'; best.burned = true;
+        this.energy = Math.max(0, this.energy - WPD.cost); this.beamIdle = 0;
+        this.pdCool = WPD.cool; this.jaw = 0.6;
+        w.stats.burned = (w.stats.burned || 0) + 1;
+        if (P) w.msg('飛龍轉頭一口火，燒掉了追來的 ' + best.type + '！', 'ok', 3);
+      } else if (P && !best && blind && ready && w.time - (this.blindT || -99) > 14) {
+        this.blindT = w.time;
+        w.msg('飛彈在正後方——飛龍的頭轉不過去，轉個彎牠才燒得到！', 'warn', 3.5);
+      } else if (P && best && !ready && bd < 500 && w.time - (this.tiredT || -99) > 14 && (this.energy || 0) < WPD.cost) {
+        this.tiredT = w.time;
+        w.msg('火焰能量不夠，飛龍燒不了飛彈——自己閃！', 'warn', 3);
+      }
+    }
     // 頸與頭的變換（draw 與 glow 共用）：頭部反向補償身體俯仰、轉彎時先看向轉彎方向
     headXform() {
       const q = this.bodyQ(), o = this.bodyPos(), u = this.flapPh / (Math.PI * 2);
       const neckP = this.onGround ? -0.12 : -0.09 * this.flapAmp * this.flapShape(u - 0.16) - this.jaw * 0.1;
-      const neckQ = q.mul(Quat.axisAngle(AX, neckP));
+      // snapYaw / snapPitch：轉頭燒飛彈（脖子轉一部分、頭再轉剩下的）
+      const sy = this.snapYaw || 0, sp = this.snapPitch || 0;
+      const neckQ = q.mul(Quat.axisAngle(AY, sy * 0.45)).mul(Quat.axisAngle(AX, neckP + sp * 0.4));
       const neckPos = o.clone().add(q.rotate(new Vec3(0, 0.3, -3.0)));
       const headPos = neckPos.clone().add(neckQ.rotate(new Vec3(0, 1.32, -4.3)));
-      const headQ = neckQ.mul(Quat.axisAngle(AY, this.turnSm * 0.28))
-        .mul(Quat.axisAngle(AX, -this.pitchV * 0.38 + (this.onGround ? 0.1 : 0)));
+      const headQ = neckQ.mul(Quat.axisAngle(AY, this.turnSm * 0.28 * (1 - Math.min(1, Math.abs(sy))) + sy * 0.55))
+        .mul(Quat.axisAngle(AX, (-this.pitchV * 0.38 + (this.onGround ? 0.1 : 0)) * (1 - Math.min(1, Math.abs(sy))) + sp * 0.6));
       return { q, o, neckQ, neckPos, headQ, headPos };
     }
     draw(R, tint) {
@@ -172,7 +242,7 @@
       R.drawObject('wy_neck', H.neckQ, H.neckPos, 1, tint);
       R.drawObject('wy_head', H.headQ, H.headPos, 1, tint);
       const hinge = H.headPos.clone().add(H.headQ.rotate(new Vec3(0, -0.32, -0.5)));
-      R.drawObject('wy_jaw', H.headQ.mul(Quat.axisAngle(AX, -this.jaw)), hinge, 1, tint);
+      R.drawObject('wy_jaw', H.headQ.mul(Quat.axisAngle(AX, -Math.max(this.jaw, this.pdJaw || 0))), hinge, 1, tint);
       // 尾巴三節：波動由根部往尾端傳遞，轉彎時反向擺動平衡
       let tp = o.clone().add(q.rotate(new Vec3(0, 0.22, 4.7)));
       const tailLen = [3.4, 3.4, 3.2];

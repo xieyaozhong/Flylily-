@@ -105,8 +105,8 @@
       this.spawnPlayer(ground);
       // 計分：包裝擊落 / 摧毀的處理
       const self = this, ok = world.onKill.bind(world), og = world.onGroundKill.bind(world);
-      world.onKill = function (v, k, wpn) { ok(v, k, wpn); if (k && k.isPlayer) self.addScore(v); };
-      world.onGroundKill = function (u, k, wpn) { og(u, k, wpn); if (k && k.isPlayer) self.addScore(u); if (k && k.isPlayer && !u.isBoss) self.firstGround = true; };
+      world.onKill = function (v, k, wpn) { ok(v, k, wpn); if (k && k.isPlayer) self.addScore(v); else if (v.baited) self.addScore(v, 0.5); };      // 借刀殺人（引開的飛彈打下敵人自己人）：半價
+      world.onGroundKill = function (u, k, wpn) { og(u, k, wpn); if (k && k.isPlayer) self.addScore(u); else if (u.baited) self.addScore(u, 0.5); if (k && k.isPlayer && !u.isBoss) self.firstGround = true; };
       // 開場兵力
       this.spawnCVN();
       this.spawnUAV(0);
@@ -133,11 +133,12 @@
       return P;
     },
 
-    addScore(v) {
+    addScore(v, mul = 1) {
       const key = v.isUFO ? 'UFO' : v.isEagle ? 'EAGLE' : v.isDragon ? 'NIDHOGG' : v.isBoss ? (v instanceof BS.Giant ? 'GIANT' : 'MONSTER') : v.typeKey;
       let pts = SCORE[key] || 0;
-      if (v.side === 'blue') pts = -100;
+      if (v.side === 'blue') pts = mul === 1 ? -100 : 0;      // 誤擊友軍：扣分
       if (v.isSanta) pts = 0;
+      pts = Math.round(pts * mul);
       if (!pts) return;
       // 連續擊落加成：20 秒內連殺，每連 +10%（上限 +50%），鼓勵積極進攻
       const now = this.w.time;
