@@ -151,6 +151,7 @@
           dead = true;
           if (FL.terrain.height(s.pos.x, s.pos.z) < 0) world.fx.waterSplash(s.pos); else world.fx.groundImpact(s.pos, s.kind === 'rock' ? 1.1 : 0.4);
           if (s.kind === 'rock') world.sound('thud', { pos: s.pos.clone() });
+          if (s.kind !== 'water' && world.onBlast) world.onBlast(s.pos, s.kind === 'rock' ? 28 : 18, s.kind === 'rock' ? 170 : 120, s.owner, wn, true, s.kind === 'fire');
         }
       }
       if (dead) S.splice(i, 1);

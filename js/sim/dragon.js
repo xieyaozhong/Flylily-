@@ -468,6 +468,8 @@
       // 焚燒地面
       if (ground && Math.random() < dt * 20) {
         const x = ground.x + rand(-600, 600), z = ground.z + rand(-600, 600), g = FL.terrain.surface(x, z) + 2;
+        if (w.fire) w.fire.ignite(x, z, ac, true);
+        if (w.props) { w.props.hitAt = new Vec3(x, g, z); w.props.scare(x, z, 300); }      // 基地耐久下降時，就近燒掉這附近的設施
         for (let i = 0; i < 3; i++) w.fx.spawn({ p: new Vec3(x + rand(-15, 15), g, z + rand(-15, 15)), v: new Vec3(rand(-4, 4), rand(8, 25), rand(-4, 4)), life: rand(0.8, 1.6), s0: 8, s1: 22, c0: core, c1: outer, add: true, flicker: true });
         w.fx.spawn({ p: new Vec3(x, g + 10, z), v: new Vec3(rand(-3, 3), rand(6, 12), rand(-3, 3)), life: rand(4, 7), s0: 15, s1: 50, c0: [0.1, 0.09, 0.1, 0.6], c1: [0.25, 0.24, 0.25, 0], drag: 0.5, g: -1 });
       }

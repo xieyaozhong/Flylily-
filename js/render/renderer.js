@@ -143,6 +143,36 @@
       this.shP = [1, 1 / S, 1 / S, 1.6 * 2 * r0 / S];
       this.shOn = true;
     }
+    // 森林大火的燒痕圖（fire.js 的 tex）：第一次整張上傳，之後只更新變動的格子
+    _bindBurn(p) {
+      const gl = this.gl;
+      if (!p.u.uBurnMap) return;
+      const F = FL.fire && FL.fire.active;
+      if (!F || !F.tex) { gl.uniform4f(p.u.uBurnMap, 0, 0, 0, 0); if (p.u.uBurn) gl.uniform1i(p.u.uBurn, 0); return; }
+      const N = FL.fire.N;
+      gl.activeTexture(gl.TEXTURE2);
+      if (!this.burnTex) {
+        this.burnTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.burnTex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        this.burnF = null;
+      } else gl.bindTexture(gl.TEXTURE_2D, this.burnTex);
+      if (this.burnF !== F || F.full) {
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, N, N, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, F.tex);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        this.burnF = F; F.full = false; F.dirty.length = 0;
+      } else if (F.dirty.length) {
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        const px = this._bpx || (this._bpx = new Uint8Array(2));
+        for (const k of F.dirty) { px[0] = F.tex[k * 2]; px[1] = F.tex[k * 2 + 1]; gl.texSubImage2D(gl.TEXTURE_2D, 0, k % N, (k / N) | 0, 1, 1, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, px); }
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        F.dirty.length = 0;
+      }
+      gl.uniform1i(p.u.uBurn, 2);
+      gl.uniform4f(p.u.uBurnMap, FL.fire.ORG, FL.fire.ORG, 1 / (N * FL.fire.CELL), 1);
+      gl.activeTexture(gl.TEXTURE0);
+    }
     _bindShadow(p) {
       const gl = this.gl;
       if (!p.u.uShP) return;
@@ -338,6 +368,7 @@
       gl.bindTexture(gl.TEXTURE_2D, this.noiseTex);
       gl.uniform1i(p.u.uNoise, 0);
       this._bindShadow(p);
+      this._bindBurn(p);
       gl.enable(gl.CULL_FACE);
       gl.cullFace(gl.BACK);
       gl.frontFace(gl.CCW);

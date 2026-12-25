@@ -705,7 +705,7 @@
       const T = this.world.theater;
       if (!T || this.world.mission !== T) return;
       const g = this.g, s = this.s;
-      const parts = ['戰況 ' + T.level + '/6', '分數 ' + T.score.toLocaleString(), '基地 ' + T.base + '%', '備用機 ×' + T.lives];
+      const parts = ['戰況 ' + T.level + '/6', '分數 ' + T.score.toLocaleString(), '基地 ' + Math.round(T.base) + '%', '備用機 ×' + T.lives];
       const th = T.threats();
       const line = parts.join('  ·  ');
       g.save(); g.globalAlpha = 1; g.shadowBlur = 0;

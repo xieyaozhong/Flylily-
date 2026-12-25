@@ -37,10 +37,19 @@
   function draw(R) {
     const c = R.cam.pos;
     if (Math.abs(c.x - 300) > 26000 || Math.abs(c.z) > 26000) return;
+    const S = FL.scenery.state;      // 這個世界的損壞狀態（wreck.js）；大廳是 null = 全部完好
     for (const o of L) {
       if (o.far && (Math.abs(c.x - o.p.x) > o.far || Math.abs(c.z - o.p.z) > o.far)) continue;
+      const w = S ? S.look(o) : null;
+      if (w) {
+        if (w.hide) continue;      // 躲起來的地勤、被炸飛的三角錐
+        // 殘骸：歪倒、下陷、燒黑
+        if (o.rig) FL.rigs.draw(R, o.n, w.q, w.p, o.s, w.tint, DEAD_RIG); else R.drawObject(o.n, w.q, w.p, w.s || o.s, w.tint);
+        continue;
+      }
       if (o.rig) FL.rigs.draw(R, o.n, o.q, o.p, o.s, WH, o.rig); else R.drawObject(o.n, o.q, o.p, o.s);
     }
   }
-  FL.scenery = { list: L, draw, put, LOBBY };
+  const DEAD_RIG = { p: 0, r: 0, y: 0, g: 0, sb: 0, nz: 0 };
+  FL.scenery = { list: L, draw, put, LOBBY, state: null };
 })(window.FL);
